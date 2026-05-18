@@ -1,2 +1,2 @@
 # eMATES
-eMATES is an open-source simulation and analysis toolkit for energy and mobility systems.
+An open-source simulation and analysis toolkit for integrated energy and mobility systems.
