@@ -1,0 +1,7 @@
+# DoxyFile for Full Japanese Document
+
+OUTPUT_LANGUAGE = Japanese
+
+@INCLUDE = config/advmates-dox-full
+
+

@@ -1,0 +1,44 @@
+# OS/editor
+.DS_Store
+Thumbs.db
+*~
+*.swp
+.idea/
+.vscode/
+*Zone.Identifier*
+
+# C/C++ build artifacts
+build/
+build_*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+compile_flags.txt
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+a.out
+
+# Java build artifacts
+*.class
+pre/mapedit/bin/
+pre/mapedit/dist/
+
+# logs
+log
+*.log
+CPPCHECK.log
+
+# generated documentation
+doc/doxygen/html/
+doc/doxygen/latex/
+
+# generated simulation results
+solver/result/
+examples/**/result/

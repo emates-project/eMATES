@@ -1,0 +1,7 @@
+# DoxyFile for Full English Document
+
+OUTPUT_LANGUAGE = English
+
+@INCLUDE = config/advmates-dox-full
+
+

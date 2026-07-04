@@ -1,0 +1,5 @@
+# DoxyFile for Compact English Document
+
+OUTPUT_LANGUAGE = English
+
+@INCLUDE = config/advmates-dox-min

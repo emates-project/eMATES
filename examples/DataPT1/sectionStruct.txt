@@ -1,0 +1,8 @@
+#intersection begin, end, lane width, roadside width,
+# sidewalk width right, left, 
+# street traffic walker type number, type, ... (*:all, <num>:walker type)
+0, 1, 3.5, 1, 3, 3, 0
+0, 2, 3.5, 1, 3, 3, 0
+0, 3, 3.5, 1, 3, 3, 0
+0, 4, 3.5, 1, 3, 3, 0
+

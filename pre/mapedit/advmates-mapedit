@@ -1,0 +1,32 @@
+#!/bin/bash
+#
+# advmates-mapedit
+# copyright 2020 ADVENTURE project
+#
+
+SCRIPT_DIR=$(cd $(dirname ${0}); pwd)
+BIN_DIR=${SCRIPT_DIR}/AdvMates
+
+export LANG=en_US.utf8
+
+OSM2MATES_BINDIR=${HOME}/ADVENTURE/bin/
+
+cd ${BIN_DIR}
+
+## check java exists
+if type "java" > /dev/null 2>&1; then
+    ## check osm2mates exists
+    JVM_OPTS=" -Xmx1g "
+    OSM2MATES="${OSM2MATES_BINDIR}/advmates-osm2mates"
+    if [ -x ${OSM2MATES} ]; then
+	JVM_OPTS="${JVM_OPTS} -Dmapedit.osm_importer=${OSM2MATES} "
+    else
+	echo "WARNING : osm2mates not found. Disable import OSM command."
+    fi
+
+    java ${JVM_OPTS} -jar ${BIN_DIR}/AdvMatesMapEdit.jar
+else
+  ## java not installed
+  echo "ERROR: advmates-mapedit requires Java Runtime (>=1.8). Please install Java Runtime."
+fi
+
