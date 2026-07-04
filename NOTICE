@@ -1,0 +1,20 @@
+eMATES
+Copyright (c) 2026 eMATES contributors.
+
+Portions of this repository are derived from or include ADVENTURE_Mates /
+AdvMates, originally developed by the ADVENTURE Project.
+
+Portions of this repository include AutoGL / ADVENTURE_Auto-related source code.
+
+ADVENTURE_Mates and AutoGL / ADVENTURE_Auto are not licensed under the primary
+eMATES project license. They are distributed under their respective original
+license terms and written redistribution permission granted for inclusion in
+eMATES. See THIRD_PARTY_LICENSES.md.
+
+Users must comply with the applicable ADVENTURE license terms, including use
+restrictions, attribution requirements, redistribution conditions, and warranty
+disclaimers.
+
+This product also includes third-party components such as XSadd, Mersenne
+Twister-related code, doxygen-awesome-css, Java libraries, native libraries,
+and OpenStreetMap-derived data. See THIRD_PARTY_LICENSES.md.

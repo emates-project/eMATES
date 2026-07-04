@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+    <project basedir="." default="build" name="mapedit-j">
+    <property environment="env"/>
+    <property file="./build.properties" />
+    <property name="ECLIPSE_HOME" value="../../../../usr/lib/eclipse"/>
+    <property name="junit.output.dir" value="junit"/>
+    <property name="debuglevel" value="source,lines,vars"/>
+    <property name="target" value="1.8"/>
+    <property name="source" value="1.8"/>
+
+    <property name="main_class" value="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.MapEdit" />
+
+    <path id="JUnit 4.libraryclasspath">
+        <pathelement location="${JNIT4_JAR}"/>
+        <pathelement location="${HAMCREST_JAR}"/>
+    </path>
+    <path id="mapedit-j.classpath">
+        <pathelement location="bin"/>
+        <path refid="JUnit 4.libraryclasspath"/>
+    </path>
+    <target depends="build" name="run" >
+	<java classname="${main_class}" fork="true">
+          <classpath refid="mapedit-j.classpath" />
+          <jvmarg value="-Xmx1g" />
+        </java>
+    </target>
+    <target name="doxygen">
+      <taskdef name="doxygen"
+               classname="org.doxygen.tools.DoxygenTask"
+               classpath="${ANT_DOXYGEN_JAR}" />
+      <doxygen>
+        <property name="PROJECT_NAME" value="mapedit" />
+        <property name="OUTPUT_DIRECTORY" value="doxygen" />
+        <property name="INPUT" value="src" />
+        <property name="GENERATE_LATEX" value="YES" />
+        <property name="GENERATE_RTF" value="YES" />
+      </doxygen>
+    </target>
+    <target name="init">
+        <mkdir dir="bin"/>
+        <copy includeemptydirs="false" todir="bin">
+            <fileset dir="src">
+                <exclude name="**/*.java"/>
+            </fileset>
+        </copy>
+    </target>
+    <target name="clean">
+        <delete dir="bin"/>
+    </target>
+    <target depends="clean" name="cleanall"/>
+    <target depends="build-subprojects,build-project" name="build"/>
+    <target name="build-subprojects"/>
+    <target depends="init" name="build-project">
+        <echo message="${ant.project.name}: ${ant.file}"/>
+        <javac debug="true" debuglevel="${debuglevel}" destdir="bin" includeantruntime="false" source="${source}" target="${target}" encoding="UTF-8">
+            <src path="src"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </javac>
+    </target>
+    <target description="Build all projects which reference this project. Useful to propagate changes." name="build-refprojects"/>
+    <target description="copy Eclipse compiler jars to ant lib directory" name="init-eclipse-compiler">
+        <copy todir="${ant.library.dir}">
+            <fileset dir="${ECLIPSE_HOME}/plugins" includes="org.eclipse.jdt.core_*.jar"/>
+        </copy>
+        <unzip dest="${ant.library.dir}">
+            <patternset includes="jdtCompilerAdapter.jar"/>
+            <fileset dir="${ECLIPSE_HOME}/plugins" includes="org.eclipse.jdt.core_*.jar"/>
+        </unzip>
+    </target>
+    <target description="compile project with Eclipse compiler" name="build-eclipse-compiler">
+        <property name="build.compiler" value="org.eclipse.jdt.core.JDTCompilerAdapter"/>
+        <antcall target="build"/>
+    </target>
+
+    <target description="make executable jar" name="jar" depends="build">
+      <mkdir dir="dist/AdvMates/" />
+
+      <jar jarfile="dist/AdvMates/AdvMatesMapEdit.jar">
+	<manifest>
+          <attribute name="Main-Class" value="${main_class}" />
+          <attribute name="Class-Path" value="./" />
+        </manifest>
+
+        <fileset dir="bin/">
+          <include name="jp/**/*" />
+        </fileset>
+        <!-- fileset dir=".">
+          <include name="icon/**.*" />
+        </fileset -->
+      </jar>
+    </target>
+
+    <target description="make package file(s) for distribution" name="dist" depends="jar">
+       <mkdir dir="pkg" />
+       <zip destfile="pkg/AdvMatesMapEdit-${MAPEDIT_VERSION}_bin.zip">
+          <zipfileset dir="dist/AdvMates/" includes="*.jar"     prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/AdvMates/" />
+          <!-- zipfileset dir="icon/" includes="*"              prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/AdvMates/icon/" / -->
+          <zipfileset dir="." includes="advmates-mapedit"       prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/" filemode="755" />
+          <zipfileset dir="." includes="advmates-mapedit.bat"   prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/" />
+          <zipfileset dir="." includes="advmates-osm2mates.exe" prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/" />
+          <zipfileset dir="doc/" includes="**/*.pdf"      prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/doc/" />
+          <zipfileset dir="icon/" includes="*"      prefix="AdvMates-MapEdit-${MAPEDIT_VERSION}/AdvMates/icon/" />
+       </zip>
+       <zip destfile="pkg/AdvMatesMapEdit-${MAPEDIT_VERSION}_src.zip">
+         <zipfileset dir="." includes="doc/**/*.pdf" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="icon/" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="lib/"  prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="src/"  prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="test/" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="UnitTestData/" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="build.properties" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="advmates-mapedit" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" filemode="755" />
+	 <zipfileset dir="." includes="advmates-mapedit.bat" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="build.xml" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+	 <zipfileset dir="." includes="logging.debug.properties" prefix="AdvMatesMapEdit-${MAPEDIT_VERSION}/" />
+       </zip>
+    </target>
+
+    <target name="install" depends="install_bin,install_doc" />
+
+    <target name="install_bin" depends="dist">
+       <mkdir dir="${INSTALL_DIR}/bin/AdvMates/icon/" />
+       <!-- <copy file="./advmates-mapedit" todir="${INSTALL_DIR}/bin/" filemode="755" /> -->
+       <copy file="./advmates-mapedit" todir="${INSTALL_DIR}/bin/" />
+       <chmod file="${INSTALL_DIR}/bin/advmates-mapedit" perm="755" />
+       <copy file="./advmates-mapedit.bat" todir="${INSTALL_DIR}/bin/" />
+       <copy todir="${INSTALL_DIR}/bin/AdvMates/">
+         <fileset dir="./dist/AdvMates/" includes="*.jar" />
+       </copy>
+       <copy todir="${INSTALL_DIR}/bin/AdvMates/icon/">
+         <fileset dir="./icon/" includes="*" />
+       </copy>
+    </target>
+
+    <target name="install_doc">
+       <mkdir dir="${INSTALL_DIR}/doc/AdvMates/MapEdit/" />
+       <copy todir="${INSTALL_DIR}/doc/AdvMates/MapEdit/">
+        <fileset dir="doc/manual" includes="*.pdf" />
+       </copy>
+    </target>
+
+    <!-- Starts mapedit -->
+    <target name="MapEdit">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.MapEdit" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+
+    <!-- GUI component test runner -->
+    <target name="IntsecDialogTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.IntsecDialogTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="IntsecLabelTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.IntsecLabelTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="IntsetCommonTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.IntsetCommonTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="MainWindowTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.MainWindowTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="MapFrameTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.MapFrameTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="RoadDialogTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.RoadDialogTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="SetupDialogTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.SetupDialogTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <target name="TestDataDialogTestRunner">
+        <java classname="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.TestDataDialogTestRunner" failonerror="true" fork="yes">
+            <classpath refid="mapedit-j.classpath"/>
+        </java>
+    </target>
+    <!-- JUnit Tests -->
+    <target name="AmuStringOperatorTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.AmuStringOperatorTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="AmuVectorTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.AmuVectorTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="AppTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.AppTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="FileAccessTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.FileAccessTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="IntsecTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.IntsecTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="MapFrameTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.MapFrameTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="MapTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.MapTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="OSMWayConFilterTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.OSMWayConFilterTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="RoadTest">
+        <mkdir dir="${junit.output.dir}"/>
+        <junit fork="yes" printsummary="withOutAndErr">
+            <formatter type="xml"/>
+            <test name="jp.ac.u_tokyo.t.q.adventure.mates.mapedit.unit_test.RoadTest" todir="${junit.output.dir}"/>
+            <classpath refid="mapedit-j.classpath"/>
+        </junit>
+    </target>
+    <target name="junitreport">
+        <junitreport todir="${junit.output.dir}">
+            <fileset dir="${junit.output.dir}">
+                <include name="TEST-*.xml"/>
+            </fileset>
+            <report format="frames" todir="${junit.output.dir}"/>
+        </junitreport>
+    </target>
+</project>

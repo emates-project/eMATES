@@ -1,0 +1,8 @@
+fileAccess.writeError.intersectionIdForRoad:0-2
+Distance is too short.
+
+fileAccess.writeError.intersectionIdForRoad:1-3
+Distance is too short.
+
+
+fileAccess.writeError.total fileAccess.writeError.numberOfIntersections 0 fileAccess.writeError.numberOfRoads 2

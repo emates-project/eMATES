@@ -1,0 +1,21 @@
+library web site memo
+
+JUnit4
+https://junit.org/junit4/
+-> "Download and install"
+-> "Plain-old JAR" -> "junit.jar"
+-> "Version 4.12" -> "Download" -> "jar"
+
+hamcrest
+https://junit.org/junit4/
+-> "Download and install"
+-> "Plain-old JAR" -> "hamcrest-core.jar"
+-> "Version 1.3" -> "Download" -> "jar"
+
+ant-doxygen
+http://ant-doxygen.blogspot.jp/
+-> "Download"
+-> "Binaries"
+-> "1.6.1"
+-> "ant-doxygen-bin-1.6.1.tgz"
+

@@ -1,0 +1,7 @@
+# DoxyFile for Compact Japanese Document
+
+OUTPUT_LANGUAGE = Japanese
+
+@INCLUDE = config/advmates-dox-min
+
+

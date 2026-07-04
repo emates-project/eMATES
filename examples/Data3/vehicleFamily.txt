@@ -1,0 +1,13 @@
+# 1: VehicleType ID,
+# 2: BodyLength, 3: BodyWidth, 4: BodyHeight(m),
+# 5: Dummy
+# 6: MaxAcceleration, 7: MaxDeceleration(m/(sec^2)),
+# 7: BodyColorR[0,1], 8: BodyColorG[0-1], 9: BodyColorB[0-1]
+2-1, 4.400, 1.830, 1.315, 0, 3.0, -5.0,   1, 0.5,   0
+2-2, 4.400, 1.830, 1.315, 0, 3.0, -5.0,   1,   1,   0 
+2-3, 4.400, 1.830, 1.315, 0, 3.0, -5.0,   0, 0.5,   1
+2-4, 4.400, 1.830, 1.315, 0, 3.0, -5.0,   0, 0.7,   0
+
+
+
+

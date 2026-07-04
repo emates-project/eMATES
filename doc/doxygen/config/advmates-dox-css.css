@@ -1,0 +1,8 @@
+* {
+    text-align: justify;
+}
+
+pre.fragment {
+    white-space: pre-wrap;
+    text-align: justify;
+}
