@@ -332,8 +332,7 @@ void RoutingLink::renewDynamicCosts()
 
         if (!_inter)
         {
-            cerr << "ERROR: RoutingLink[" << _id << "] has no _inter." << _id
-                 << endl;
+            cerr << "ERROR: RoutingLink[" << _id << "] has no _inter." << endl;
             exit(EXIT_FAILURE);
         }
 
@@ -426,9 +425,9 @@ void RoutingLink::print(ostream& out) const
     out << "  Costs: ";
     for (auto itr : _costs)
     {
-        cout << itr << ", ";
+        out << itr << ", ";
     }
-    cout << endl;
-    _restriction.print(cout);
-    _probability.print(cout);
+    out << endl;
+    _restriction.print(out);
+    _probability.print(out);
 }
