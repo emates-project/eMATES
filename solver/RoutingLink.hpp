@@ -363,23 +363,11 @@ private:
      */
     double _length;
 
-    /**
-     * @~japanese リンクが交差点の直進を含むか
-     * @~english  Whether the link include straight through intersection
-     */
-    bool _includesStraightDriving;
-
-    /**
-     * @~japanese リンクが交差点の左折を含むか
-     * @~english  Whether the link include left turn at intersection
-     */
-    bool _includesLeftTurn;
-
-    /**
-     * @~japanese リンクが交差点の右折を含むか
-     * @~english  Whether the link include right turn at intersection
-     */
-    bool _includesRightTurn;
+    // 集約前の交差点での移動回数。階層の昇降では増えない。
+    // Physical movements before aggregation. Rank changes contribute zero.
+    unsigned int _straightCount = 0;
+    unsigned int _leftTurnCount = 0;
+    unsigned int _rightTurnCount = 0;
 
     /**
      * @~japanese
@@ -510,17 +498,17 @@ public:
 
     bool includesStraightDriving() const
     {
-        return _includesStraightDriving;
+        return _straightCount != 0;
     }
 
     bool includesLeftTurn() const
     {
-        return _includesLeftTurn;
+        return _leftTurnCount != 0;
     }
 
     bool includesRightTurn() const
     {
-        return _includesRightTurn;
+        return _rightTurnCount != 0;
     }
 
     unsigned int width() const

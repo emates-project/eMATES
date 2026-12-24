@@ -219,7 +219,7 @@ constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
  * @note
  * [cost] は重みで決まる一般化費用の単位。距離の重みは [cost/m]、
  * 走行、給電、待ちにはそれぞれ TIME、CS_TIME、CS_WAIT_TIME [cost/s] を使う。
- * 直進・左右折はリンクごとの有無に重み [cost] を掛ける。
+ * 直進・左右折は物理的な交差点での移動1回ごとに重み [cost/回] を掛ける。
  * 価格の重みは入力価格1単位当たりの費用。
  *
  * @~english
@@ -227,16 +227,16 @@ constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
  *
  * @note
  * [cost] denotes the generalized cost unit chosen by the weights.
- * Use [cost/m] for distance, [cost] per movement flag and [cost] per price unit.
+ * Use [cost/m] for distance, [cost/movement] per junction and [cost] per price unit.
  * TIME, CS_TIME and CS_WAIT_TIME weight travel, service and waiting [cost/s].
  */
 enum class RoutingParamIndex : unsigned int
 {
     DISTANCE   = 0, // 走行距離 / travel distance [m]
     TIME       = 1, // 予想走行時間 / expected travel time [s]
-    STRAIGHT   = 2, // 直進 / straight [0/1]
-    LEFT_TURN  = 3, // 左折 / left turn [0/1]
-    RIGHT_TURN = 4, // 右折 / right turn [0/1]
+    STRAIGHT   = 2, // 直進 / straight [count]
+    LEFT_TURN  = 3, // 左折 / left turn [count]
+    RIGHT_TURN = 4, // 右折 / right turn [count]
     CS_TIME    = 5, // 給電 / charging service [s]
     CS_YEN     = 6, // 設定価格 / price [unit of ChargerBase::prices()]
     CS_WAIT_TIME = VEHICLE_ROUTING_PARAMETER_SIZE // 構内待ち / queue wait [s]

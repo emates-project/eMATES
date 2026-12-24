@@ -516,12 +516,12 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
 {
     /*
      * RoutingParamIndex の順に7列または8列の重みを単位変換せずに読み込む。
-     * 距離 [m]、走行時間 [s]、直進・左折・右折 [各0/1]、
+     * 距離 [m]、走行時間 [s]、直進・左折・右折 [各回数]、
      * 給電 [s]、CS価格 [設定元の単位]、任意の待ち時間 [s] に対する係数。
      *
      * Read seven or eight weights in RoutingParamIndex order without conversion.
      * They apply to distance [m], travel time [s], straight/left/right
-     * flags [0/1 each], service [s], price [as supplied] and optional wait [s].
+     * counts, service [s], price [as supplied] and optional wait [s].
      */
     GVManager&    gv    = AppMates::getGVManager();
     string        fname = gv.getString("VEHICLE_ROUTE_PARAM_FILE");

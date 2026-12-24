@@ -17,6 +17,7 @@
 #include "../VehicleEVBodyProperty.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
+#include "route_measurements.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -27,7 +28,9 @@ namespace
 {
     using Trial = VehicleEV::ChargingRouteTrial;
     using Status = Trial::Status;
-    using Path = std::vector<const Intersection*>;
+    using route_test::Path;
+    using route_test::metres;
+    using route_test::seconds;
 
     class ChargingRoutesDriver : public AppCalc
     {
@@ -77,36 +80,6 @@ namespace
             section->addDeniedVehicleType(up, type);
             node->setProperty();
             return !node->permitsPassing(type) && !section->permitsPassing(up, type);
-        }
-
-        // Measure the physical path independently of the routing links.
-        static double metres(const Path& path, size_t last)
-        {
-            double length = 0;
-            for (size_t i = 1; i <= last; ++i)
-            {
-                const auto* in = path[i - 1]->nextSection(path[i]);
-                length += in->length();
-                if (i < last)
-                {
-                    const auto* out = path[i]->nextSection(path[i + 1]);
-                    length += path[i]->length(path[i]->direction(in), path[i]->direction(out));
-                }
-            }
-            return length;
-        }
-
-        // Before the first observation window closes, each section uses its speed limit.
-        static double seconds(const Path& path, size_t last, double offset)
-        {
-            double time = 0;
-            for (size_t i = 1; i <= last; ++i)
-            {
-                const auto* section = path[i - 1]->nextSection(path[i]);
-                const bool up = section->isUp(path[i - 1], path[i]);
-                time += (section->length() - (i == 1 ? offset : 0)) * 3.6 / section->speedLimit(up);
-            }
-            return time;
         }
 
         bool checkCosts(VehicleEV& ev, const Path& direct, const std::string& mode)

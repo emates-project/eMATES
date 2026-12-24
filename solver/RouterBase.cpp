@@ -64,7 +64,9 @@ string RouterBase::cacheHeader(const RoadMap& roadMap) const
     // 経路を値付けし直すだけでは、条件変更後の安い迂回路を見落とす。
     // Repricing alone would miss a cheaper alternative after a policy change.
     ostringstream out;
-    out << typeid(*this).name();
+    // 旧経路は集約区間内の同じ転向を1回と数えて選んでいる。
+    // Routes optimized with per-link flags may no longer minimize movement costs.
+    out << typeid(*this).name() << "|movements:1";
     auto stations = roadMap.csNodesFast();
     sort(stations.begin(), stations.end(),
          [](const CSNodeBase* a, const CSNodeBase* b) { return a->id() < b->id(); });
