@@ -9,7 +9,6 @@
 #define __ROUTER_ASTAR_HIERARCHY_HPP__
 #include "RouterAStar.hpp"
 #include "RouterBase.hpp"
-#include <queue>
 #include <map>
 #include <string>
 
@@ -121,10 +120,7 @@ protected:
     virtual void _visitNode(
         RouterAStar::NodeStatusAStar* nextNode, const RoutingLink* nextLink,
         std::string prevId, double dist, double estimatedDist, double cost,
-        double estimatedCost,
-        std::priority_queue<
-            RouterAStar::NodeStatusAStar*, std::vector<NodeStatusAStar*>,
-            bool (*)(NodeStatusAStar*, NodeStatusAStar*)>& pq) override;
+        double estimatedCost, PriorityQueue& pq) override;
 
     virtual void _resetRouting() override;
 

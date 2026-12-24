@@ -23,8 +23,32 @@ using namespace std;
 using namespace amu::converter;
 using NodeStatus    = RouterAStar::NodeStatusAStar;
 using Label         = RouterBase::NodeStatusBase::NodeLabel;
-using PriorityQueue = std::priority_queue<
-    NodeStatus*, std::vector<NodeStatus*>, bool (*)(NodeStatus*, NodeStatus*)>;
+
+//======================================================================
+void RouterAStar::PriorityQueue::push(NodeStatus* node)
+{
+    node->_queueTicket = ++_lastTicket;
+    _entries.push({node->estimatedCost(), node->_queueTicket, node});
+}
+
+//======================================================================
+NodeStatus* RouterAStar::PriorityQueue::pop()
+{
+    // 改善前の登録や上位層に委譲したノードを、ゴール判定・展開前に除外する。
+    // Skip superseded entries and nodes delegated to an upper rank before
+    // any goal checks, edge traversal or random draws.
+    while (!_entries.empty())
+    {
+        const Entry entry = _entries.top();
+        _entries.pop();
+        if (entry.ticket == entry.node->_queueTicket
+            && entry.node->label() == Label::LABELED)
+        {
+            return entry.node;
+        }
+    }
+    return nullptr;
+}
 
 //======================================================================
 RouterAStar::~RouterAStar()
@@ -70,20 +94,7 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     _isInUse = true;
     result_nodes.clear();
 
-    /*
-     * 探索中の状況を保持する優先度付きキュー
-     *   中身は NodeStatus* の配列で，推定コスト最小の要素が先頭になる．
-     *
-     * Priority queue that save the status of the routing
-     *   Content is an array of NodeStatus*, and the lowest-estimated-
-     *   cost element is at the head.
-     */
-    bool (*compare)(NodeStatus*, NodeStatus*)
-        = [](NodeStatus* lhs, NodeStatus* rhs)
-    {
-        return (lhs->estimatedCost() > rhs->estimatedCost());
-    };
-    PriorityQueue nodeQueue(compare);
+    PriorityQueue nodeQueue;
 
     /*
      * ロガーに静的な情報を記録
@@ -111,7 +122,9 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     NodeStatus* start = _snodes[_startNode->id()];
     start->setDistance(0);
     start->setCost(0);
-    nodeQueue.emplace(start);
+    start->setEstimatedCost(0);
+    start->setLabel(Label::LABELED);
+    nodeQueue.push(start);
     if (_recorder)
     {
         _recorder->addLog(start);
@@ -123,11 +136,8 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     double best = DBL_MAX;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    while (!nodeQueue.empty())
+    while (NodeStatus* presentNode = nodeQueue.pop())
     {
-        NodeStatus* presentNode = nodeQueue.top();
-        nodeQueue.pop();
-
         //--------------------------------------------------------------
         /*
          * 到達できたコスト最小のゴールを暫定のゴールとする
@@ -350,7 +360,7 @@ void RouterAStar::_visitNode(
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
         nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
+        pq.push(nextNode);
         break;
 
     case Label::LABELED:
@@ -362,7 +372,7 @@ void RouterAStar::_visitNode(
         }
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
-        pq.emplace(nextNode);
+        pq.push(nextNode);
         break;
 
     case Label::UPPERLABELED:
@@ -371,7 +381,7 @@ void RouterAStar::_visitNode(
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
         nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
+        pq.push(nextNode);
         break;
 
     case Label::SCANNED:
