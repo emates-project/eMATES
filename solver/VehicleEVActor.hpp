@@ -34,11 +34,6 @@ public:
 
     /// 単路からCSに移る
     void _runSection2CS();
-
-    // ev->searchCS() で求めた候補CS or 目的地を経路に適用する
-    // target != destination の場合は、経由地リストの現在位置にtarget(CS)を挿入する
-    // target == destination の場合は、経由地リストをtargetに置き換える
-    void _setTargetIntoGates(Intersection* nextIntersection, Intersection* target);
 };
 
 #endif // __VEHICLE_EV_ACTOR_HPP__

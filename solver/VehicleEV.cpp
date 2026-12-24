@@ -9,6 +9,7 @@
 #include "RouterAStarHierarchy.hpp"
 #include "AppMates.hpp"
 #include <AmuConverter.hpp>
+#include <algorithm>
 #include <cmath>
 
 using std::cout;
@@ -281,13 +282,30 @@ VehicleEV::CSCost VehicleEV::_routeCost(
     RouterBase* router, const Intersection* rear, const Intersection* front,
     const Intersection* target, CostStrategy strategy)
 {
-    // COST は候補まで。経由の場合だけ、その先の目的地を1回追加する。
-    // COST ends at the candidate. Append the destination only for a detour.
-    const bool via = strategy != CostStrategy::COST && target != _globalRoute.goal();
+    // COST は候補まで、合計費用は必須経由地を含めて目的地まで評価する。
+    // COST ends at the candidate. Sum strategies retain all mandatory stops.
+    auto gates = _globalRoute.gatesForChargingStop(front, target);
+    if (gates.size() < 2)
+    {
+        return CSCost(MAX_COST);
+    }
+    if (strategy == CostStrategy::COST && target != _globalRoute.goal())
+    {
+        // 目前の候補でも探索器には起点と終点の両方を渡す。
+        // The router needs both endpoints even for the current approach.
+        const auto stop = std::find(gates.begin(), gates.end(), target);
+        if (stop == gates.end())
+        {
+            return CSCost(MAX_COST);
+        }
+        gates.erase(stop + 1, gates.end());
+        if (target == front)
+        {
+            gates.push_back(target);
+        }
+    }
     _prepareRouter(router);
-    const Route route = via
-        ? router->search(rear, front, {front, target, _globalRoute.goal()})
-        : router->search(rear, front, {front, target});
+    const Route route = router->search(rear, front, gates);
     if (!route.isValid())
     {
         return CSCost(MAX_COST);

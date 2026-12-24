@@ -76,7 +76,7 @@ class StationPassageTest(unittest.TestCase):
                 self.assertEqual(len(trip), 19)
                 self.assertEqual(trip[16], "", "unexpected charging visit")
                 self.assertEqual(trip[5:8], ["0", "0", "0"])
-                self.assertEqual(int(trip[14]), goal)
+                self.assertEqual(list(map(int, trip[13:15])), [start, goal])
             else:
                 self.assertEqual(len(trip), 8)
                 self.assertEqual(list(map(int, trip[5:7])), [start, goal])

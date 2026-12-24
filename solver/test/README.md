@@ -26,6 +26,16 @@ python3 -B solver/test/station_passage.py build-tests/solver/advmates-calc -v
 
 Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms). Verify exact FIFO start times from actual port releases. Allow two steps for handoff and rounding of service, and one pre-action step plus two per preceding queued EV for waiting. Cases cover 200 ms, 100 ms, swapped initial needs on the first two ports and a five-second outage after all arrivals. When comparing forecasts, subtract that outage from service for the first two EVs and from waiting for the other three.
 
+### 充電先と必須経由地 / Charging stops and mandatory waypoints
+
+`charging-test` は O→W→D に充電先Aを追加し、次の交差点YでBに変更すると Y→B→W→D、取消時は Y→W→D になることを確認する。必須のCS訪問、同一地点への再訪、通過済みの経由地を区別する。提案の作成は当初のOD、通過位置、走行中の経路を変更しない。
+
+`charging-test` adds A to O→W→D. Switching to B at Y gives Y→B→W→D and cancelling gives Y→W→D. It distinguishes required station visits, repeated visits and completed stops. Building a proposal preserves the original OD, progress and active route.
+
+`station-flow` は走行中の必須経由地列を監視する。`station-passage` と `normal_charging.py` でもトリップ出力の第14・15列を当初のEVの出発地・目的地と照合する。
+
+`station-flow` monitors mandatory gates throughout each run. `station-passage` and `normal_charging.py` also compare EV trip columns 14 and 15 with the requested origin and destination.
+
 ### 急速CSの入出庫と道路観測 / Fast-station visits and road observations
 
 独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。

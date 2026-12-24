@@ -356,7 +356,17 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
         // 経由すべき交差点
         // Intersections to be passed
         vector<const Intersection*> gates;
-        _globalRoute.getGatesToPass(gates);
+        const auto* ev = dynamic_cast<const VehicleEV*>(this);
+        if (i == 0 && ev && ev->targetCS())
+        {
+            // 再探索に充電先を合成する。代替目的地には引き継がない。
+            // Apply the stop to this reroute, never to a fallback destination.
+            gates = _globalRoute.gatesForChargingStop(front, ev->targetCS());
+        }
+        else
+        {
+            _globalRoute.getGatesToPass(gates);
+        }
 
         // 経路選択結果を_globalRouteに設定
         // Set routing result to _globalRoute
@@ -465,6 +475,8 @@ void Vehicle::_setNewGoal()
     gates.push_back(_globalRoute.start());
     gates.push_back(newGoal);
     _globalRoute.setGates(gates);
+    // 代替目的地が出発地と同じ場合は、従来どおり通過済みとして扱う。
+    // Preserve legacy progress when the fallback goal is the origin itself.
     _globalRoute.setLastPassedGateIndex(_globalRoute.start());
 }
 

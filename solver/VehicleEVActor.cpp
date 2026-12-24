@@ -505,54 +505,17 @@ void VehicleEVActor::_runIntersection2Section()
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // [EV] 
-    if (ev->isRunningToCharge())
+    // 初回・再選択とも任意の充電先だけを更新する。必須ゲートは保持する。
+    // Initial selection and reconsideration update only the optional target.
+    if (ev->isRunningToCharge()
+        && (ev->canReceiveWaitingInfo() || !ev->targetCS()))
     {
-        Intersection* nextIntersection =
-            _location->section()->anotherIntersection(_location->intersection());
-
-        Intersection* target = ev->targetCS();
-
-        // 情報参照エージェントはすべて交差点を通過する度に経路探索をする
-        if (ev->canReceiveWaitingInfo())
+        const auto strategy = _resolveStrategy(AppMates::getGVManager().getString(
+            ev->canReceiveWaitingInfo() ? "CS_SEARCH_STRATEGY_RECV_INFO"
+                                        : "CS_SEARCH_STRATEGY_ORDINAL"));
+        if (auto* target = ev->searchCS(strategy))
         {
-            // 0. ランダム選択
-            // 1. ユークリッド距離で最近傍を選択
-            // 2. 経路探索による最短コストで選択（エージェント生成時から計算）
-            // 3. 現在位置→CS→目的地の総コストを最小化（エージェント生成時から計算）
-            // 4. CSでの待ち時間を考慮した総コストを最小化
-            // 5. TODO 将来の待ち時間予測を考慮した総コストを最小化（今後拡張予定）
-            
-            std::string strStrategy = AppMates::getGVManager().getString("CS_SEARCH_STRATEGY_RECV_INFO");
-            VehicleEV::CSSearchStrategyFnPtr strategy = _resolveStrategy(strStrategy);
-
-            target = ev->searchCS(strategy);
-            if (target)
-            {
-                ev->setTargetCS(target);
-                _setTargetIntoGates(nextIntersection, target);
-            }
-        }
-        // 充電するCSが未決定ならば探索する
-        else if (! ev->targetCS())
-        {
-            /// @todo 目的地がCSに隣接しているときに普通充電させる実装
-            // 目的地がCSに隣接しているならば普通充電扱いとする
-            // 900000番台で次数1の_goalのnextSectionは一意に定まり，_goalより必ず若いID（intersection(false)）が接続CSにあたる
-            // target = dynamic_cast<CSNodeBase*>(_globalRoute->goal()->nextSection(0)->intersection(false));
-
-            // _goal（目的地）がCSノードであれば普通充電であるとし，CS探索不要・_goalで充電するものとする．
-            /// @todo CSNodeNormalクラスを使って実現すべき.
-            std::string strStrategy = AppMates::getGVManager().getString("CS_SEARCH_STRATEGY_ORDINAL");
-            VehicleEV::CSSearchStrategyFnPtr strategy = _resolveStrategy(strStrategy);
-
-            target = ev->searchCS(strategy);
-            
-            if (target)
-            {
-                ev->setTargetCS(target);
-                _setTargetIntoGates(nextIntersection, target);
-            }
+            ev->setTargetCS(target);
         }
     }
     // [EV] ここまで
@@ -701,29 +664,4 @@ void VehicleEVActor::_runSection2CS()
 
     // 充電EVの登録
     const_cast<CSNodeBase*>(cs)->addEV(ev);
-}
-
-
-//======================================================================
-void VehicleEVActor::_setTargetIntoGates(Intersection* nextIntersection, Intersection* target)
-{
-    if (! nextIntersection || ! target)
-    {
-        return;
-    }
-
-    std::vector<const Intersection*> gates {};
-    if (target == _globalRoute->goal())
-    {
-        // gatesを置き換える
-        gates = {nextIntersection, target};
-    }
-    else
-    {
-        // gatesにcsを追加する
-        _globalRoute->getGatesToPass(gates);
-        *(gates.begin()) = nextIntersection;
-        gates.insert(gates.begin()+1, target);
-    }
-    _globalRoute->setGates(gates);
 }

@@ -50,6 +50,7 @@ class NormalChargingTest(unittest.TestCase):
             with self.subTest(places=places):
                 row, log = run_case(places, 5, time_weight=1)
                 self.assertEqual(len(row), 19, log)
+                self.assertEqual(row[13:15], ["000001", "000003"], row)
                 self.assertEqual(row[16], "000003")
                 self.assertGreaterEqual(float(row[17]), 0.8)
                 # Seed 131 starts at 20%. Service from 20% to 80% at 5 kW
@@ -71,7 +72,7 @@ class NormalChargingTest(unittest.TestCase):
             with self.subTest(places=places, strategy=strategy):
                 row, log = run_case(places, power, strategy, weight)
                 self.assertEqual(len(row), 19, log)
-                self.assertEqual(row[14], "000003")
+                self.assertEqual(row[13:15], ["000001", "000003"], row)
                 self.assertEqual(row[16], "")
                 self.assertLess(float(row[17]), 0.8)
                 score, = [line for line in log.splitlines() if line.startswith("search CS ")]

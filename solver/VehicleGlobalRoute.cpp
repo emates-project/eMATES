@@ -142,15 +142,40 @@ const Intersection* VehicleGlobalRoute::next(const Intersection* curr) const
 }
 
 //======================================================================
+vector<const Intersection*> VehicleGlobalRoute::gatesForChargingStop(
+    const Intersection* front, const Intersection* target) const
+{
+    if (!front || _lastPassedGateIndex + 1 >= static_cast<int>(_gates.size()))
+    {
+        return {};
+    }
+    auto first = _gates.begin() + _lastPassedGateIndex + 1;
+    // 直前の単路から到達する必須経由地は探索起点と兼ねる。
+    // The anchor can serve the first waypoint. Keep the final leg for the router.
+    if (*first == front && first + 1 != _gates.end())
+    {
+        ++first;
+    }
+    vector<const Intersection*> proposal {front};
+    // 必須訪問と充電を兼ねる場合も、元の訪問順を保つ。
+    // A mandatory visit can also serve as the charging stop, in its original order.
+    if (target && target != front && find(first, _gates.end(), target) == _gates.end())
+    {
+        proposal.push_back(target);
+    }
+    proposal.insert(proposal.end(), first, _gates.end());
+    return proposal;
+}
+
+//======================================================================
 void VehicleGlobalRoute::setLastPassedGateIndex(const Intersection* gate)
 {
-    for (unsigned int i = _lastPassedGateIndex + 1; i < _gates.size(); i++)
+    // 先の経由地を偶然通過しても、その手前の必須訪問を飛ばさない。
+    // Seeing a later gate early must not skip an outstanding mandatory visit.
+    const int next = _lastPassedGateIndex + 1;
+    if (next < static_cast<int>(_gates.size()) && _gates[next] == gate)
     {
-        if (_gates[i] == gate)
-        {
-            _lastPassedGateIndex = i;
-            return;
-        }
+        _lastPassedGateIndex = next;
     }
 }
 
