@@ -475,6 +475,9 @@ void Vehicle::_setNewGoal()
     gates.push_back(_globalRoute.start());
     gates.push_back(newGoal);
     _globalRoute.setGates(gates);
+    // 代替目的地が出発地と同じ場合は、従来どおり通過済みとして扱う。
+    // Preserve legacy progress when the fallback goal is the origin itself.
+    _globalRoute.setLastPassedGateIndex(_globalRoute.start());
 }
 
 //==============================================================================
