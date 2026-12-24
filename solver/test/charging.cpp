@@ -73,9 +73,8 @@ namespace
         }
     }
 
-    void targetAndStop(Checks& check)
+    void targetAndStop(Checks& check, CSNodeBase& station)
     {
-        CSNodeNormal station("000003", "11", nullptr);
         configure(station, 4, 6);
         EV car;
         for (double energy : {-1.0, 7.9, 8.0, 9.0, 11.0})
@@ -99,23 +98,96 @@ namespace
         }
     }
 
-    void fastPortControl(Checks& check)
+    void fastService(Checks& check)
+    {
+        const auto originalUnit = AppMates::getTimeManager().unit();
+        for (bool reverse : {false, true})
+        {
+            FastPorts ports;
+            auto& station = ports.station;
+            EV shortJob, longJob;
+            shortJob.prepare(station, 50, 39);
+            longJob.prepare(station, 50, 31);
+
+            auto checkService = [&]() {
+                const auto line = station.waitingVehicles();
+                const auto assigned = station.chargingVehicles();
+                const double wait = station.estimatedWaitingTime();
+                for (int ms : {100, 200, 1000})
+                {
+                    AppMates::getTimeManager().setUnit(ms);
+                    check.near(station.chargingTimeForRouting(&shortJob), 60, "1 kWh (s)");
+                    check.near(station.chargingTimeForRouting(&longJob), 540, "9 kWh (s)");
+                }
+                check.expect(station.waitingVehicles() == line, "changed queue");
+                check.expect(station.chargingVehicles() == assigned, "changed assignments");
+                check.near(station.estimatedWaitingTime(), wait, "changed wait");
+            };
+            checkService();
+            ports.fill(reverse);
+            station.renewEstimatedWaitingTime();
+            checkService();
+            ports.enqueue();
+            check.expect(ports.waiter.isWaiting() && !ports.waiter.isChargingInCS(),
+                         "missing waiter");
+            checkService();
+            // Reading SOC() on this out-of-range sentinel would mutate another EV.
+            ports.waiter.addBatteryRemain(12 * joulesPerKWh);
+            checkService();
+            check.near(ports.waiter.batteryRemain(), 51 * joulesPerKWh, "changed waiter");
+            station.setOutPower(30);
+            check.near(station.chargingTimeForRouting(&shortJob), 120, "30 kW limit (s)");
+            check.near(shortJob.batteryRemain(), 39 * joulesPerKWh, "changed requester");
+        }
+        AppMates::getTimeManager().setUnit(originalUnit);
+    }
+
+    void singleFastPort(Checks& check)
     {
         CSNodeFast station("000019", "1111", nullptr);
-        configure(station, 2, 60);
-        EV first, second;
-        first.prepare(station, 50, 31);
-        second.prepare(station, 50, 39);
-        station.addEV(&first);
-        station.addEV(&second);
-        check.expect(first.isChargingInCS() && second.isChargingInCS(),
+        configure(station, 1, 60);
+        EV requester, other;
+        requester.prepare(station, 10, 2);
+        other.prepare(station, 10, 7);
+        check.near(station.chargingTimeForRouting(&requester), 360, "idle fast port");
+        station.addEV(&other);
+        check.near(station.chargingTimeForRouting(&requester), 360, "busy fast port");
+        requester.prepare(station, 10, 9);
+        check.near(station.chargingTimeForRouting(&requester), 0, "no charge needed");
+    }
+
+    void explicitTargets(Checks& check)
+    {
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        EV car;
+        car.prepare(station, 50, 10);
+        auto seconds = [&](double targetKWh) {
+            return CSNodeBase::chargingDurationSeconds(
+                50 * joulesPerKWh, car.batteryRemain(), targetKWh * joulesPerKWh,
+                station.outPower());
+        };
+        check.near(seconds(15), 300, "10 to 15 kWh (s)");
+        check.near(seconds(40), 1800, "10 to 40 kWh (s)");
+        check.near(seconds(15), 300, "repeated trial (s)");
+        check.expect(std::isinf(seconds(51)), "target above capacity");
+        check.near(station.chargingTimeForRouting(&car), 1800, "default target (s)");
+        check.near(station.estimatedWaitingTime(), 0, "wait on idle port (s)");
+        check.near(car.batteryRemain(), 10 * joulesPerKWh, "trial changed battery");
+    }
+
+    void fastPortControl(Checks& check)
+    {
+        FastPorts ports;
+        ports.fill();
+        check.expect(ports.first.isChargingInCS() && ports.second.isChargingInCS(),
                      "both fast ports assigned");
         const auto originalUnit = AppMates::getTimeManager().unit();
         for (int ms : {100, 200})
         {
             AppMates::getTimeManager().setUnit(ms);
-            check.near(first.chargeStepJ(), 60 * ms, "first fast port (J)");
-            check.near(second.chargeStepJ(), 60 * ms, "second fast port (J)");
+            check.near(ports.first.chargeStepJ(), 60 * ms, "first fast port (J)");
+            check.near(ports.second.chargeStepJ(), 60 * ms, "second fast port (J)");
         }
         AppMates::getTimeManager().setUnit(originalUnit);
     }
@@ -129,7 +201,13 @@ int main()
     perVehiclePower(check);
     commands(check);
     occupancy(check);
-    targetAndStop(check);
+    CSNodeNormal normal("000003", "11", nullptr);
+    CSNodeFast fast("000019", "1111", nullptr);
+    targetAndStop(check, normal);
+    targetAndStop(check, fast);
+    singleFastPort(check);
+    fastService(check);
+    explicitTargets(check);
     fastPortControl(check);
     return check.failures == 0 ? 0 : 1;
 }

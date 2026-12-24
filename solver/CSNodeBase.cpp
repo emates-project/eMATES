@@ -6,8 +6,12 @@
 #include "Vehicle.hpp"
 #include "AppMates.hpp"
 #include "VehicleEV.hpp"
+#include "VehicleEVBodyProperty.hpp"
 
 #include <AmuConverter.hpp>
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
 
 using amu::converter::formatId;
@@ -91,6 +95,40 @@ int CSNodeBase::capacity() const
 double CSNodeBase::outPower() const
 {
     return _outPower;
+}
+
+//======================================================================
+double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
+{
+    const double capacityJ
+        = static_cast<const VehicleEVBodyProperty*>(ev->body())->batteryCapacityWs();
+    // Use current energy until an arrival forecast is available. SOC() can
+    // modify the battery, so take the energy directly from the requesting EV.
+    return chargingDurationSeconds(
+        capacityJ, ev->batteryRemain(), 0.8 * capacityJ, capacity() > 0 ? outPower() : 0.0);
+}
+
+//======================================================================
+double CSNodeBase::chargingDurationSeconds(
+    double capacityJ, double startJ, double targetJ, double powerKW)
+{
+    const double unavailable = std::numeric_limits<double>::infinity();
+    if (!std::isfinite(capacityJ) || capacityJ <= 0 || !std::isfinite(startJ)
+        || !std::isfinite(targetJ) || targetJ < 0 || targetJ > capacityJ)
+    {
+        return unavailable;
+    }
+    const double requiredJ = targetJ - std::max(0.0, startJ);
+    if (requiredJ <= 0)
+    {
+        return 0.0;
+    }
+    const double powerW = powerKW * 1000.0;
+    if (!std::isfinite(powerW) || powerW <= 0)
+    {
+        return unavailable;
+    }
+    return requiredJ / powerW;
 }
 
 ////======================================================================

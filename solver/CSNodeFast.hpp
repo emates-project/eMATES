@@ -29,8 +29,6 @@ public:
     // kW性能（制御値）を設定する
     void setOutPower(double outPower) override;
 
-    // 充電時間を返す -- 経路選択用
-    double chargingTimeForRouting(VehicleEV* ev) const override;
     // 充電料金返す -- 経路選択用
     double priceForRouting() const override;
 

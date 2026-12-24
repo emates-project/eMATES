@@ -76,8 +76,13 @@ public:
     // kW性能（制御値）を返す
     double outPower() const;
 
-    // 充電時間を返す -- 経路選択用
-    virtual double chargingTimeForRouting(VehicleEV* ev) const = 0;
+    // 自車の充電時間 [s]。待ち時間は含めない。
+    virtual double chargingTimeForRouting(VehicleEV* ev) const;
+
+    // 定出力で指定した目標まで充電する秒数。達成済みは0、給電不能は正の無限大。
+    // Pure calculation for a single port, including trials with a different target.
+    static double chargingDurationSeconds(
+        double capacityJ, double startJ, double targetJ, double powerKW);
     // 充電料金返す -- 経路選択用
     virtual double priceForRouting() const = 0;
 
@@ -108,7 +113,7 @@ protected:
     bool _deadend {false};
 
     // CSの収容台数
-    int _capacity;
+    int _capacity {0};
 
     // 捌け台数
     int _servedEV;
@@ -125,11 +130,11 @@ protected:
     // kW性能
     // 定格 [kW]（CSリストから定まる）
     // - 注意：充電器の定格を表す
-    double _ratingPower;
+    double _ratingPower {0};
     // 制御値 [kW]
     // - _ratingPower と同一
     // - 注意：CSの制御値を表す
-    double _outPower;
+    double _outPower {0};
 
     // 待機列
     // 充電中と充電前の両方を含む

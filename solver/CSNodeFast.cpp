@@ -176,24 +176,6 @@ void CSNodeFast::setOutPower(double outPower)
 }
 
 //======================================================================
-double CSNodeFast::chargingTimeForRouting(VehicleEV* ev) const
-{
-    // CSの待機列を考慮した充電待ち時間算出
-    // 出力制御はCS単位であり、現時点でcharger単位で与えることはできない
-    // したがって、ここではoutPowerとchargerの基数（=capacity）の積を利用する
-    double requiredPowerWs = 0;
-    for(VehicleEV* ev2 : _waitingLine){
-        double batteryCapacityWs
-            = static_cast<const VehicleEVBodyProperty*>(ev2->body())
-            ->batteryCapacityWs();
-        requiredPowerWs += (0.8 - ev2->SOC()) * batteryCapacityWs;
-    }
-    double outPowerW = _outPower * 1000.0 * capacity();
-
-    return requiredPowerWs / outPowerW;
-}
-
-//======================================================================
 double CSNodeFast::priceForRouting() const
 {
     double price {0};

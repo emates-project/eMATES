@@ -107,6 +107,7 @@ For one vehicle expected to finish normally, inherit from `RoutingTestCase` and 
 cmake --build build --target advmates-calc charging-test -j4
 OMP_NUM_THREADS=1 build/solver/charging-test
 python3 -B solver/test/normal_charging.py build/solver/advmates-calc -v
+python3 -B solver/test/fast_charging.py build/solver/advmates-calc -v
 ```
 
 普通CSの定格と制御指令は1台あたりのkWで、収容台数は同時に充電できる台数を表す。指令がなければ定格を使い、指令があれば定格以下に制限する。目標80%までの予測は秒で返す。目標達成済みは0秒、未達で給電できない場合は正の無限大となる。費用を計算する戦略は重みを掛ける前に給電不能の候補を外す。普通CSが目的地なら、給電できなくても通常の到着処理を行う。
@@ -117,6 +118,18 @@ Normal station ratings and commands are in kW per EV. Capacity limits the number
 
 Use `configure` in `charging_fixture.hpp` for either station type. Pass capacity and current energy in kWh to `EV::prepare`. Register only actual users with `addEV`. The `chargeStepJ` helper returns the battery gain in joules from one charging step. Stay below the target in isolated fast-port tests because departure needs a lane. The fast control uses two 60 kW ports and EVs needing 9 and 1 kWh. Reuse this setup for duration, waiting and cost tests.
 
+`FastPorts::fill(reverse)` で2台の順序を変え、`enqueue()` で待機車を1台追加できる。自車が1 kWhまたは9 kWhを必要とする場合、空き・満車・待機車ありのいずれも給電は60秒または540秒となる。100・200・1,000 msの時間刻みで検査し、待ち時間は別に扱う。経路探索では現在の残量を充電開始時の残量と仮定する。
+
+Use `FastPorts::fill(reverse)` to change the order of the two jobs and `enqueue()` to add a waiter. Requesters needing 1 or 9 kWh require 60 or 540 seconds of service with idle ports, full ports or a queue. Tests cover 100, 200 and 1,000 ms steps and keep waiting time separate. Routing uses current energy as the estimate at service start.
+
+`CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` で、車両を変更せず目標を比較できる。60 kWで10 kWhから15・40・15 kWhへの試算は順に300・1,800・300秒となる。
+
+Use `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` to compare targets without changing a vehicle. From 10 kWh at 60 kW, trials with targets of 15, 40 and 15 kWh take 300, 1,800 and 300 seconds respectively.
+
 `normal_charging.py` はData1の1→3で収容1・100・200台を比較する。260秒以内に充電完了を確認できるよう、試験用に電池を0.5 kWhとする。滞在時間はトリップ出力の第4列から第6列を引いた値で、入出庫処理を含む。給電できない場合は、実際の入庫がなく目的地に到着することを確認する。
 
 `normal_charging.py` compares capacities of 1, 100 and 200 on Data1 from 1 to 3. A synthetic 0.5 kWh battery allows completion within 260 seconds. Dwell time is trip column 4 minus column 6, including entry and exit processing. With no service, verify arrival without a charging visit.
+
+`fast_charging.py` はData3の16と10の間に急速CS 19を追加する。0→4、シード107、COST戦略で最初の選択を調べる。60 kWの空き口があるとき、充電時間の重みが0・1なら19、6なら直行となる。出力0なら重み0でも直行する。ログの `ChgTime` は重みを掛けた後の値である。
+
+`fast_charging.py` inserts fast station 19 between 16 and 10 on Data3. Check the first COST decision from 0 to 4 with seed 107. With a free 60 kW port, weights of 0 and 1 select station 19 and a weight of 6 selects the direct trip. At zero power even a zero weight selects the direct trip. The logged `ChgTime` includes the weight.
