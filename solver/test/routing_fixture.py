@@ -1,5 +1,6 @@
 """Small two-route network shared by routing regression tests."""
 
+import csv
 import os
 import subprocess
 import tempfile
@@ -36,9 +37,25 @@ def rows(path):
             yield line.split(",")
 
 
-def run_case(exe, *, probabilities=(), sections=(), turns=(),
-             vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0):
-    """Accept input rows as strings. Return non-EV trips, timed passages and log."""
+class Simulation(NamedTuple):
+    trips: list
+    passages: list
+    log: str
+    trip_bytes: Optional[bytes]
+    observations: Optional[list]
+    events: Optional[list]
+
+
+def run_case(exe, **options):
+    """Return the three original outputs for route-only assertions."""
+    result = simulate(exe, **options)
+    return result.trips, result.passages, result.log
+
+
+def simulate(exe, *, probabilities=(), sections=(), turns=(),
+             vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
+             observe=False, trip_output=True, ev_capacity_kwh=None, init=()):
+    """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
@@ -58,10 +75,18 @@ def run_case(exe, *, probabilities=(), sections=(), turns=(),
             "2,1100,0,0",
         ))
         write("unsignalizedIntersection.txt", ("10", "11", "12", "13", "14", "21", "22"))
-        write("vehicleFamily.txt", [
+        families = [
             f"{kind},4.4,1.83,1.315,1500,3,-5,1,0.5,0" for kind in ("2-0", "2-1")
-        ])
-        write("init.txt", ["NUM_THREAD=1"])
+        ]
+        settings = ["NUM_THREAD=1"]
+        if observe:
+            settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
+        if ev_capacity_kwh is not None:
+            settings.append("FLAG_GEN_EV=true")
+            families.append("8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,"
+                            f"{ev_capacity_kwh},2.2,0.29,0.01,0.9,8")
+        write("vehicleFamily.txt", families)
+        write("init.txt", [*settings, *init])
         write("fixedGenerateTable.txt", vehicles)
         write("vehicleRoutingProbability.txt", probabilities)
         write("trafficControlSection.txt", sections)
@@ -72,7 +97,8 @@ def run_case(exe, *, probabilities=(), sections=(), turns=(),
 
         process = subprocess.run(
             [exe, "-d", tmp + "/", "-r", "1", "-c", "1", "-t", str(duration_ms),
-             "-s", "-L", "--output-monitor-d", "--no-generate-random-vehicle",
+             "-s", "-L" if trip_output else "-l", "--output-monitor-d",
+             "--no-generate-random-vehicle",
              "--no-cache-routing-read", "--no-cache-routing-write",
              "--cache-routing-probability", str(cache_probability)],
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=75,
@@ -83,15 +109,30 @@ def run_case(exe, *, probabilities=(), sections=(), turns=(),
 
         result = case / "result"
         trips = []
-        for vehicle, kind, _, end, _, origin, goal, _ in rows(result / "vehicleTrip.txt"):
-            end_ms = None if end == "******" else int(end)
-            trips.append(Trip(vehicle, kind, end_ms, int(origin), int(goal)))
+        trip_file = result / "vehicleTrip.txt"
+        trip_bytes = trip_file.read_bytes() if trip_file.exists() else None
+        if trip_output:
+            for row in rows(trip_file):
+                # Completed EVs have 19 fields. All unfinished trips have eight.
+                if len(row) not in (8, 19):
+                    raise ValueError(f"Unexpected trip format: {row}")
+                origin, goal = row[13:15] if len(row) == 19 else row[5:7]
+                end_ms = None if row[3] == "******" else int(row[3])
+                trips.append(Trip(row[0], row[1], end_ms, int(origin), int(goal)))
 
         passages = []
         for i, (a, b) in enumerate(DIRECTIONS, 1):
             for row in rows(result / "inst" / f"trcd{i:06d}.txt"):
                 passages.append(Passage(int(row[0]), row[2], a, b))
-        return trips, sorted(passages), process.stdout
+        def read_csv(name):
+            path = result / name
+            if path.exists():
+                with path.open(newline="") as stream:
+                    return list(csv.DictReader(stream))
+            return None
+
+        return Simulation(trips, sorted(passages), process.stdout, trip_bytes,
+                          read_csv("routeObservations.csv"), read_csv("routeEvents.csv"))
 
 
 class RoutingTestCase(unittest.TestCase):

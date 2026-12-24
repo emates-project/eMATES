@@ -249,7 +249,8 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
 
     // それでもnextIntersectionが決まらない場合は規制を無視する
     // If the next intersection is still not determined, ignore regulations
-    if (!(*result_nextIntersection))
+    const bool relaxed = !(*result_nextIntersection);
+    if (relaxed)
     {
         ostringstream ssw;
         ssw << "Vehicle[" << _vehicle->id() << "] violates traffic regulation"
@@ -258,6 +259,13 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
         amu::msg::warn(ssw.str());
         *result_nextIntersection = _getAlternativeNextInter(
             rearIntersection, *result_frontIntersection, false);
+    }
+
+    if (auto* observation = _vehicle->routeObservation())
+    {
+        observation->localChoice(
+            rearIntersection, *result_frontIntersection,
+            *result_nextIntersection, relaxed);
     }
 
     *result_frontDirection

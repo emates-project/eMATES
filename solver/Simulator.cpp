@@ -42,6 +42,7 @@
 #include "io/TrafficCounterWriter.hpp"
 #include "io/VehicleGeneratorBuilder.hpp"
 #include "io/VehicleTimeSeriesWriter.hpp"
+#include "io/VehicleTripWriter.hpp"
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/InflowPedestrianMonitor.hpp"
 #include "ped/InflowPedestrianMonitorBuilder.hpp"
@@ -225,6 +226,11 @@ bool Simulator::getReadyVehicles()
      * @todo 削除を検討
      */
     _vehicleGenerator->setSimulator(this);
+
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
+    {
+        VehicleTripWriter::prepareRouteObservations();
+    }
 
     return true;
 }
@@ -688,6 +694,14 @@ void Simulator::writeStepResult() const
 //==============================================================================
 void Simulator::writeResultAtExit() const
 {
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
+    {
+        for (auto* vehicle : AppMates::getObjectManager().vehicles())
+        {
+            VehicleTripWriter::writeRouteObservation(vehicle, nullptr);
+        }
+    }
+
     if (AppMates::getGVManager().getFlag("FLAG_CACHE_ROUTING_WRITE"))
     {
         RouteCacheWriter writer;

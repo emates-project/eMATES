@@ -35,6 +35,14 @@ public:
     static void writeVehicleTrip(Vehicle* vehicle);
     static void writeVehicleTripEV(VehicleEV* vehicle); // [EV]
 
+    /**
+     * @~japanese 車両単位の経路観測結果とイベント履歴を別ファイルに出力する．
+     * @~english  Write per-vehicle outcomes and events separately from legacy trips.
+     */
+    static void prepareRouteObservations();
+    static void writeRouteObservation(
+        Vehicle* vehicle, const Intersection* exitNode);
+
     /// 走行中の全車両の走行距離データを出力する
     /**
      * @~japanese

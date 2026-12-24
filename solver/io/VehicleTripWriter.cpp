@@ -17,9 +17,97 @@
 #include "../VehicleLocation.hpp"
 #include <cassert>
 #include <cstdlib>
+#include <iostream>
 #include <vector>
 
 using namespace std;
+
+namespace
+{
+    ostream& observationFile(const char* key)
+    {
+        return *AppMates::getFileManager().getOFStream(
+            AppMates::getGVManager().getString(key));
+    }
+
+    string nodeId(const Intersection* node)
+    {
+        return node ? node->id() : "";
+    }
+}
+
+//======================================================================
+void VehicleTripWriter::prepareRouteObservations()
+{
+    const auto& gv = AppMates::getGVManager();
+    const auto trips = gv.getString("RESULT_VEHICLE_TRIP_FILE");
+    const auto observations = gv.getString("RESULT_ROUTE_OBSERVATIONS_FILE");
+    const auto events = gv.getString("RESULT_ROUTE_EVENTS_FILE");
+    if (observations == events || observations == trips || events == trips)
+    {
+        cerr << "ERROR: Route observations, events and vehicle trips require "
+                "distinct output files." << endl;
+        exit(EXIT_FAILURE);
+    }
+    observationFile("RESULT_ROUTE_OBSERVATIONS_FILE")
+        << "vehicle_id,vehicle_type,start_ms,recorded_ms,requested_origin,"
+           "requested_waypoints,requested_goal,final_goal,actual_exit,status,"
+           "search_failures,goal_changes,relaxed_choices,prohibited_entries\n";
+    observationFile("RESULT_ROUTE_EVENTS_FILE")
+        << "vehicle_id,time_ms,event,from,via,to,reason\n";
+}
+
+//======================================================================
+void VehicleTripWriter::writeRouteObservation(
+    Vehicle* vehicle, const Intersection* exitNode)
+{
+    const auto* obs = vehicle->routeObservation();
+    if (!obs)
+    {
+        return;
+    }
+
+    // 退出先は実際に車両を削除するODノードでのみ確定する．
+    // Only the OD node removing this vehicle can establish its actual exit.
+    const auto now = AppMates::getTimeManager().time();
+    const char* status = "exited";
+    if (!exitNode)
+    {
+        status = obs->stranded ? "stranded" : "unfinished";
+        if (!obs->stranded && now < AppMates::getGVManager().getMaxTime())
+        {
+            status = "interrupted";
+        }
+    }
+
+    const auto& gates = obs->requested;
+    auto& out = observationFile("RESULT_ROUTE_OBSERVATIONS_FILE");
+    out << vehicle->id() << ',' << *vehicle->body()->type() << ','
+        << vehicle->location()->startingTime() << ',' << now << ','
+        << nodeId(gates.front()) << ',';
+    for (size_t i = 1; i + 1 < gates.size(); ++i)
+    {
+        out << (i == 1 ? "" : "|") << nodeId(gates[i]);
+    }
+    out << ',' << nodeId(gates.back()) << ','
+        << nodeId(vehicle->globalRoute()->goal()) << ',' << nodeId(exitNode)
+        << ',' << status << ',' << obs->searchFailures
+        << ',' << obs->goalChanges << ',' << obs->relaxedChoices << ','
+        << obs->prohibitedEntries << '\n';
+
+    // Flush the vehicle's events here, outside parallel routing and movement.
+    if (obs->events.empty())
+    {
+        return;
+    }
+    auto& events = observationFile("RESULT_ROUTE_EVENTS_FILE");
+    for (const auto& event : obs->events)
+    {
+        events << vehicle->id() << ',' << event.time << ',' << event.kind << ','
+               << nodeId(event.from) << ',' << nodeId(event.via) << ','
+               << nodeId(event.to) << ',' << event.reason << '\n';
+    }
+}
 
 //======================================================================
 void VehicleTripWriter::writeVehicleTrip(Vehicle* vehicle)

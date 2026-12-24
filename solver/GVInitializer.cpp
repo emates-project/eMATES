@@ -104,6 +104,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Whether to output trip-distance and trip time
     gv.setNewFlag("FLAG_OUTPUT_TRIP_INFO", true);
 
+    // 経路要求と実走の記録は従来のトリップ出力とは独立に有効化する．
+    // Enable route observations independently of the legacy trip output.
+    gv.setNewFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS", false);
+
     // 経路探索のキャッシュを読み込むか
     // Whether to read cache files for route search results
     gv.setNewFlag("FLAG_CACHE_ROUTING_READ", true);
@@ -288,6 +292,9 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString(
         "RESULT_VEHICLE_ATTRIBUTE_FILE", resultPath + "vehicleAttribute.txt");
     gv.setNewString("RESULT_VEHICLE_TRIP_FILE", resultPath + "vehicleTrip.txt");
+    gv.setNewString(
+        "RESULT_ROUTE_OBSERVATIONS_FILE", resultPath + "routeObservations.csv");
+    gv.setNewString("RESULT_ROUTE_EVENTS_FILE", resultPath + "routeEvents.csv");
     gv.setNewString(
         "RESULT_VEHICLE_COUNT_FILE", resultPath + "vehicleCount.txt");
     gv.setNewString("RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX", "piflw");
