@@ -337,6 +337,12 @@ public:
         return _estimatedTravelTimes[dir];
     }
 
+    // 現在の計測窓の方向差別通過台数 / Through count in the current observation window.
+    int numOutflows(unsigned int diff) const
+    {
+        return _numOutflows.at(diff);
+    }
+
     double volumeInSection() const
     {
         return _volumeInSection;

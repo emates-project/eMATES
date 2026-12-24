@@ -455,6 +455,19 @@ if(BUILD_MATES_CALC)
   UseModules_target_link_libraries_for_matesutil(strict-routing-driver)
   UseModules_target_link_libraries_for_xsadd(strict-routing-driver)
   UseModules_target_link_libraries_for_zlib(strict-routing-driver)
+
+  if(BUILD_TESTING)
+    find_package(PythonInterp 3.7 REQUIRED)
+    add_executable(station-flow-driver ${MATES_CALC_SRCS} test/station_flow_driver.cpp)
+    target_link_libraries(station-flow-driver ${LIBMATES} m)
+    UseModules_target_link_libraries_for_matesutil(station-flow-driver)
+    UseModules_target_link_libraries_for_xsadd(station-flow-driver)
+    UseModules_target_link_libraries_for_zlib(station-flow-driver)
+    add_test(NAME station-flow
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_flow.py"
+              $<TARGET_FILE:station-flow-driver>)
+    set_tests_properties(station-flow PROPERTIES LABELS "short;charging" TIMEOUT 120)
+  endif()
 endif()
 
 #######################################################################
