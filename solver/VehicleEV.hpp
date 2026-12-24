@@ -237,6 +237,9 @@ public:
       const Intersection* rear, const Intersection* front, const Intersection* target);
   ChargingRouteTrial selectChargingRoute(
       CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front);
+  // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
+  // Commit only a proposal matching the current exit and mandatory gates.
+  bool commitChargingRoute(const ChargingRouteTrial& trial);
 
   /// CS探索 ランダム
   CSCost evalByRandom(

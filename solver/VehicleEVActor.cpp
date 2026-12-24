@@ -505,17 +505,20 @@ void VehicleEVActor::_runIntersection2Section()
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 初回・再選択とも任意の充電先だけを更新する。必須ゲートは保持する。
-    // Initial selection and reconsideration update only the optional target.
+    // 選択と経路の確定を、車線の更新より先に行う。
+    // Commit the chosen route before the local lane update.
     if (ev->isRunningToCharge()
         && (ev->canReceiveWaitingInfo() || !ev->targetCS()))
     {
         const auto strategy = _resolveStrategy(AppMates::getGVManager().getString(
             ev->canReceiveWaitingInfo() ? "CS_SEARCH_STRATEGY_RECV_INFO"
                                         : "CS_SEARCH_STRATEGY_ORDINAL"));
-        if (auto* target = ev->searchCS(strategy))
+        const auto* rear = _location->intersection();
+        const auto* front = _location->section()->anotherIntersection(rear);
+        const auto trial = ev->selectChargingRoute(strategy, rear, front);
+        if (ev->commitChargingRoute(trial))
         {
-            ev->setTargetCS(target);
+            _requiresReroute = false;
         }
     }
     // [EV] ここまで
@@ -664,4 +667,11 @@ void VehicleEVActor::_runSection2CS()
 
     // 充電EVの登録
     const_cast<CSNodeBase*>(cs)->addEV(ev);
+    // 選択のログとは別に、待ち行列への実入庫を記録する。
+    // Record actual admission separately from candidate selection.
+    if (ev->isWaiting() || ev->isChargingInCS())
+    {
+        cout << "entered CS Veh: " << ev->id() << " CS: " << cs->id()
+             << " time_ms: " << ev->waitingLineEntryTime() << endl;
+    }
 }

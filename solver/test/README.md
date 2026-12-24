@@ -50,6 +50,20 @@ Each proposal searches all legs in one pass without reading or writing the route
 (cd build-tests && ctest -R '^charging-routes$' --output-on-failure)
 ```
 
+### 充電経路の確定と実入庫 / Committing and driving a charging detour
+
+`charging-routes` で、失敗した試算や必須経由地が変わった試算の確定を拒否し、変更・再選択・取消で経路の継ぎ足しや再抽選がないことを確認する。
+
+`charging-routes` checks that failed or stale proposals cannot be committed and that changing, repeating or cancelling a stop replaces the path without another routing draw.
+
+`station-detour` はData3の0→4で、19を必須経由地に指定せずに実行する。単一の急速CSと `RANDOM` を使い、情報取得率0・1の両方で選択先を19に固定する。初期SoCは20%、充電完了まで観測するため出力は1,200 kWとする。3→16→19→16→3→4の5感知器、入庫記録、施設の充電完了台数、実際の退場地点を照合する。`COST` の自由選択と19→16を禁止した場合も別々に試す。
+
+`station-detour` uses Data3 from 0 to 4 without a mandatory visit to 19. A single fast station and `RANDOM` pin selection to 19 at information rates 0 and 1. The test driver sets initial SoC to 20% and uses 1,200 kW to observe completion in a short run. It compares five detectors along 3→16→19→16→3→4, admission records, completed service count and actual exit. Separate runs cover free `COST` choice and a prohibited return from 19 to 16.
+
+```sh
+(cd build-tests && ctest -R 'charging-routes|station-detour' --output-on-failure)
+```
+
 ### 急速CSの入出庫と道路観測 / Fast-station visits and road observations
 
 独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。
