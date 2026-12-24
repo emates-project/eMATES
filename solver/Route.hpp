@@ -42,16 +42,7 @@ public:
      * @~japanese コピー代入演算子
      * @~english  Copy assignment operator
      */
-    Route& operator=(const Route& another)
-    {
-        _isValid = another.isValid();
-        _cost = another.cost(); // [EV]
-        std::copy(
-            another._intersections.begin(),
-            another._intersections.end(),
-            std::back_inserter(_intersections));
-        return *this;
-    }
+    Route& operator=(const Route&) = default;
 
     //==================================================================
     /**

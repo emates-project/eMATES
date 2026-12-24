@@ -247,8 +247,20 @@ public:
         const std::vector<const Intersection*>& gates
         );
 
+    // 試算はキャッシュを読み書きせず、各ゲートまでの累積費用を返す。
+    // Trials bypass the shared cache and report cumulative cost at each gate.
+    Route searchTrial(
+        const Intersection* from, const Intersection* next,
+        const std::vector<const Intersection*>& gates,
+        std::vector<double>& costs);
+
     //==================================================================
 protected:
+    Route _searchGates(
+        const Intersection* from, const Intersection* next,
+        const std::vector<const Intersection*>& gates,
+        std::vector<double>* trialCosts);
+
     /**
      * @~japanese
      * @p n 回目の探索において，探索の始点に至る交差点を戻す

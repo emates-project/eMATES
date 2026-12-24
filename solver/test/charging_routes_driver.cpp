@@ -1,0 +1,207 @@
+#include "../AppCalc.hpp"
+#include "../GVManager.hpp"
+#include "../Intersection.hpp"
+#include "../ObjectManager.hpp"
+#include "../RandomNumberGenerator.hpp"
+#include "../RoadMap.hpp"
+#include "../RouterManager.hpp"
+#include "../RoutingNetwork.hpp"
+#include "../RoutingNode.hpp"
+#include "../Section.hpp"
+#include "../Simulator.hpp"
+#include "../TimeManager.hpp"
+#include "../VehicleEV.hpp"
+#include "../VehicleEVBodyProperty.hpp"
+#include "../VehicleGlobalRoute.hpp"
+#include "../VehicleLocation.hpp"
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace
+{
+    using Trial = VehicleEV::ChargingRouteTrial;
+    using Status = Trial::Status;
+    using Path = std::vector<const Intersection*>;
+
+    class ChargingRoutesDriver : public AppCalc
+    {
+    public:
+        bool prepare(const std::string& mode)
+        {
+            auto* map = _simulator->roadMap();
+            bool up;
+            const auto* first = map->section("000001", "000010", up);
+            auto& clock = getTimeManager();
+            while (first && clock.time() < getGVManager().getMaxTime())
+            {
+                if (!_simulator->run(clock.time() + clock.unit()))
+                {
+                    return false;
+                }
+                for (auto* vehicle : getObjectManager().vehicles())
+                {
+                    auto* ev = dynamic_cast<VehicleEV*>(vehicle);
+                    if (ev && ev->location()->section() == first
+                        && !ev->location()->intersection() && ev->location()->tripLength() > 0)
+                    {
+                        return checkTrials(*ev, mode);
+                    }
+                }
+            }
+            return false;
+        }
+
+    private:
+        bool blockFinalApproach(VehicleEV& ev)
+        {
+            // After actual trip generation, block the last leg for all three
+            // proposals. The router keeps its own copy of the section rule.
+            bool up;
+            auto* section = _simulator->roadMap()->section("000013", "000002", up);
+            const auto& type = *ev.body()->type();
+            if (!section || !section->permitsPassing(up, type))
+            {
+                return false;
+            }
+            auto* node = getRouterManager().routingNetwork(0)->convertS2N(section, up);
+            if (!node || !node->permitsPassing(type))
+            {
+                return false;
+            }
+            section->addDeniedVehicleType(up, type);
+            node->setProperty();
+            return !node->permitsPassing(type) && !section->permitsPassing(up, type);
+        }
+
+        bool checkTrials(VehicleEV& ev, const std::string& mode)
+        {
+            auto* map = _simulator->roadMap();
+            auto* rear = map->intersection("000001");
+            auto* front = map->intersection("000010");
+            auto* a = map->intersection("000012");
+            auto* b = map->intersection("000021");
+            auto* waypoint = map->intersection("000013");
+            auto* goal = map->intersection("000002");
+            const bool noDirect = mode == "no_direct";
+            if (noDirect)
+            {
+                // Require 13 on the already legal approach via 21. Searching to 13
+                // without that stop chooses the shorter but trapped approach via 14.
+                Path request {rear, waypoint, goal};
+                ev.setInitialGates(request);
+            }
+            const auto& active = *ev.globalRoute();
+            const auto original = active;
+            if (!rear || !front || !a || !b || !waypoint || !goal
+                || ev.location()->prevIntersection() != rear
+                || original.gates() != Path{rear, waypoint, goal}
+                || !original.route().isValid() || original.lastPassedGateIndex() != 0
+                || ev.routingFailed())
+            {
+                return false;
+            }
+
+            const bool blocked = mode == "blocked";
+            const bool badRank = mode == "bad_rank";
+            const bool noB = mode == "no_b";
+            if (blocked && !blockFinalApproach(ev))
+            {
+                return false;
+            }
+            if (badRank)
+            {
+                ev.setPreferredNetworkRank(0);
+            }
+            if (noB)
+            {
+                // Even a failed trial for B must preserve an existing stop.
+                ev.setTargetCS(a);
+                ev.setRunningToCharge(true);
+            }
+            const auto* target = ev.targetCS();
+            const auto* visited = ev.visitedCS();
+            const bool heading = ev.isRunningToCharge();
+            const double battery = ev.batteryRemain();
+            const auto draws = ev.randomNumberGenerator()->numCalled();
+            auto unchanged = [&]() {
+                return active.route() == original.route()
+                    && active.route().cost() == original.route().cost()
+                    && active.gates() == original.gates()
+                    && active.lastPassedGateIndex() == original.lastPassedGateIndex()
+                    && active.lastPassedIntersectionIndex() == original.lastPassedIntersectionIndex()
+                    && active.failedGoals() == original.failedGoals()
+                    && active.numRerouting() == original.numRerouting()
+                    && ev.targetCS() == target && ev.visitedCS() == visited
+                    && ev.isRunningToCharge() == heading && !ev.routingFailed()
+                    && !ev.isChargingInCS() && !ev.isWaiting() && ev.batteryRemain() == battery
+                    && ev.randomNumberGenerator()->numCalled() == draws;
+            };
+            const Path candidates = noDirect ? Path{b, goal} : Path{a, b, goal};
+            for (const auto* candidate : candidates)
+            {
+                const Trial trial = ev.trialChargingRoute(rear, front, candidate);
+                const Status expected = badRank ? Status::InvalidInput
+                    : blocked || (noB && candidate == b) || (noDirect && candidate == goal)
+                        ? Status::NoRoute : Status::Valid;
+                std::cerr << "CS_TRIAL " << candidate->id()
+                          << " status=" << static_cast<int>(trial.status)
+                          << " keep=" << trial.canKeepCurrent << " path=";
+                for (const auto* step : trial.route.intersections())
+                {
+                    std::cerr << step->id() << ',';
+                }
+                std::cerr << '\n';
+                if (!unchanged() || trial.status != expected
+                    || trial.valid() != (expected == Status::Valid)
+                    || trial.route.isValid() != trial.valid() || trial.canKeepCurrent != !blocked)
+                {
+                    return false;
+                }
+                if (trial.valid())
+                {
+                    const Path gates = candidate == goal ? Path{front, waypoint, goal}
+                                                        : Path{front, candidate, waypoint, goal};
+                    if (trial.gates != gates || trial.target != candidate
+                        || !std::isfinite(trial.route.cost()))
+                    {
+                        return false;
+                    }
+                }
+            }
+            if (blocked || badRank)
+            {
+                const auto selection = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
+                if (selection.valid() || selection.canKeepCurrent != !blocked || !unchanged())
+                {
+                    return false;
+                }
+            }
+            if (noDirect)
+            {
+                const auto selection = ev.selectChargingRoute(&VehicleEV::evalByCost, rear, front);
+                if (!selection.valid() || selection.target != b || !unchanged())
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+}
+
+int main(int argc, char* argv[])
+{
+    ChargingRoutesDriver app;
+    app.initialize(argc, argv, 1);
+    app.getReadySimulator();
+    const char* mode = std::getenv("EMATES_TEST_INJECTION");
+    if (!mode || !app.prepare(mode))
+    {
+        std::cerr << "Charging route trial or state check failed\n";
+        return 2;
+    }
+    return app.batchRun();
+}

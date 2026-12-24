@@ -216,6 +216,28 @@ public:
   // NOTE 目的地直行の可能性があるため、CSでないIntersectionも返しうる。
   Intersection* searchCS(CSSearchStrategyFnPtr callback);
 
+  // 候補の試算結果。走行中の経路・目標は確定まで変えない。
+  // A proposal is separate from both the active route and the selected target.
+  struct ChargingRouteTrial
+  {
+    // 電池制約は別途判定する。経路探索失敗から電欠を推定しない。
+    // Reserve battery infeasibility for an explicit energy check.
+    enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable };
+    Status status {Status::InvalidInput};
+    bool canKeepCurrent {false};
+    const Intersection* target {nullptr};
+    std::vector<const Intersection*> gates;
+    Route route;
+    double costToTarget {0}; // 候補までの累積経路費用 / Prefix [cost]
+
+    ChargingRouteTrial() { route.setIsValid(false); }
+    bool valid() const { return status == Status::Valid; }
+  };
+  ChargingRouteTrial trialChargingRoute(
+      const Intersection* rear, const Intersection* front, const Intersection* target);
+  ChargingRouteTrial selectChargingRoute(
+      CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front);
+
   /// CS探索 ランダム
   CSCost evalByRandom(
           RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target);
@@ -244,6 +266,11 @@ protected:
 
   /// CS探索時の経路探索機準備
   void _prepareRouter(RouterBase* router);
+
+  bool _canKeepChargingRoute(const Intersection* rear, const Intersection* front) const;
+  ChargingRouteTrial _trialChargingRoute(
+      RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
+      const Intersection* front, const Intersection* target);
 
   enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
 

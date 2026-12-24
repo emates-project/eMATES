@@ -134,6 +134,21 @@ Route RouterBase::search(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates)
 {
+    return _searchGates(from, next, gates, nullptr);
+}
+
+Route RouterBase::searchTrial(
+    const Intersection* from, const Intersection* next,
+    const vector<const Intersection*>& gates, vector<double>& costs)
+{
+    costs.clear();
+    return _searchGates(from, next, gates, &costs);
+}
+
+Route RouterBase::_searchGates(
+    const Intersection* from, const Intersection* next,
+    const vector<const Intersection*>& gates, vector<double>* trialCosts)
+{
     /*
      * 最初の探索で用いる startNode は from から next への Section
      * である．Section の下流側 (next) から経路探索を開始する．
@@ -158,6 +173,10 @@ Route RouterBase::search(
     // Divided int multiple searches by gates
     for (int i = 0; i < static_cast<int>(gates.size()) - 1; i++)
     {
+        if (trialCosts)
+        {
+            trialCosts->push_back(route.cost());
+        }
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 探索の始点に至る交差点
         // Intersection leading to the start of the routing
@@ -193,14 +212,15 @@ Route RouterBase::search(
         // 後続の経由地に応じた進入方向の制約はキャッシュ利用時も共通．
         // The next gate constrains the approach even on a cache hit.
         _findGoalNodes(goalIntersection, gates, i);
-        const auto approaches = _cacheableApproaches();
+        const auto approaches = trialCosts ? vector<const Intersection*>{}
+                                           : _cacheableApproaches();
         RouteCacheContainer* routeCacheContainer
             = const_cast<Intersection*>(leadIntersection)
                   ->routeCacheContainer();
 
         // キャッシュの利用
         // Use cache
-        const bool tryCache = _rng->uniform() < AppMates::getGVManager().getNumeric(
+        const bool tryCache = !trialCosts && _rng->uniform() < AppMates::getGVManager().getNumeric(
             "VEHICLE_CACHE_ROUTING_PROBABILITY");
         if (tryCache && !approaches.empty())
         {
@@ -257,6 +277,10 @@ Route RouterBase::search(
             route.addIntersection(from);
             route.addIntersection(*(gates.rbegin()), DBL_MAX); // [EV] cost追加
             route.setIsValid(false);
+            if (trialCosts)
+            {
+                trialCosts->clear();
+            }
 
             // 属性を元に戻す
             // Reset internal state
@@ -291,6 +315,10 @@ Route RouterBase::search(
         }
     }
 
+    if (trialCosts)
+    {
+        trialCosts->push_back(route.cost());
+    }
     // 属性を元に戻す
     // Reset internal state
     _resetStatus();
