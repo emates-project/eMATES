@@ -11,6 +11,7 @@
 #include "../GVManager.hpp"
 #include "../ObjectManager.hpp"
 #include "../RoadMap.hpp"
+#include "../RouterManager.hpp"
 #include "../Simulator.hpp"
 #include <AmuConverter.hpp>
 #include <autogl.h>
@@ -191,7 +192,10 @@ void GuiSimulationControl::incrementButtonCallback()
     Visualizer::renewFlags();
     AppMates::getTimeManager().setUnit(_unit);
 
-    Visualizer::simulator()->incrementStep();
+    if (!Visualizer::simulator()->incrementStep())
+    {
+        return;
+    }
 
     AutoGL_DrawView();
     _saveImage();
@@ -209,7 +213,8 @@ void GuiSimulationControl::runButtonCallback()
     Visualizer::renewFlags();
     AppMates::getTimeManager().setUnit(_unit);
 
-    while (AppMates::getTimeManager().time() < static_cast<ulint>(_poseTime))
+    while (!AppMates::getRouterManager().routingFailed()
+           && AppMates::getTimeManager().time() < static_cast<ulint>(_poseTime))
     {
         _incrementStepInside();
     }
@@ -241,27 +246,19 @@ void GuiSimulationControl::autoIncrementButtonCallback()
 //==============================================================================
 void GuiSimulationControl::_incrementStepInside()
 {
-    if (!_thinsOutDrawingStep)
+    const ulint nextDrawing = AppMates::getTimeManager().time() + _unitForDrawing;
+    do
     {
-        Visualizer::simulator()->incrementStep();
-    }
-    else
-    {
-        /*
-         * 1ステップ進めるたびに描画の判定を行うのでなく， 次の描画が
-         * 必要な時刻までシミュレーションを進めた後に描画する
-         *
-         * Instead of judging drawing each time advanced by one step,
-         * draw after advancing the simulation to the time when the
-         * next drawing is required.
-         */
-        ulint timeOfNextDrawing
-            = AppMates::getTimeManager().time() + _unitForDrawing;
-        while (AppMates::getTimeManager().time() < timeOfNextDrawing)
+        if (!Visualizer::simulator()->incrementStep())
         {
-            Visualizer::simulator()->incrementStep();
+            if (_isIdleEventOn)
+            {
+                AutoGL_SetIdleEventCallback(0);
+                _isIdleEventOn = false;
+            }
+            return;
         }
-    }
+    } while (_thinsOutDrawingStep && AppMates::getTimeManager().time() < nextDrawing);
 
     AutoGL_DrawView();
     _saveImage();

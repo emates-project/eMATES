@@ -170,6 +170,15 @@ public:
      */
     bool reroute(const Intersection* rear, const Intersection* front);
 
+    bool strictRouting() const { return _strictRouting; }
+    bool routingFailed() const { return _routingFailed; }
+
+    // 実走の失敗だけを通知する．充電候補の試算には適用しない．
+    // Signal a failed driving request, never a charging candidate evaluation.
+    void stopRouting(
+        const Intersection* from, const Intersection* via,
+        const Intersection* to, const char* reason);
+
 private:
     /**
      * @~japanese 経路探索に失敗した場合に新たなゴールを設定する
@@ -274,6 +283,8 @@ protected:
      */
     VehicleGlobalRoute _globalRoute;
     std::unique_ptr<RouteObservation> _routeObservation;
+    bool _strictRouting = false;
+    bool _routingFailed = false;
 
     /**
      * @~japanese 車線単位の局所的経路オブジェクト

@@ -443,6 +443,20 @@ bool Section::canAcceptLaneShift(const Intersection* intersection) const
 }
 
 //==============================================================================
+const char* Section::entryRestriction(
+    const Intersection* from, const Intersection* via, const VehicleType& type) const
+{
+    const auto* next = anotherIntersection(via);
+    const bool turn = from && !via->permitsPassing(from, next, type);
+    const bool section = !permitsPassing(isUp(via, next), type);
+    if (turn)
+    {
+        return section ? "turn+section" : "turn";
+    }
+    return section ? "section" : nullptr;
+}
+
+//==============================================================================
 bool Section::permitsPassing(bool isUp, const VehicleType& type) const
 {
     return _restrictions[isUp].permitsPassing(type);

@@ -46,13 +46,8 @@ void RouteObservation::enteredSection(
     // Check the actual movement. Initial placement has no incoming turn.
     _relaxedNext = nullptr;
     const auto* next = section->anotherIntersection(via);
-    const bool turnDenied = from && !via->permitsPassing(from, next, type);
-    const bool sectionDenied
-        = !section->permitsPassing(section->isUp(via, next), type);
-    if (turnDenied || sectionDenied)
+    if (const char* reason = section->entryRestriction(from, via, type))
     {
-        const char* reason = turnDenied
-            ? (sectionDenied ? "turn+section" : "turn") : "section";
         ++prohibitedEntries;
         events.push_back({AppMates::getTimeManager().time(), "prohibited_entry",
                           from, via, next, reason});

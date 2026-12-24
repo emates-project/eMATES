@@ -13,6 +13,7 @@
 #include "RoutingNetwork.hpp"
 #include "RoutingNode.hpp"
 #include "RouterBase.hpp"
+#include <atomic>
 #include <iostream>
 #include <unordered_map>
 #include <vector>
@@ -211,6 +212,10 @@ private:
      */
     std::vector<RouterBase*> _routers;
 
+    // 並列の走行処理から通知し，同期後に計算を止める．
+    // Workers signal a failed driving request. The simulator stops after the barrier.
+    std::atomic<bool> _routingFailed {false};
+
 #ifdef _OPENMP
     /**
      * @~japanese ロック変数
@@ -226,6 +231,16 @@ private:
      */
     ///@{
 public:
+    void reportRoutingFailure()
+    {
+        _routingFailed.store(true);
+    }
+
+    bool routingFailed() const
+    {
+        return _routingFailed.load();
+    }
+
     void setRoadMap(RoadMap* roadMap)
     {
         _roadMap = roadMap;

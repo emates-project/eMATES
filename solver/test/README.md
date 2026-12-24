@@ -7,6 +7,7 @@ Run from the repository root. Build the C++ unit tests explicitly. The simulatio
 ```sh
 cmake -S . -B build -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test horizontal-expansion-test cache-approach-test -j4
+cmake --build build --target strict-routing-driver -j4
 build/solver/routing-probability-test
 build/solver/vehicle-restriction-test
 build/solver/horizontal-expansion-test
@@ -17,6 +18,7 @@ python3 -B solver/test/route_observation.py build/solver/advmates-calc -v
 python3 -B solver/test/base_rank.py build/solver/advmates-calc -v
 python3 -B solver/test/goal_approach.py build/solver/advmates-calc -v
 python3 -B solver/test/cache_approach.py build/solver/advmates-calc -v
+python3 -B solver/test/strict_routing.py build/solver/advmates-calc -v
 ```
 
 車種制限の単体試験では、3つの規則を左右どちらから合成しても個別判定の論理積に一致することを確認する。走行試験では単路同士、転向同士、単路と転向の組合せを調べる。1つの規則の中では許可リストが優先される。
@@ -55,9 +57,9 @@ In-memory and reloaded routes use the same approach directions as a fresh search
 
 ## 走行条件の追加 / Adding scenarios
 
-`routing_fixture.run_case` は一時ディレクトリに道路網を作り、既定では車種 2-1 の1台を 1 から 2 へ走らせる。直進は 10→11→12→14→13、迂回は 10→21→22→13。シードとスレッド数は1に固定し、経路キャッシュの読み書きとメモリ上の再利用を既定で無効にする。
+`routing_fixture.run_case` は一時ディレクトリに道路網を作り、既定では車種 2-1 の1台を 1 から 2 へ走らせる。直進は 10→11→12→14→13、迂回は 10→21→22→13。シードは1、スレッド数は既定で1とし、経路キャッシュの読み書きとメモリ上の再利用を既定で無効にする。
 
-`routing_fixture.run_case` builds a temporary network. By default, one vehicle of type 2-1 travels from 1 to 2 via 10→11→12→14→13 (direct) or 10→21→22→13 (detour). The seed and thread count are both 1. File cache reads and writes are disabled. In-memory route reuse defaults to zero.
+`routing_fixture.run_case` builds a temporary network. By default, one vehicle of type 2-1 travels from 1 to 2 via 10→11→12→14→13 (direct) or 10→21→22→13 (detour). The seed is 1 and the thread count defaults to 1. File cache reads and writes are disabled. In-memory route reuse defaults to zero.
 
 | 引数 / Argument | 入力行 / Input rows |
 | --- | --- |
@@ -65,7 +67,9 @@ In-memory and reloaded routes use the same approach directions as a fresh search
 | `probabilities` | `vehicleRoutingProbability.txt` |
 | `sections` | `trafficControlSection.txt` |
 | `turns` | `trafficControlIntersection.txt` |
+| `stations` | `csList.txt`（指定時は充電施設を生成 / Enables charging stations when provided） |
 | `cache_probability` | メモリ上の再利用確率 / In-memory reuse probability |
+| `threads`, `loops`, `expected_exit` | スレッド数、反復数、期待終了コード / Thread count, loop count and expected process exit code |
 | `cache_input`, `write_cache` | `cache/route.txt` の入力バイト列と出力フラグ。出力は `simulate(...).cache` / Input bytes and output flag for `cache/route.txt`. Access output via `simulate(...).cache`. |
 
 ```python
@@ -90,3 +94,9 @@ For one vehicle expected to finish normally, inherit from `RoutingTestCase` and 
 `simulate(exe, observe=True)` は従来出力のバイト列、車両ごとの結果、イベントを返す。EVの場合は `ev_capacity_kwh=40` などを指定する。詳細は[経路観測の出力仕様](../route-observations.md)を参照。
 
 `simulate(exe, observe=True)` returns the legacy trip bytes, per-vehicle observations and events. Set `ev_capacity_kwh=40` to enable EVs with a 40 kWh battery. See the [route observation format](../route-observations.md).
+
+## 厳格モード / Strict routing
+
+`strict_routing.py` は初回探索、キャッシュ、反復計算を通常の計算用実行ファイルで確認する。走行中の試験だけは同じディレクトリに置いた試験専用の `strict-routing-driver` を使い、ステップ間で規制を追加するか、到達できない経由地を追加して再探索を要求する。急速充電の試験では充電先を11に固定し、入庫後に11→12の出庫を禁止する場合と許可する場合を比較する。試験用の条件変更は通常の実行ファイルには含まれない。
+
+`strict_routing.py` checks initial searches, cache reuse and repeated runs with the normal batch executable. Only the moving-vehicle tests use the adjacent `strict-routing-driver` to add a restriction or request a reroute via an unreachable waypoint between steps. The fast charging test fixes the charging stop at 11 and compares permitting and blocking 11→12 after arrival. These interventions are confined to the test executable.

@@ -57,6 +57,10 @@ void LocalLaneRouter::localReroute(
     int                 frontDirection    = -1;
     _getFrontIntersectionAndTurning(
         section, lane, &frontIntersection, &nextIntersection, &frontDirection);
+    if (_vehicle->routingFailed())
+    {
+        return;
+    }
 
     // 経由する単路
     // Section(s) to pass
@@ -232,6 +236,18 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
     // Proper next intersection along the global route
     *result_nextIntersection
         = _globalRoute->next(rearIntersection, *result_frontIntersection);
+    if (_vehicle->strictRouting() && *result_nextIntersection)
+    {
+        const auto* outgoing
+            = (*result_frontIntersection)->nextSection(*result_nextIntersection);
+        if (!outgoing || !(*result_frontIntersection)->hasValidPath(
+                rearIntersection, *result_nextIntersection)
+            || outgoing->entryRestriction(
+                rearIntersection, *result_frontIntersection, *_vehicle->body()->type()))
+        {
+            *result_nextIntersection = nullptr;
+        }
+    }
 
     /*
      * 事前の大域的経路探索に失敗しているとnextIntersectionを決められない．
@@ -250,6 +266,12 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
     // それでもnextIntersectionが決まらない場合は規制を無視する
     // If the next intersection is still not determined, ignore regulations
     const bool relaxed = !(*result_nextIntersection);
+    if (relaxed && _vehicle->strictRouting())
+    {
+        _vehicle->stopRouting(rearIntersection, *result_frontIntersection,
+                              nullptr, "no_legal_candidate");
+        return;
+    }
     if (relaxed)
     {
         ostringstream ssw;
@@ -303,16 +325,25 @@ const Intersection* LocalLaneRouter::_getAlternativeNextInter(
         candidates.emplace_back(
             frontIntersection->nextAnother(rearIntersection));
     }
+    // 優先方向以外にも通行できる流出先があるかを調べる．
+    // In strict mode also consider exits beyond the preferred directions.
+    if (_vehicle->strictRouting())
+    {
+        for (int i = 0; i < frontIntersection->numNexts(); ++i)
+        {
+            candidates.push_back(frontIntersection->next(i));
+        }
+    }
     for (auto itr : candidates)
     {
         const Section* nextSection = frontIntersection->nextSection(itr);
-        bool           isUp        = nextSection->isUp(frontIntersection, itr);
-
-        if (!keepsRegulation
-            || (frontIntersection->permitsPassing(
-                    rearIntersection, itr, *(_vehicle->body()->type()))
-                && nextSection->permitsPassing(
-                    isUp, *(_vehicle->body()->type()))))
+        if (_vehicle->strictRouting()
+            && !frontIntersection->hasValidPath(rearIntersection, itr))
+        {
+            continue;
+        }
+        if (!keepsRegulation || !nextSection->entryRestriction(
+                rearIntersection, frontIntersection, *_vehicle->body()->type()))
         {
             return itr;
         }

@@ -140,7 +140,7 @@ private:
      * @~japanese 車両 @p vehicle をレーン @p lane に配置する
      * @~english  Place @p vehicle in @p lane
      */
-    void _placeVehicleInLane(
+    bool _placeVehicleInLane(
         Vehicle* vehicle, const Lane* lane, RoadMap* roadMap);
 
     ///@}

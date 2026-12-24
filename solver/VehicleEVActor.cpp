@@ -130,6 +130,10 @@ void VehicleEVActor::act()
      */
     double gain
         = ev->velocity() * AppMates::getTimeManager().unit();
+    if (_vehicle->strictRouting() && !_canAdvance(gain))
+    {
+        return;
+    }
     _location->setOldDistance(ev->distance());
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
@@ -397,6 +401,11 @@ void VehicleEVActor::charge()
     // 急速充電で一般的にこれ以上の充電は無いため
     if (ev->SOC() >= 0.8)
     {
+        if (ev->strictRouting() && typeid(*intersection) == typeid(CSNodeFast)
+            && !_canLeaveIntersection())
+        {
+            return;
+        }
         ev->setRunningToCharge(false);
         ev->setChargingInCS(false);
         // 削除対象EVを自身に限定

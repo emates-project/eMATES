@@ -13,6 +13,7 @@
 #include "Intersection.hpp"
 #include "Lane.hpp"
 #include "ObjectManager.hpp"
+#include "RouterManager.hpp"
 #include "ODNode.hpp"
 #include "ODNodeGroup.hpp"
 #include "RandomNumberGenerator.hpp"
@@ -309,6 +310,10 @@ void VehicleGenerator::generateVehicle()
     for (auto itr : _waitingODNodes)
     {
         itr->pushVehicleToRoadMap(_roadMap);
+        if (AppMates::getRouterManager().routingFailed())
+        {
+            return;
+        }
         if (itr->hasWaitingVehicles())
         {
             /*
