@@ -250,17 +250,23 @@ public:
 
     // 試算はキャッシュを読み書きせず、各ゲートまでの累積費用を返す。
     // Trials bypass the shared cache and report cumulative cost at each gate.
+    // 指定した充電訪問を除く急速CS通過回数も各ゲートまで累積できる。
+    // Optionally report cumulative fast-station passes excluding the service visit.
     Route searchTrial(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
-        std::vector<double>& costs, double travelledMetres = 0);
+        std::vector<double>& costs, double travelledMetres = 0,
+        const Intersection* chargingStop = nullptr,
+        std::vector<unsigned int>* passes = nullptr);
 
     //==================================================================
 protected:
     Route _searchGates(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
-        std::vector<double>* trialCosts, double travelledMetres = 0);
+        std::vector<double>* trialCosts, double travelledMetres = 0,
+        const Intersection* chargingStop = nullptr,
+        std::vector<unsigned int>* passes = nullptr);
 
     // 停止線までの単路費用と、交差点を通過するリンクの費用 [cost]。
     // Section to the stop line and link through the junction [cost].
@@ -426,6 +432,9 @@ private:
         bool               accepted;
     };
     std::vector<Approach> _approaches;
+    // この区間の最初の物理移動だけが充電後の出発。
+    // Only the first physical movement of this leg leaves a service visit.
+    bool _leavingChargingStop {false};
 
 protected:
     /**

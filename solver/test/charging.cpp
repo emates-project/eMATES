@@ -429,11 +429,11 @@ namespace
             const auto reset = car.cost(123, station, Strategy::WAITING_SUM_COST);
             check.near(reset.total(), 123 + 60, "legacy wait after override");
 
-            // 5 kWh at 60 kW, 20 JPY/min. Hold the passage penalty in the
-            // incoming route and compare a direct trip with one fixed penalty.
+            // 5 kWh at 60 kW, 20 JPY/min. Neither a service stop nor a
+            // direct trip to an ordinary destination is a station passage.
             car.prepare(station, 50, 35);
             car.setRoutingParams({0, 7, 0, 0, 0, 20.0 / 60, 2, 20.0 / 60});
-            const double road = 123 + CS_ENTRY_PENALTY;
+            const double road = 123;
             const auto sum = car.cost(road, station, Strategy::SUM_COST);
             const auto via = car.cost(road, station, Strategy::WAITING_SUM_COST);
             const auto direct = car.cost(633, goal, Strategy::WAITING_SUM_COST);
@@ -444,7 +444,7 @@ namespace
             check.near(via.yen, 400, "one weighted mean price");
             check.near(sum.total(), road + 500, "sum without waiting");
             check.near(via.total(), road + 520, "sum with waiting");
-            check.near(direct.total(), 633 + CS_ENTRY_PENALTY, "one direct penalty");
+            check.near(direct.total(), 633, "direct road cost only");
             check.near(direct.waiting + direct.chargeSeconds, 0, "direct time");
             check.near(direct.waitCost + direct.chargeTime + direct.yen, 0, "direct CS cost");
             check.expect(sum.total() < direct.total() && direct.total() < via.total(),

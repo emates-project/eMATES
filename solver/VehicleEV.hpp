@@ -205,6 +205,10 @@ public:
     double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_WAIT_TIME
     double chargeSeconds {0}; // 自車の給電 / Own service [s]
     double waiting {0};       // 評価対象の待ち / Wait considered by the strategy [s]
+    unsigned int passCount {0}; // 非充電通過 / Fast-station passes without service
+
+    double passCost() const { return passCount * CS_ENTRY_PENALTY; }
+    double roadCost() const { return route - passCost(); }
 
     double total() const;
   };
@@ -229,6 +233,8 @@ public:
     std::vector<const Intersection*> gates;
     Route route;
     double costToTarget {0}; // 候補までの累積経路費用 / Prefix [cost]
+    unsigned int passesToTarget {0};
+    unsigned int passesToGoal {0};
 
     ChargingRouteTrial() { route.setIsValid(false); }
     bool valid() const { return status == Status::Valid; }
@@ -282,6 +288,7 @@ protected:
   CSCost _routeCost(RouterBase* router, const Intersection* rear,
                     const Intersection* front, const Intersection* target,
                     CostStrategy strategy);
+  CSCost _scoreTrial(const ChargingRouteTrial& trial, CostStrategy strategy);
   CSCost _costWithCharging(double routeCost, const Intersection* target,
                            CostStrategy strategy = CostStrategy::COST);
 

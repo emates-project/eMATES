@@ -233,9 +233,10 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     _prepareRouter(router);
     router->setRandomNumberGenerator(&samples);
     std::vector<double> costs;
+    std::vector<unsigned int> passes;
     const double travelled = _location.section() == rear->nextSection(front)
         ? _location.distanceFromInflowBorder() : 0;
-    const Route route = router->searchTrial(rear, front, gates, costs, travelled);
+    const Route route = router->searchTrial(rear, front, gates, costs, travelled, target, &passes);
     const auto& path = route.intersections();
     // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
     // No detailed diagnosis is available for a generic search failure.
@@ -247,11 +248,13 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     }
     const auto stop = target == gates.back() ? gates.end() - 1
         : std::find(gates.begin(), gates.end(), target);
-    if (stop == gates.end() || costs.size() != gates.size())
+    if (stop == gates.end() || costs.size() != gates.size() || passes.size() != gates.size())
     {
         return result;
     }
     result.costToTarget = costs[stop - gates.begin()];
+    result.passesToTarget = passes[stop - gates.begin()];
+    result.passesToGoal = passes.back();
     result.status = ChargingRouteTrial::Status::Valid;
     result.target = target;
     result.gates = std::move(gates);
@@ -367,8 +370,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             const auto strategy = callback == &VehicleEV::evalByCost ? CostStrategy::COST
                 : callback == &VehicleEV::evalBySumCost ? CostStrategy::SUM_COST
                                                        : CostStrategy::WAITING_SUM_COST;
-            costs = _costWithCharging(strategy == CostStrategy::COST
-                ? trial.costToTarget : trial.route.cost(), cs, strategy);
+            costs = _scoreTrial(trial, strategy);
         }
         const double cost = costs.total();
         cout << "search CS"
@@ -379,7 +381,10 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             << " Yen " << costs.yen
             << " Wait " << costs.waiting
             << ") ChargeSeconds " << costs.chargeSeconds
-            << " WaitCost " << costs.waitCost << endl;
+            << " WaitCost " << costs.waitCost
+            << " Road " << costs.roadCost()
+            << " PassCost " << costs.passCost()
+            << " PassCount " << costs.passCount << endl;
         if (cost < bestCost)
         {
             bestCost = cost;
@@ -462,8 +467,17 @@ VehicleEV::CSCost VehicleEV::_routeCost(
     {
         return CSCost(MAX_COST);
     }
-    return _costWithCharging(strategy == CostStrategy::COST
-        ? trial.costToTarget : trial.route.cost(), target, strategy);
+    return _scoreTrial(trial, strategy);
+}
+
+//======================================================================
+VehicleEV::CSCost VehicleEV::_scoreTrial(const ChargingRouteTrial& trial, CostStrategy strategy)
+{
+    const bool prefix = strategy == CostStrategy::COST;
+    auto cost = _costWithCharging(prefix ? trial.costToTarget : trial.route.cost(),
+                                  trial.target, strategy);
+    cost.passCount = prefix ? trial.passesToTarget : trial.passesToGoal;
+    return cost;
 }
 
 //======================================================================
@@ -478,9 +492,9 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     const auto* cs = dynamic_cast<const CSNodeBase*>(target);
     if (!cs)
     {
-        // 非CSへの直行は既存の固定加算 [cost] のみ。普通CS終点は充電を評価する。
-        // Keep the fixed penalty for a direct non-CS trip. A normal CS can serve the EV.
-        return CSCost(routeCost + CS_ENTRY_PENALTY);
+        // 通過は経路に含まれる。通常の目的地への到着には加算しない。
+        // The route already includes passes. An ordinary arrival adds nothing.
+        return CSCost(routeCost);
     }
 
     // 目標到達済みでも休止中の施設では給電できない。
