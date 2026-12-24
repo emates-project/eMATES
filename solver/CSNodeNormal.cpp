@@ -11,9 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
-#include <vector>
 
-using std::vector;
 using std::string;
 
 //======================================================================
@@ -31,48 +29,11 @@ CSNodeNormal::~CSNodeNormal()
 }
 
 ////======================================================================
-void CSNodeNormal::_assignEVIntoCharger()
+ChargerBase* CSNodeNormal::_findCharger(VehicleEV*) const
 {
-    vector<VehicleEV*>::iterator itr = _waitingLine.begin();
-    for (int i = 0; i < _capacity; i++)
-    {
-        if (itr == _waitingLine.end())
-        {
-            break;
-        }
-
-        _charger->setVehicle(*itr);
-
-        (*itr)->setChargingInCS(true);
-        itr++;
-    }
-}
-
-////======================================================================
-void CSNodeNormal::removeEV(VehicleEV* vehicle)
-{
-    // remove対象EVを限定
-    auto itr = find(_waitingLine.begin(), _waitingLine.end(), vehicle);
-    // 車両が見つからなければ終了
-    if (itr == _waitingLine.end())
-    {
-        return;
-    }
-
-    // 車両が見つかった場合
-    // 充電器内の当該車両削除
-    _charger->removeVehicle(*itr);
-
-    (*itr)->setWaiting(false);
-    _waitingLine.erase(itr);
-
-    _servedEV++;
-
-    // 削除直後にも充電すべきEVの指定
-    if (_waitingLine.size() != 0)
-    {
-        _assignEVIntoCharger();
-    }
+    // 普通CSでは全枠を1つの充電器で管理する。
+    // A normal station manages all its slots in a single charger.
+    return _charger;
 }
 
 ////======================================================================

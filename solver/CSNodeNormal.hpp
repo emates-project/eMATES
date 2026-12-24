@@ -20,9 +20,6 @@ public:
     // --------------------------------------------------
     // 基底クラスのオーバーライド
 
-    // 待機列から削除する
-    void removeEV(VehicleEV* vehicle) override;
-
     // 収容台数を設定する
     void setCapacity(int capacity) override;
     // kW性能（定格）を設定する
@@ -57,9 +54,7 @@ protected:
     // --------------------------------------------------
     // 基底クラスのオーバーライド
 
-    // 充電器に車両を割り当てる
-    // addEV(), removeEV() 内部で用いる
-    void _assignEVIntoCharger() override;
+    ChargerBase* _findCharger(VehicleEV* vehicle) const override;
 
 };
 

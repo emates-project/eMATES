@@ -16,6 +16,23 @@ cmake --build build-tests --target station-flow-driver -j4
 (cd build-tests && ctest -R '^station-flow$' --output-on-failure)
 ```
 
+### 入退庫と探索の並列試験 / Concurrent station access
+
+普通・急速CSで入退庫と充電を並行に行い、待機列、接続、先着順の繰上げ、処理台数、同じ刻みでの電池増分とCS合計を照合する。集計は試験側で刻みごとに初期化する。他車の残量更新中に10万回探索しても待ちの公開値は60秒で、次の更新時に30秒になる。生の充電器ポインタは並列処理の終了後にのみ検査する。
+
+Run simultaneous admissions, departures and charging at normal and fast stations. Check membership, port assignments, FIFO promotion, service counts and battery gains against the station total after a test-side reset each step. Across 100,000 routing evaluations during another EV's update the published wait stays at 60 s, then changes to 30 s on refresh. Inspect raw port pointers only after joining the workers.
+
+```sh
+cmake --build build-tests --target charging-concurrency-test -j4
+(cd build-tests && ctest -R '^charging-concurrency$' --output-on-failure)
+# Linux, GCC, ThreadSanitizer
+cmake -S . -B build-tsan -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
+  -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+  -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread -no-pie"
+cmake --build build-tsan --target charging-concurrency-test -j4
+(cd build-tsan && TSAN_OPTIONS=halt_on_error=1 ctest -R '^charging-concurrency$' --output-on-failure)
+```
+
 ### 経路探索 / Routing
 
 ```sh

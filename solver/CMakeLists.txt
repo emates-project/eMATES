@@ -467,6 +467,15 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_flow.py"
               $<TARGET_FILE:station-flow-driver>)
     set_tests_properties(station-flow PROPERTIES LABELS "short;charging" TIMEOUT 120)
+
+    find_package(Threads REQUIRED)
+    add_executable(charging-concurrency-test test/charging_concurrency.cpp)
+    target_link_libraries(charging-concurrency-test ${LIBMATES} Threads::Threads)
+    UseModules_target_link_libraries_for_matesutil(charging-concurrency-test)
+    UseModules_target_link_libraries_for_xsadd(charging-concurrency-test)
+    UseModules_target_link_libraries_for_zlib(charging-concurrency-test)
+    add_test(NAME charging-concurrency COMMAND charging-concurrency-test)
+    set_tests_properties(charging-concurrency PROPERTIES LABELS "short;charging" TIMEOUT 60)
   endif()
 endif()
 

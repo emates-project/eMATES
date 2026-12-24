@@ -6,6 +6,7 @@
 #define __CS_NODE_FAST_HPP__
 
 #include "CSNodeBase.hpp"
+#include <atomic>
 
 class ChargerFast;
 
@@ -18,9 +19,6 @@ public:
 
     // --------------------------------------------------
     // 基底クラスのオーバーライド
-
-    // 待機列から削除する
-    void removeEV(VehicleEV* vehicle) override;
 
     // 収容台数を設定する
     void setCapacity(int capacity) override;
@@ -36,7 +34,7 @@ public:
     // Estimated wait [s] for a new arrival, +infinity if unavailable.
     double estimatedWaitingTime() const override
     {
-        return _estimatedWaitingTime;
+        return _estimatedWaitingTime.load();
     }
 
     // --------------------------------------------------
@@ -46,15 +44,12 @@ public:
     const std::vector<VehicleEV*> chargingVehicles() const;
 
     // 急速充電器リストを返す
-    // vector自体はconstだが、ポインタの示す先は書き換えられる
+    // 並列行動中は chargingVehicles() で割当を読む。
+    // During parallel actions, inspect assignments via chargingVehicles().
     const std::vector<ChargerFast*>& chargers() const;
 
     // 充電器を返す
     ChargerBase* charger(int cgrId) const override;
-
-    /// @note 待機列（充電中を含む）を返す，考慮しない場合コメントアウト，
-    // Router.cpp入れ替え後に，makeが必要
-    std::vector<VehicleEV*> waitingVehicles() const {return _waitingLine;}
 
     // 車両行動の並列処理に入る前に更新する。
     // Refresh in the serial phase before parallel vehicle actions.
@@ -69,14 +64,12 @@ protected:
     std::vector<ChargerFast*> _chargers{};
 
     // 当該ステップで共有する予測値 / Published wait for this step [s]
-    double _estimatedWaitingTime {0};
+    std::atomic<double> _estimatedWaitingTime {0};
 
     // --------------------------------------------------
     // 基底クラスのオーバーライド
 
-    // 充電器に車両を割り当てる
-    // addEV(), removeEV() 内部で用いる
-    void _assignEVIntoCharger() override;
+    ChargerBase* _findCharger(VehicleEV* vehicle) const override;
 
 };
 
