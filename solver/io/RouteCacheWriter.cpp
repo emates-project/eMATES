@@ -14,6 +14,7 @@
 #include "../RouterManager.hpp"
 #include <iostream>
 #include <fstream>
+#include <limits>
 #include <typeinfo>
 
 using namespace std;
@@ -41,6 +42,9 @@ void RouteCacheWriter::writeRouteCache(RoadMap* roadMap)
     RouterBase*    router = rm.assignRouter();
     fout << router->cacheHeader(*roadMap) << endl;
 
+    // 経路キーは重みを完全一致で比較する。再読込時の丸めを防ぐ。
+    // Both key formats compare weights exactly. Preserve each double on reload.
+    fout.precision(numeric_limits<double>::max_digits10);
     for (auto itr : roadMap->intersections())
     {
         itr.second->routeCacheContainer()->printStatic(fout);

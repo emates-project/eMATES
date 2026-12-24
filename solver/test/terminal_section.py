@@ -13,7 +13,8 @@ from station_flow import prepare_station
 
 
 class TerminalSectionTest(unittest.TestCase):
-    def first_choice(self, x, *, origin=0, time_only=False, cache=False, saved=None):
+    def first_choice(self, x, *, origin=0, time_only=False, cache=False, saved=None,
+                     rejected=False):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare_station(case, 60, deadend=True)
@@ -43,6 +44,7 @@ class TerminalSectionTest(unittest.TestCase):
                 cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=60,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             self.assertEqual(proc.returncode, 0, proc.stdout[-2000:])
+            self.assertEqual("route cache is invalid" in proc.stdout, rejected, proc.stdout[-2000:])
 
             decision = re.search(r"selected CS Veh: (\d+) CS: (\d+|nullpt)", proc.stdout)
             self.assertIsNotNone(decision, proc.stdout[-2000:])
@@ -78,6 +80,17 @@ class TerminalSectionTest(unittest.TestCase):
         short, long = results
         self.assertAlmostEqual(long[4] - short[4], 350, delta=0.01)
         self.assertEqual(long[19], short[19])
+
+    def test_legacy_cache_headers(self):
+        baseline, current = self.first_choice(250, cache=True)
+        header, rows = current.split(b"\n", 1)
+        for old in (header.replace(b"|movements:1", b""), header.split(b"|cs:", 1)[0]):
+            with self.subTest(header=old):
+                self.assertNotEqual(old, header)
+                legacy = old + b"\n" + rows
+                choice, rewritten = self.first_choice(250, cache=True, saved=legacy, rejected=True)
+                self.assertEqual(choice, baseline)
+                self.assertEqual(rewritten, current)
 
     def test_adjacent_destination(self):
         # From 9, the first choice is made on 15 -> 3, one section from 4.

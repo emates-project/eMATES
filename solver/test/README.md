@@ -152,9 +152,13 @@ In a fresh search, check the vehicle type and routing probability on the incomin
 
 ### キャッシュの再利用 / Route cache reuse
 
-メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。経路内部の全単路や費用は再評価しない。
+メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。ヒット時は最下層のリンクと終端単路から費用を再計算する。
 
-In-memory and reloaded routes use the same approach directions as a fresh search. Exclude the direction from the next gate, preserving the A→B→A exception. Filter vehicle restrictions and zero probabilities before sampling by use count. If the starting section or any permitted approach has an intermediate probability, bypass lookup and storage for that leg. This keeps a deterministic detour from suppressing another candidate's draw and preserves the draw carried across a waypoint. Interior sections and costs are not re-evaluated.
+In-memory and reloaded routes use the same approach directions as a fresh search. Exclude the direction from the next gate, preserving the A→B→A exception. Filter vehicle restrictions and zero probabilities before sampling by use count. If the starting section or any permitted approach has an intermediate probability, bypass lookup and storage for that leg. This keeps a deterministic detour from suppressing another candidate's draw and preserves the draw carried across a waypoint. On a hit, recompute the cost from base-rank links and the terminal section.
+
+経路キーの重みは完全一致で比較するため、ファイルには元の値に戻せる桁数で保存する。`charging-routes` は車両発生前に探索回数を数え、再読込時に再探索がないこと、経由地12・13を含む場合も総費用が一致することを確認する。全重み0と小数重みも検査する。`terminal-section` は急速CS設定を欠く旧ヘッダを棄却した後も、候補費用と選択先が一致することを確認する。
+
+Cache keys compare weights exactly, so the file preserves enough digits to recover each weight. Before any vehicle departs, `charging-routes` counts fresh searches and checks that a reload needs none. It compares total costs with and without waypoints 12 and 13 and covers zero and fractional weights. `terminal-section` verifies candidate costs and the selected station after rejecting a legacy header without fast-station settings.
 
 `cache-approach-test` は3方式で候補の選別と利用回数を検査する。`cache_approach.py` では1台目に経由地13、2台目に13・14を指定する。2台目は再利用の有無にかかわらず22→13から進入する。指定を逆にすると2台目は通常探索で14→13、再利用時には合法な22→13を通る。別プロセスから読み込んだ経路でも通過順・探索失敗・保存後の利用回数を照合する。
 
