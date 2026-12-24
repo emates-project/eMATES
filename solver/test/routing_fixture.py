@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import unittest
 from pathlib import Path
 from typing import NamedTuple, Optional
 
@@ -91,3 +92,23 @@ def run_case(exe, *, probabilities=(), sections=(), turns=(),
             for row in rows(result / "inst" / f"trcd{i:06d}.txt"):
                 passages.append(Passage(int(row[0]), row[2], a, b))
         return trips, sorted(passages), process.stdout
+
+
+class RoutingTestCase(unittest.TestCase):
+    def assertSingleTrip(self, result, route, kind="2-1"):
+        """Check a completed trip without rerouting failures or a goal change."""
+        trips, passages, log = result
+        self.assertEqual(len(trips), 1)
+        trip = trips[0]
+        self.assertEqual(trip.kind, kind)
+        self.assertEqual((trip.origin, trip.recorded_goal), (route[0], route[-1]))
+        self.assertIsNotNone(trip.end_ms)
+        self.assertNotRegex(
+            log, r"search route\(from:.*failed|set new goal:|violates traffic regulation"
+        )
+        # Check every directed section, including the approach to the goal.
+        self.assertEqual(
+            [(p.vehicle, p.start, p.end) for p in passages],
+            [(trip.vehicle, a, b) for a, b in zip(route, route[1:])],
+        )
+        self.assertLessEqual(passages[-1].time_ms, trip.end_ms)

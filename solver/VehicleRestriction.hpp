@@ -38,28 +38,29 @@ public:
      * @~japanese 車種 @p type をAllowリストに追加する
      * @~english  Add vehicle type @p type to allow-list
      */
-    void addAllowedVehicleType(const VehicleType& type)
-    {
-        _allowedVehicleTypes.emplace_back(type);
-    }
+    void addAllowedVehicleType(const VehicleType& type);
 
     /**
      * @~japanese 車種 @p type をDenyリストに追加する
      * @~english  Add vehicle type @p type to deny-list
      */
-    void addDeniedVehicleType(const VehicleType& type)
-    {
-        _deniedVehicleTypes.emplace_back(type);
-    }
+    void addDeniedVehicleType(const VehicleType& type);
 
     /**
-     * @~japanese 他の通行権設定をコピーする
-     * @note コピーする際に重複をチェックする
+     * @~japanese 直列の単路・転向の両方で通行可能な車種だけを残す
      *
-     * @~english  Copy other right-of-way property
-     * @note Check for duplicates when copying
+     * @~english  Keep only types permitted by both consecutive sections or turns
      */
     void addPermission(const VehicleRestriction& other);
+
+    /**
+     * @~japanese 許可車種の共通部分が空で全車種通行禁止か
+     * @~english  Whether an empty intersection of permissions bars all types
+     */
+    bool deniesAll() const
+    {
+        return _hasAllowList && _allowedVehicleTypes.empty();
+    }
 
     /**
      * @~japanese Allowリスト，Denyリストを @p out に出力する
@@ -69,6 +70,10 @@ public:
 
     //==========================================================================
 private:
+    // 許可リストなし（禁止リストに従う）と空の許可リスト（全禁止）を区別する．
+    // Distinguish no allow list (use the deny list) from an empty one (deny all).
+    bool _hasAllowList = false;
+
     /**
      * @~japanese 通行権のAllowリスト (通行許可)
      * @attention Allowリストが優先される

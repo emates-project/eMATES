@@ -6,10 +6,16 @@ Run from the repository root. Build the C++ unit test explicitly. The simulation
 
 ```sh
 cmake -S . -B build -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target advmates-calc routing-probability-test -j4
+cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test -j4
 build/solver/routing-probability-test
+build/solver/vehicle-restriction-test
 python3 -B solver/test/routing_probability.py build/solver/advmates-calc -v
+python3 -B solver/test/vehicle_restriction.py build/solver/advmates-calc -v
 ```
+
+車種制限の単体試験では、3つの規則を左右どちらから合成しても個別判定の論理積に一致することを確認する。走行試験では単路同士、転向同士、単路と転向の組合せを調べる。1つの規則の中では許可リストが優先される。
+
+The restriction unit test checks that both groupings of three rules agree with the logical AND of their individual decisions. The simulation covers consecutive sections, consecutive turns and combinations of sections and turns. The allow list takes precedence within a single rule.
 
 ## 走行条件の追加 / Adding scenarios
 
@@ -36,3 +42,7 @@ trips, passages, log = run_case(
 通常車の記録上の目的地は `trip.recorded_goal`、未完了は `trip.end_ms is None`。到達の検証には、要求した目的地と車両IDごとの方向別通過順も照合する。
 
 For non-EV trips, `trip.recorded_goal` is the goal in the trip file and `trip.end_ms is None` indicates an unfinished trip. To check arrival, also compare the requested destination with the time-ordered directed passages for each vehicle.
+
+1台が予定経路を正常に完走するケースでは、`RoutingTestCase` を継承して `self.assertSingleTrip(result, route, kind)` を使う。経路探索の失敗・目標変更・規制違反警告も検出する。
+
+For one vehicle expected to finish normally, inherit from `RoutingTestCase` and call `self.assertSingleTrip(result, route, kind)`. This also checks for routing failures, goal changes and traffic regulation warnings.

@@ -272,7 +272,7 @@ int RoutingNode::outdegreeInSameNetworkRank() const
 //======================================================================
 void RoutingNode::setProperty()
 {
-    _restriction.addPermission(_section->restriction(_isUp));
+    _restriction = _section->restriction(_isUp);
 
     for (auto itr : _section->routingProbabilities(_isUp))
     {

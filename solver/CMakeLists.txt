@@ -389,6 +389,14 @@ add_executable(routing-probability-test EXCLUDE_FROM_ALL
   )
 target_link_libraries(routing-probability-test ${LIBMATES})
 
+add_executable(vehicle-restriction-test EXCLUDE_FROM_ALL
+  test/vehicle_restriction.cpp
+  )
+target_link_libraries(vehicle-restriction-test ${LIBMATES})
+UseModules_target_link_libraries_for_matesutil(vehicle-restriction-test)
+UseModules_target_link_libraries_for_xsadd(vehicle-restriction-test)
+UseModules_target_link_libraries_for_zlib(vehicle-restriction-test)
+
 SetPaths_set_matesgl()
 
 if(BUILD_MATES_SIM)

@@ -3,10 +3,10 @@
 import sys
 import unittest
 
-from routing_fixture import DETOUR, DIRECT, run_case
+from routing_fixture import DETOUR, DIRECT, RoutingTestCase, run_case
 
 
-class RoutingProbabilityTest(unittest.TestCase):
+class RoutingProbabilityTest(RoutingTestCase):
     def test_serial_sections(self):
         for name, probabilities, route in (
             ("unrestricted", (), DIRECT),
@@ -17,21 +17,7 @@ class RoutingProbabilityTest(unittest.TestCase):
             ("one then zero", ("11,12,1,2-1", "12,14,0,2-1"), DETOUR),
         ):
             with self.subTest(case=name):
-                trips, passages, log = run_case(EXE, probabilities=probabilities)
-                self.assertEqual(len(trips), 1)
-                trip = trips[0]
-                self.assertEqual(trip.kind, "2-1")
-                self.assertEqual((trip.origin, trip.recorded_goal), (1, 2))
-                self.assertIsNotNone(trip.end_ms)
-                self.assertNotRegex(
-                    log, r"search route\(from:.*failed|set new goal:|violates traffic regulation"
-                )
-                # Check every directed section, including the approach to the goal.
-                self.assertEqual(
-                    [(p.vehicle, p.start, p.end) for p in passages],
-                    [(trip.vehicle, a, b) for a, b in zip(route, route[1:])],
-                )
-                self.assertLessEqual(passages[-1].time_ms, trip.end_ms)
+                self.assertSingleTrip(run_case(EXE, probabilities=probabilities), route)
 
 
 if __name__ == "__main__":

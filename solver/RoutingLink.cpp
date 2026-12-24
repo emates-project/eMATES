@@ -145,7 +145,7 @@ void RoutingLink::_setPropertyDirectly()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 通行権
     // Right-of-way
-    _restriction.addPermission(_inter->restriction(inDir, outDir));
+    _restriction = _inter->restriction(inDir, outDir);
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // ランク0のリンクに_probabilityは設定されない

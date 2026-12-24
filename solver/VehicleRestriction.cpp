@@ -13,78 +13,90 @@
 using namespace std;
 
 //==============================================================================
+namespace
+{
+    void addUnique(vector<VehicleType>& types, const VehicleType& type)
+    {
+        if (find(types.begin(), types.end(), type) == types.end())
+        {
+            types.emplace_back(type);
+        }
+    }
+}
+
+//==============================================================================
+void VehicleRestriction::addAllowedVehicleType(const VehicleType& type)
+{
+    _hasAllowList = true;
+    addUnique(_allowedVehicleTypes, type);
+}
+
+//==============================================================================
+void VehicleRestriction::addDeniedVehicleType(const VehicleType& type)
+{
+    addUnique(_deniedVehicleTypes, type);
+}
+
+//==============================================================================
 bool VehicleRestriction::permitsPassing(const VehicleType type) const
 {
-    stringstream ss("");
-    ss << type;
-
-    /*
-     * Allowリストが与えられている場合は，リストに列挙されている車種のみ
-     * 通行可能で，他は通行不可．
-     *
-     * If the allow-list is given, only the vehicles with types listed
-     * in the list can pass, and others cannot pass.
-     */
-    if (!(_allowedVehicleTypes.empty()))
+    // 同一規則内では許可リストが優先される．
+    // Within one rule the allow list takes precedence.
+    if (_hasAllowList)
     {
-        if (find(
-                _allowedVehicleTypes.begin(), _allowedVehicleTypes.end(),
-                ss.str())
-            != _allowedVehicleTypes.end())
-        {
-            return true;
-        }
-        return false;
+        return find(_allowedVehicleTypes.begin(), _allowedVehicleTypes.end(), type)
+            != _allowedVehicleTypes.end();
     }
-
-    /*
-     * Allowリストが与えられていない場合は，Denyリストに列挙されている
-     * 車種のみ通行不可で，他は通行可能．
-     *
-     * If no allow-list is given, only the vehicles listed with types
-     * listed in the deny-list cannot pass, and others can pass.
-     */
-    else
-    {
-        if (find(
-                _deniedVehicleTypes.begin(), _deniedVehicleTypes.end(),
-                ss.str())
-            != _deniedVehicleTypes.end())
-        {
-            return false;
-        }
-        return true;
-    }
+    return find(_deniedVehicleTypes.begin(), _deniedVehicleTypes.end(), type)
+        == _deniedVehicleTypes.end();
 }
 
 //==============================================================================
 void VehicleRestriction::addPermission(const VehicleRestriction& other)
 {
-    // 重複しないよう同じ要素がないか検索しながら追加する．
-    // Add while searching for the same element to avoid duplication.
-    for (auto itr : other._allowedVehicleTypes)
+    if (deniesAll() || (!other._hasAllowList && other._deniedVehicleTypes.empty()))
     {
-        if (find(_allowedVehicleTypes.begin(), _allowedVehicleTypes.end(), itr)
-            == _allowedVehicleTypes.end())
+        return;
+    }
+
+    // 禁止リストだけなら禁止車種の和集合をとる．
+    // With only deny lists, take the union of prohibited types.
+    if (!_hasAllowList && !other._hasAllowList)
+    {
+        for (const auto& type : other._deniedVehicleTypes)
         {
-            _allowedVehicleTypes.emplace_back(itr);
+            addDeniedVehicleType(type);
+        }
+        return;
+    }
+
+    // 一方の許可リストから，他方の規則でも通れる車種だけを残す．
+    // Filter one allow list by the other rule, even if the result is empty.
+    const auto& candidates
+        = _hasAllowList ? _allowedVehicleTypes : other._allowedVehicleTypes;
+    const auto& filter = _hasAllowList ? other : *this;
+    vector<VehicleType> allowed;
+    for (const auto& type : candidates)
+    {
+        if (filter.permitsPassing(type))
+        {
+            allowed.emplace_back(type);
         }
     }
-    for (auto itr : other._deniedVehicleTypes)
-    {
-        if (find(_deniedVehicleTypes.begin(), _deniedVehicleTypes.end(), itr)
-            == _deniedVehicleTypes.end())
-        {
-            _deniedVehicleTypes.emplace_back(itr);
-        }
-    }
+    _allowedVehicleTypes.swap(allowed);
+    _deniedVehicleTypes.clear();
+    _hasAllowList = true;
 }
 
 //==============================================================================
 void VehicleRestriction::print(ostream& out) const
 {
     ostringstream oss;
-    if (!_allowedVehicleTypes.empty())
+    if (deniesAll())
+    {
+        oss << "DenyList: ALL";
+    }
+    else if (!_allowedVehicleTypes.empty())
     {
         oss << "AllowList: ";
         for (auto itr : _allowedVehicleTypes)
