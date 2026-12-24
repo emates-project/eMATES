@@ -4,6 +4,27 @@
 
 Run from the repository root. Build the C++ unit tests explicitly. The simulation tests use the Python 3 standard library.
 
+### 充電の一括試験 / Charging suite
+
+Python 3.7以上を用意し、リポジトリのルートから実行する。通常のビルドでは `BUILD_TESTING` は無効。以下の設定では推定値・費用・道路観測・同時入退庫・実績時刻の5試験を登録する。
+
+Run from the repository root with Python 3.7 or later. `BUILD_TESTING` is off by default. This configuration registers five tests for estimates, costs, road observations, concurrent access and actual charging times.
+
+```sh
+cmake -S . -B build-tests -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-tests -j4
+(cd build-tests && ctest -L charging --output-on-failure)
+python3 -B solver/test/charging_timeline.py build-tests/solver/charging-timeline-driver -v
+```
+
+`charging-timeline` は50 kWhのEV 5台を8秒間隔で発生させ、交差点12の60 kWの2口を使う。初期不足量は順に1、0.75、0.25、0.5、0.75 kWh。走行中の消費を含め、各車の入庫ステップで行動前に確定した待ちと、到着残量から求めた給電秒数を保存する。経路探索時の予測は到着までの交通状態で変化するため、この試験での比較時点は入庫時とする。
+
+`charging-timeline` generates five 50 kWh EVs eight seconds apart for two 60 kW ports at node 12. Their initial deficits are 1, 0.75, 0.25, 0.5 and 0.75 kWh. Compare each pre-action wait on its admission step and service estimate at arrival energy with the trip record. This accounts for energy consumed on approach and avoids assuming the queue seen earlier during routing is unchanged.
+
+実際の入列・割当・出庫時刻は `vehicleTrip.txt` の第6〜8列（ms）を使う。先行車の実際の出庫順に基づき先着順の割当時刻を厳密に検証する。給電予測との差には切替と整数刻みへの切上げで最大2刻み、待ちには行動前の観測1刻みと先行待機車1台につき最大2刻みを許容する。200 ms、100 ms、先頭2台の必要量入替え、全車到着後の5秒停止・復帰を比較する。停止時間は最初の2台の給電時間、後続3台の待ち時間からのみ差し引いて誤差を求める。
+
+Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms). Verify exact FIFO start times from actual port releases. Allow two steps for handoff and rounding of service, and one pre-action step plus two per preceding queued EV for waiting. Cases cover 200 ms, 100 ms, swapped initial needs on the first two ports and a five-second outage after all arrivals. When comparing forecasts, subtract that outage from service for the first two EVs and from waiting for the other three.
+
 ### 急速CSの入出庫と道路観測 / Fast-station visits and road observations
 
 独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。

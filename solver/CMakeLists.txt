@@ -458,15 +458,30 @@ if(BUILD_MATES_CALC)
 
   if(BUILD_TESTING)
     find_package(PythonInterp 3.7 REQUIRED)
-    add_executable(station-flow-driver ${MATES_CALC_SRCS} test/station_flow_driver.cpp)
-    target_link_libraries(station-flow-driver ${LIBMATES} m)
-    UseModules_target_link_libraries_for_matesutil(station-flow-driver)
-    UseModules_target_link_libraries_for_xsadd(station-flow-driver)
-    UseModules_target_link_libraries_for_zlib(station-flow-driver)
-    add_test(NAME station-flow
-      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_flow.py"
-              $<TARGET_FILE:station-flow-driver>)
-    set_tests_properties(station-flow PROPERTIES LABELS "short;charging" TIMEOUT 120)
+    function(add_charging_scenario name)
+      string(REPLACE "-" "_" script "${name}")
+      add_executable(${name}-driver ${MATES_CALC_SRCS} test/${script}_driver.cpp)
+      target_link_libraries(${name}-driver ${LIBMATES} m)
+      UseModules_target_link_libraries_for_matesutil(${name}-driver)
+      UseModules_target_link_libraries_for_xsadd(${name}-driver)
+      UseModules_target_link_libraries_for_zlib(${name}-driver)
+      add_test(NAME ${name}
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${script}.py"
+                $<TARGET_FILE:${name}-driver>)
+    endfunction()
+    add_charging_scenario(station-flow)
+    add_charging_scenario(charging-timeline)
+
+    set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
+    add_test(NAME charging-estimates COMMAND charging-test)
+    add_test(NAME charging-costs
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
+              $<TARGET_FILE:advmates-calc>
+              StrictRoutingTest.test_published_station_wait
+              StrictRoutingTest.test_station_time_weights
+              StrictRoutingTest.test_legacy_and_explicit_wait_weights)
+    set_tests_properties(station-flow charging-timeline charging-estimates charging-costs
+      PROPERTIES LABELS "short;charging" TIMEOUT 240)
 
     find_package(Threads REQUIRED)
     add_executable(charging-concurrency-test test/charging_concurrency.cpp)
