@@ -1,0 +1,78 @@
+"""Run with python3 solver/test/charging_timeline.py build/solver/charging-timeline-driver."""
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+from routing_fixture import simulate
+
+
+class ChargingTimelineTest(unittest.TestCase):
+    def check_timeline(self, step_ms=200, leading=(1, 0.75), pause_ms=0):
+        deficits = (*leading, 0.25, 0.5, 0.75)
+        result = simulate(
+            DRIVER, duration_ms=230000, ev_capacity_kwh=50, stations=("12,2,60",),
+            vehicles=tuple(f"{1000 + 8000 * i},1,2,8-1,1,12" for i in range(len(deficits))),
+            init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
+            injection=" ".join(map(str, (step_ms, pause_ms, *deficits))),
+        )
+        entries = re.findall(r"CS_ENTRY (\d+) (\d+) (\S+) (\S+)", result.log)
+        ids = [f"{i:06d}" for i in range(len(deficits))]
+        self.assertEqual([row[0] for row in entries], ids, result.log)
+        trips = [line.split(",") for line in result.trip_bytes.decode().splitlines()
+                 if line and not line.startswith("#")]
+        self.assertCountEqual([row[0] for row in trips], ids)
+        by_id = {row[0]: row for row in trips}
+
+        # Replay the actual releases in FIFO order independently of the forecast.
+        releases = [0, 0]
+        for i, (vehicle, observed_ms, wait, service) in enumerate(entries):
+            row = by_id[vehicle]
+            self.assertEqual(len(row), 19, row)
+            self.assertEqual(row[16], "000012")
+            entry, start, end = map(int, row[5:8])
+            self.assertEqual(entry, int(observed_ms))
+            self.assertEqual(start, max(entry, min(releases)), row)
+            self.assertGreater(end, start)
+            self.assertEqual(int(row[4]) - int(row[8]), end - entry)
+            releases[releases.index(min(releases))] = end
+            self.assertEqual(list(map(int, row[10:13])), [start - entry, end - start, end - entry])
+
+            # All five enter before the optional outage. It extends service
+            # for the first two EVs and waiting for the three queued EVs.
+            immediate = i < 2
+            wait_ms = start - entry - (0 if immediate else pause_ms)
+            service_ms = end - start - (pause_ms if immediate else 0)
+            self.assertGreaterEqual(wait_ms, 0)
+            self.assertEqual(wait_ms == 0, immediate)
+            self.assertEqual(float(wait) == 0, immediate)
+            # At 60 kW each kWh takes 60 s, plus energy used on the approach.
+            self.assertAlmostEqual(float(service), 60 * deficits[i], delta=10)
+            # A port change takes up to one step, and delivery rounds up
+            # to a whole step. The published wait predates this step's actions.
+            self.assertAlmostEqual(service_ms, 1000 * float(service), delta=2 * step_ms)
+            self.assertAlmostEqual(wait_ms, 1000 * float(wait),
+                                   delta=(1 + 2 * max(0, i - 2)) * step_ms)
+            print(f"step_ms={step_ms} pause_ms={pause_ms} leading_kWh={leading} EV={vehicle} "
+                  f"entry_ms={entry} start_ms={start} end_ms={end} "
+                  f"wait_s={wait} service_s={service} "
+                  f"wait_error_ms={wait_ms - 1000 * float(wait):.3f} "
+                  f"service_error_ms={service_ms - 1000 * float(service):.3f}")
+
+    def test_admission_and_delivery(self):
+        self.check_timeline()
+
+    def test_finer_step(self):
+        self.check_timeline(step_ms=100)
+
+    def test_reversed_port_order(self):
+        self.check_timeline(leading=(0.75, 1))
+
+    def test_interrupted_delivery(self):
+        self.check_timeline(pause_ms=5000)
+
+
+if __name__ == "__main__":
+    DRIVER = Path(sys.argv.pop(1)).resolve()
+    unittest.main()
