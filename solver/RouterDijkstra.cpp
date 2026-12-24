@@ -78,7 +78,7 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
     bool (*compare)(NodeStatus*, NodeStatus*)
         = [](NodeStatus* lhs, NodeStatus* rhs)
     {
-        return (lhs->cost() < rhs->cost());
+        return (lhs->cost() > rhs->cost());
     };
     PriorityQueue nodeQueue(compare);
 
@@ -96,6 +96,7 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
     // 複数のゴールの中から到達したものをあとで代入する
     // Assign one reached goal among multiple goals later
     NodeStatus* goal = nullptr;
+    double best = DBL_MAX;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     while (!nodeQueue.empty())
@@ -110,20 +111,14 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
          * The lowest-cost goal that has been reached is regarded as the
          * provisional goal.
          */
-        if ((!goal || presentNode->cost() < goal->cost())
-            && _canAcceptGoal(presentNode->routingNode()))
+        if (_improvesGoal(presentNode, best))
         {
             goal = presentNode;
         }
 
-        /*
-         * コストが暫定ゴールのコストよりも大きいpresentNodeは探索の対象
-         * から除外する．
-         *
-         * The presentNode whose cost is greater than that of the
-         * provisional goal is excluded from the target.
-         */
-        if (goal && presentNode->cost() > goal->cost())
+        // 終端を含む最良費用を超えた枝を除外する。
+        // Discard branches beyond the best complete cost.
+        if (goal && presentNode->cost() > best)
         {
             continue;
         }
@@ -164,17 +159,7 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
             NodeStatus* nextNode     = _snodes[link->endNode()->id()];
             double      nextNodeCost = _calcCost(presentNode, link);
 
-            /*
-             * コストが暫定ゴールのコストよりも大きいnextNodeは探索の
-             * 対象から除外する．コスト算出時と暫定ゴール更新時の判定が
-             * 必要．
-             *
-             * The nextNode whose cost is greater than that of the
-             * provisional goal is excluded from the target. Judgment
-             * is required twice when calculating ost and when updating
-             * the provisional goal.
-             */
-            if (goal && nextNodeCost > goal->cost())
+            if (goal && nextNodeCost > best)
             {
                 continue;
             }
@@ -197,43 +182,27 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 探索に成功したら探索結果を格納
     // Store the routing result if the search is successful
-    double routeCost = DBL_MAX; // [EV]
     if (goal)
     {
         _extractSearchResult(result_nodes, start, goal);
-        routeCost = goal->cost(); // [EV]
     }
-
     _resetRouting();
-    return routeCost; // [EV]
+    return best;
 }
 
 //======================================================================
 double RouterDijkstra::_calcCost(
     NodeStatus* presentNode, const RoutingLink* link)
 {
-    // 累積費用 [cost] に各項の重み付き和と固定ペナルティ [cost] を加える。
-    // Add the weighted link inputs and fixed CS penalty to the path cost [cost].
-    double cost = presentNode->cost();
-    for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
-    {
-        cost += _weights[i] * link->cost(i);
-    }
-    cost += link->csCost(); // [EV]
-    return cost;
+    return presentNode->cost() + _linkCost(link);
 }
 
 //======================================================================
 bool RouterDijkstra::_canExpandHorizontally(
     const RoutingNode* node, const RoutingLink* link) const
 {
-    // 両端に上位ノードがある場合は最下層で展開しない．
-    // Skip the base-rank link when both endpoints have upper nodes.
-    if (node->networkRank() == 0 && node->upperNode()
-        && link->endNode()->upperNode())
-    {
-        return false;
-    }
+    // Dijkstraは上位層に移らないため、進入候補を最下層ですべて評価する。
+    // Dijkstra ignores upward links, so it must evaluate all base-rank approaches.
     return _passesTraversalChecks(node, link);
 }
 

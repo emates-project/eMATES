@@ -1,0 +1,97 @@
+"""Run with python3 solver/test/terminal_section.py build/solver/advmates-calc."""
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from cache_approach import count
+from station_flow import prepare_station
+
+
+class TerminalSectionTest(unittest.TestCase):
+    def first_choice(self, x, *, origin=0, time_only=False, cache=False, saved=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            prepare_station(case, 60, deadend=True)
+            # Only the endpoint of 3 -> 4 moves. The prefix to 19 via 16
+            # does not change, even though a visit to 19 ends with a trip to 4.
+            positions = case / "mapPosition.txt"
+            lines = positions.read_text().splitlines()
+            positions.write_text("".join(
+                (f"4,{x},0,0" if int(line.split(",")[0]) == 4 else line) + "\n"
+                for line in lines))
+            (case / "csList.txt").write_text("4,2,5\n19,2,60\n")
+            (case / "fixedGenerateTable.txt").write_text(f"1000,{origin},4,8-1,0\n")
+            (case / "vehicleRoutingPrefRank.txt").write_text("1,1\n")
+            (case / "vehicleRoutingParam.txt").write_text(
+                "0,1,0,0,0,0,0\n" if time_only else "1,0,0,0,0,0,0\n")
+            path = case / "cache" / "route.txt"
+            if cache:
+                path.parent.mkdir()
+                if saved is not None:
+                    path.write_bytes(saved)
+            proc = subprocess.run(
+                [EXE, "-d", tmp + "/", "-r", "107", "-t", "100000", "-s", "-m", "-L",
+                 "--no-generate-random-vehicle", "--gen-ev",
+                 "--cache-routing-probability", "1" if cache else "0",
+                 "--cache-routing-read" if saved is not None else "--no-cache-routing-read",
+                 "--cache-routing-write" if cache else "--no-cache-routing-write"],
+                cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=60,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout[-2000:])
+
+            decision = re.search(r"selected CS Veh: (\d+) CS: (\d+|nullpt)", proc.stdout)
+            self.assertIsNotNone(decision, proc.stdout[-2000:])
+            first = proc.stdout[:decision.start()]
+            scores = re.findall(
+                rf"search CS veh {decision[1]} CS (\d+) cost (\S+) \(Route (\S+)", first)
+            self.assertCountEqual([int(node) for node, _, _ in scores], [4, 19], first[-1500:])
+            costs = {}
+            for node, total, route in scores:
+                value = float(route)
+                self.assertTrue(0 < value < 1e10, scores)  # exclude VehicleEV::MAX_COST
+                self.assertEqual(value, float(total), scores)  # no charging terms weighted
+                costs[int(node)] = value
+            # The winner may change when the destination moves.
+            self.assertNotEqual(decision[2], "nullpt", scores)
+            selected = int(decision[2])
+            self.assertEqual(costs[selected], min(costs.values()), scores)
+            return (costs, selected), path.read_bytes() if cache else None
+
+    def test_distance_and_cache_reload(self):
+        results = []
+        for x in (250, 600):
+            baseline, _ = self.first_choice(x)
+            cold, exported = self.first_choice(x, cache=True)
+            warm, rewritten = self.first_choice(x, cache=True, saved=exported)
+            # The initial OD route uses the cache. CS trials evaluate their
+            # own prefixes, independent of the stored OD route.
+            od_path = (1, 2, 3, 4)
+            self.assertEqual(count(rewritten, od_path), count(exported, od_path) + 1)
+            self.assertEqual(cold, baseline)
+            self.assertEqual(warm, baseline)
+            results.append(baseline[0])
+        short, long = results
+        self.assertAlmostEqual(long[4] - short[4], 350, delta=0.01)
+        self.assertEqual(long[19], short[19])
+
+    def test_adjacent_destination(self):
+        # From 9, the first choice is made on 15 -> 3, one section from 4.
+        for time_only in (False, True):
+            with self.subTest(time_only=time_only):
+                (short, _), _ = self.first_choice(250, origin=9, time_only=time_only)
+                (long, _), _ = self.first_choice(600, origin=9, time_only=time_only)
+                if time_only:
+                    self.assertGreater(long[4], short[4])
+                else:
+                    self.assertAlmostEqual(long[4] - short[4], 350, delta=0.01)
+                self.assertEqual(long[19], short[19])
+
+
+if __name__ == "__main__":
+    EXE = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

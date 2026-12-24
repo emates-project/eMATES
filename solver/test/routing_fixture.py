@@ -57,7 +57,8 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
              vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
              observe=False, trip_output=True, ev_capacity_kwh=None, init=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
-             loops=1, injection="", stations=(), routing_params=()):
+             loops=1, injection="", stations=(), routing_params=(),
+             branch=("21,200,200,0", "22,600,200,0")):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -74,7 +75,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         ))
         write("mapPosition.txt", (
             "1,-300,0,0", "10,0,0,0", "11,200,0,0", "12,400,0,0",
-            "14,600,0,0", "13,800,0,0", "21,200,200,0", "22,600,200,0",
+            "14,600,0,0", "13,800,0,0", *branch,
             "2,1100,0,0",
         ))
         write("unsignalizedIntersection.txt", ("10", "11", "12", "13", "14", "21", "22"))

@@ -4,6 +4,8 @@
 #include "../ObjectManager.hpp"
 #include "../RandomNumberGenerator.hpp"
 #include "../RoadMap.hpp"
+#include "../RouterAStarHierarchy.hpp"
+#include "../RouterDijkstra.hpp"
 #include "../RouterManager.hpp"
 #include "../RoutingNetwork.hpp"
 #include "../RoutingNode.hpp"
@@ -76,6 +78,64 @@ namespace
             return !node->permitsPassing(type) && !section->permitsPassing(up, type);
         }
 
+        // Measure the physical path independently of the routing links.
+        static double metres(const Path& path, size_t last)
+        {
+            double length = 0;
+            for (size_t i = 1; i <= last; ++i)
+            {
+                const auto* in = path[i - 1]->nextSection(path[i]);
+                length += in->length();
+                if (i < last)
+                {
+                    const auto* out = path[i]->nextSection(path[i + 1]);
+                    length += path[i]->length(path[i]->direction(in), path[i]->direction(out));
+                }
+            }
+            return length;
+        }
+
+        bool checkCosts(VehicleEV& ev, const Path& expected)
+        {
+            const double total = metres(expected, 6);
+            const auto& active = ev.globalRoute()->route();
+            if (active.intersections() != expected || std::abs(active.cost() - total) > 1e-6)
+            {
+                std::cerr << "OD cost " << active.cost() << " expected " << total << '\n';
+                return false;
+            }
+            RouterAStar astar;
+            RouterAStarHierarchy hierarchy;
+            RouterDijkstra dijkstra;
+            RouterBase* routers[] = {&astar, &hierarchy, &dijkstra};
+            RandomNumberGenerator rng;
+            rng.setEngine(new auto(ev.randomNumberGenerator()->engine()));
+            const double weights[VEHICLE_ROUTING_PARAMETER_SIZE] = {1};
+            const double offset = 17;
+            for (auto* router : routers)
+            {
+                router->initialize(getRouterManager().routingNetwork(0));
+                router->setWeights(weights);
+                router->setVehicleType(ev.body()->type());
+                router->setRandomNumberGenerator(&rng);
+                hierarchy.setPreferredNetworkRank(1);
+                std::vector<double> costs;
+                const auto route = router->searchTrial(
+                    expected[0], expected[1], {expected[1], expected[5], expected[6]},
+                    costs, offset);
+                if (!route.isValid() || route.intersections() != expected || costs.size() != 3
+                    || std::abs(costs[0] - (metres(expected, 1) - offset)) > 1e-6
+                    || std::abs(costs[1] - (metres(expected, 5) - offset)) > 1e-6
+                    || std::abs(costs[2] - (total - offset)) > 1e-6
+                    || route.cost() != costs[2])
+                {
+                    std::cerr << "Trial cost " << route.cost() << " expected " << total - offset << '\n';
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool checkTrials(VehicleEV& ev, const std::string& mode)
         {
             auto* map = _simulator->roadMap();
@@ -86,6 +146,11 @@ namespace
             auto* waypoint = map->intersection("000013");
             auto* goal = map->intersection("000002");
             const bool noDirect = mode == "no_direct";
+            if (mode == "costs")
+            {
+                return checkCosts(ev, {rear, front, map->intersection("000011"), a,
+                                       map->intersection("000014"), waypoint, goal});
+            }
             if (noDirect)
             {
                 // Require 13 on the already legal approach via 21. Searching to 13
@@ -175,6 +240,20 @@ namespace
                         || !std::isfinite(trial.route.cost()))
                     {
                         return false;
+                    }
+                    if (mode == "open" && candidate == a)
+                    {
+                        const auto& path = trial.route.intersections();
+                        const double offset = ev.location()->distanceFromInflowBorder();
+                        if (path.size() != 7 || path[3] != a
+                            || std::abs(trial.costToTarget - (metres(path, 3) - offset)) > 1e-6
+                            || std::abs(trial.route.cost() - (metres(path, 6) - offset
+                                                             + CS_ENTRY_PENALTY)) > 1e-6)
+                        {
+                            std::cerr << "Station costs " << trial.costToTarget << ' '
+                                      << trial.route.cost() << '\n';
+                            return false;
+                        }
                     }
                 }
             }

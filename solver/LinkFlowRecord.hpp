@@ -332,6 +332,13 @@ public:
         _section = section;
     }
 
+    // 転向待ちを除く単路の推定旅行時間 [ms]。初回計測前は0。
+    // Section time before turn delay [ms], zero before the first observation.
+    double estimatedTravelTimeInSection() const
+    {
+        return _estimatedTravelTimeInSection;
+    }
+
     double estimatedTravelTime(unsigned int dir) const
     {
         return _estimatedTravelTimes[dir];

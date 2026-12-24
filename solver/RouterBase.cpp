@@ -13,6 +13,7 @@
 #include "RouteKeyBase.hpp"
 #include "RoutingRecorder.hpp"
 #include "Section.hpp"
+#include "LinkFlowRecord.hpp"
 #include "Intersection.hpp"
 #include "Route.hpp"
 #include "RouterManager.hpp"
@@ -23,6 +24,7 @@
 #include "VehicleTypeManager.hpp"
 #include "GVManager.hpp"
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <cassert>
 
@@ -130,6 +132,92 @@ bool RouterBase::generateRouteCache(
 }
 
 //======================================================================
+double RouterBase::_sectionCost(const Section* section, bool up) const
+{
+    // 進入単路だけを数え、交差点内の距離と転向待ちは次のリンクに任せる。
+    // Stop before the junction. Its length and turn delay belong to the next link.
+    const double metres = section->length();
+    const double timeWeight = _weights[static_cast<int>(RoutingParamIndex::TIME)];
+    double cost = metres * _weights[static_cast<int>(RoutingParamIndex::DISTANCE)];
+    if (timeWeight != 0)
+    {
+        const auto* flow = section->linkFlowRecord(up);
+        const double ms = flow ? flow->estimatedTravelTimeInSection() : 0;
+        // 初回の観測までは RoutingLink::setInitialCosts と同じ換算を使う。
+        // Use the same initial seconds per metre as RoutingLink::setInitialCosts.
+        const double seconds = ms == 0 ? metres * 0.03 : ms / 1000.0;
+        cost += timeWeight * seconds;
+    }
+    return cost;
+}
+
+//======================================================================
+double RouterBase::_linkCost(const RoutingLink* link) const
+{
+    double cost = 0;
+    for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; ++i)
+    {
+        if (_weights[i] != 0)
+        {
+            cost += _weights[i] * link->cost(i);
+        }
+    }
+    return cost + link->csCost();
+}
+
+//======================================================================
+bool RouterBase::_improvesGoal(const NodeStatusBase* candidate, double& best)
+{
+    const auto* node = candidate->routingNode()->lowestNode();
+    if (candidate->cost() >= best || !_isNodeIdIncluded(node, _goalNodes))
+    {
+        return false;
+    }
+    // g は進入単路の上流端まで。方向ごとに終端単路を加えてから比較する。
+    // g ends at the upstream edge. Compare complete costs for each approach.
+    const double total = candidate->cost() + _sectionCost(node->section(), node->isUp());
+    if (total < best && _canAcceptGoal(node))
+    {
+        best = total;
+        return true;
+    }
+    return false;
+}
+
+//======================================================================
+bool RouterBase::_cachedLegCost(const Route& route, double& cost) const
+{
+    // 旧キャッシュには交差点列しかない。現在の最下層リンクで再評価する。
+    // File caches contain only intersections. Reprice using current physical links.
+    const auto& path = route.intersections();
+    const RoutingNode* node = _startNode;
+    if (path.empty() || path.front() != node->section()->intersection(node->isUp()))
+    {
+        return false;
+    }
+    cost = 0;
+    for (size_t i = 1; i < path.size(); ++i)
+    {
+        const auto* section = path[i - 1]->nextSection(path[i]);
+        if (!section)
+        {
+            return false;
+        }
+        const auto* next = AppMates::getRouterManager().routingNetwork(0)
+            ->convertS2N(section, section->isUp(path[i - 1], path[i]));
+        const auto* link = next ? node->outLink(next) : nullptr;
+        if (!link)
+        {
+            return false;
+        }
+        cost += _linkCost(link);
+        node = next;
+    }
+    cost += _sectionCost(node->section(), node->isUp());
+    return isfinite(cost);
+}
+
+//======================================================================
 Route RouterBase::search(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates)
@@ -139,15 +227,16 @@ Route RouterBase::search(
 
 Route RouterBase::searchTrial(
     const Intersection* from, const Intersection* next,
-    const vector<const Intersection*>& gates, vector<double>& costs)
+    const vector<const Intersection*>& gates, vector<double>& costs, double travelledMetres)
 {
     costs.clear();
-    return _searchGates(from, next, gates, &costs);
+    return _searchGates(from, next, gates, &costs, travelledMetres);
 }
 
 Route RouterBase::_searchGates(
     const Intersection* from, const Intersection* next,
-    const vector<const Intersection*>& gates, vector<double>* trialCosts)
+    const vector<const Intersection*>& gates, vector<double>* trialCosts,
+    double travelledMetres)
 {
     /*
      * 最初の探索で用いる startNode は from から next への Section
@@ -166,7 +255,13 @@ Route RouterBase::_searchGates(
      * first stored in "route".
      */
     Route route;
-    route.addIntersection(from);
+    // 最初の実単路は未走行分だけ。隣接CSでもこの費用を候補に含める。
+    // Count the remaining first section even when the candidate is adjacent.
+    const auto* first = from->nextSection(next);
+    const double remaining = first->length() > 0
+        ? 1.0 - min(1.0, max(0.0, travelledMetres / first->length())) : 0.0;
+    route.addIntersection(from, remaining > 0
+        ? remaining * _sectionCost(first, first->isUp(from, next)) : 0);
     const RoutingNode* previousApproach = nullptr;
 
     // gatesによって複数回の探索に分割される
@@ -208,6 +303,10 @@ Route RouterBase::_searchGates(
         // Determine start node and route cache container
         _findStartNode(leadIntersection, startIntersection);
         assert(_startNode);
+        // 起点単路は計上済み。行き止まり型CSでは探索用の仮想進入分を除く。
+        // Each leg overlaps its predecessor. Remove the search approach, which
+        // can be virtual when a dead-end station reverses the vehicle.
+        const double overlap = _sectionCost(_startNode->section(), _startNode->isUp());
         _beginLeg(previousApproach);
         // 後続の経由地に応じた進入方向の制約はキャッシュ利用時も共通．
         // The next gate constrains the approach even on a cache hit.
@@ -231,10 +330,11 @@ Route RouterBase::_searchGates(
 
             // キャッシュを利用できた場合は探索を行う必要はない
             // No need to routing if any route caches are available
-            if (isCacheFound)
+            double cachedCost;
+            if (isCacheFound && _cachedLegCost(cachedRoute, cachedCost))
             {
                 previousApproach = nullptr;
-                route.addIntersections(cachedRoute.intersections(), cachedRoute.cost()); // [EV] cost追加
+                route.addIntersections(cachedRoute.intersections(), cachedCost - overlap);
                 continue;
             }
         }
@@ -295,7 +395,7 @@ Route RouterBase::_searchGates(
         previousApproach = results.back();
         const vector<const Intersection*> intersections
             = _convertNodesToIntersections(results);
-        route.addIntersections(intersections, gateCost); // [EV] cost追加
+        route.addIntersections(intersections, gateCost - overlap);
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         /*

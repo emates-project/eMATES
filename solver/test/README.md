@@ -47,8 +47,12 @@ Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms).
 Each proposal searches all legs in one pass without reading or writing the route cache. `COST` uses the prefix cost to the candidate and sum strategies use the cost to the destination. A failed route search alone cannot establish battery infeasibility.
 
 ```sh
-(cd build-tests && ctest -R '^charging-routes$' --output-on-failure)
+(cd build-tests && ctest -R 'charging-routes|terminal-section' --output-on-failure)
 ```
+
+`terminal-section` はData3の単路3→4だけを350 m延ばし、候補4の距離費用の差と候補19の費用が変わらないことを確認する。通常の経路探索ではファイルキャッシュも再読込する。`charging-routes` はA*・階層型A*・Dijkstraで経由地13への進入方向を比較し、起点の残距離と各区間の累積費用を単路長・交差点内距離から検算する。終端は交差点進入までとし、転向は次の区間で一度だけ扱う。
+
+`terminal-section` extends only section 3→4 in Data3 by 350 m. Check the change at candidate 4 and the unchanged cost to 19, including a file cache reload for ordinary routing. `charging-routes` compares approaches to waypoint 13 in A*, hierarchical A* and Dijkstra. It checks remaining and cumulative distances against section and junction lengths. Each leg ends before entering the junction. The next leg includes the turn once.
 
 ### 充電経路の確定と実入庫 / Committing and driving a charging detour
 

@@ -233,7 +233,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     _prepareRouter(router);
     router->setRandomNumberGenerator(&samples);
     std::vector<double> costs;
-    const Route route = router->searchTrial(rear, front, gates, costs);
+    const double travelled = _location.section() == rear->nextSection(front)
+        ? _location.distanceFromInflowBorder() : 0;
+    const Route route = router->searchTrial(rear, front, gates, costs, travelled);
     const auto& path = route.intersections();
     // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
     // No detailed diagnosis is available for a generic search failure.

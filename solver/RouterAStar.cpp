@@ -52,7 +52,7 @@ void RouterAStar::initialize(const RoutingNetwork* network)
         }
         if (targetNetwork->upperNetwork())
         {
-            targetNetwork = network->upperNetwork();
+            targetNetwork = targetNetwork->upperNetwork();
         }
         else
         {
@@ -120,6 +120,7 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     // 複数のゴールの中から到達したものをあとで代入する
     // Assign one reached goal among multiple goals later
     NodeStatus* goal = nullptr;
+    double best = DBL_MAX;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     while (!nodeQueue.empty())
@@ -134,22 +135,14 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
          * The lowest-cost goal that has been reached is regarded as the
          * provisional goal.
          */
-        if ((!goal || presentNode->cost() < goal->cost())
-            && _canAcceptGoal(presentNode->routingNode()))
+        if (_improvesGoal(presentNode, best))
         {
             goal = presentNode;
         }
 
-        /*
-         * 実コストは推定コストよりも必ず大きいため，推定コストが
-         * 暫定ゴールのコストよりも大きいpresentNodeは探索の対象から
-         * 除外する．
-         *
-         * Since the actual cost is greater than the estimated one,
-         * the presentNode whose estimated cost is greater than the
-         * cost of the provisional goal is excluded from the target.
-         */
-        if (goal && presentNode->estimatedCost() > goal->cost())
+        // 階層別の推定値は探索順に使い、枝刈りには確定費用を使う。
+        // The rank heuristic orders the queue. Prune only on accumulated cost.
+        if (goal && presentNode->cost() > best)
         {
             continue;
         }
@@ -192,28 +185,17 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
             //..........................................................
             // 次のノードの処理
             // Processing the next node
+            double nextNodeCost = _calcCost(presentNode, link);
+            if (goal && nextNodeCost > best)
+            {
+                continue;
+            }
             NodeStatus* nextNode         = _snodes[link->endNode()->id()];
             double      nextNodeDistance = _calcDistance(presentNode, link);
             double      nextNodeEstimatedDistance
                 = _calcEstimatedDistance(nextNodeDistance, nextNode);
-            double nextNodeCost = _calcCost(presentNode, link);
             double nextNodeEstimatedCost
                 = _calcEstimatedCost(nextNodeCost, nextNode, link);
-
-            /*
-             * 推定コストが暫定ゴールのコストよりも大きいnextNodeは
-             * 探索の対象から除外する．コスト推定時と暫定ゴール更新時の
-             * 判定が必要．
-             *
-             * The nextNode whose estimated cost is greater than the
-             * cost of the provisional goal is excluded from the target.
-             * Judgment is required twice when calculating estimated
-             * cost and when updating the provisional goal.
-             */
-            if (goal && nextNodeEstimatedCost > goal->cost())
-            {
-                continue;
-            }
 
             _visitNode(
                 nextNode, link, presentNode->id(), nextNodeDistance,
@@ -235,29 +217,18 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 探索に成功したら探索結果を格納
     // Store the routing result if the search is successful
-    double routeCost = DBL_MAX; // [EV]
     if (goal)
     {
-        routeCost = goal->cost(); // [EV]
         _extractSearchResult(result_nodes, start, goal);
     }
-
     _resetRouting();
-    return routeCost; // [EV]
+    return best;
 }
 
 //======================================================================
 double RouterAStar::_calcCost(NodeStatus* presentNode, const RoutingLink* link)
 {
-    // 累積費用 g [cost] に各項の重み付き和と固定ペナルティ [cost] を加える。
-    // Add the weighted link inputs and fixed CS penalty to g [cost].
-    double cost = presentNode->cost();
-    for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
-    {
-        cost += _weights[i] * link->cost(i);
-    }
-    cost += link->csCost(); // [EV]
-    return cost;
+    return presentNode->cost() + _linkCost(link);
 }
 
 //======================================================================
