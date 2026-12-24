@@ -95,8 +95,8 @@ public:
     // 基底クラスを返すため注意
     virtual ChargerBase* charger(int cgrId) const = 0;
 
-    // 推定待ち時間 [ステップ]。普通CSでは0。
-    // Estimated wait [simulation steps], zero at a normal station.
+    // 推定待ち時間 [s]。普通CSでは0。
+    // Estimated wait [s], zero at a normal station.
     virtual double estimatedWaitingTime() const
     {
         return 0;

@@ -1,5 +1,6 @@
 """Run after building advmates-calc and strict-routing-driver in the same directory."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -142,6 +143,24 @@ class StrictRoutingTest(RoutingTestCase):
         event, = denied.events
         self.assertEqual((event["from"], event["via"], event["to"]),
                          ("000010", "000011", "000012"))
+
+    def test_published_station_wait(self):
+        waits = []
+        for threads in (1, 2):
+            result = simulate(
+                DRIVER, injection="charge_wait", threads=threads, duration_ms=125000,
+                vehicles=tuple(f"{t},1,2,8-1,0" for t in (1000, 31000, 61000, 91000)),
+                stations=("12,2,60",), ev_capacity_kwh=50,
+                init=STRICT + ("RECEIVE_WAITING_INFO_RATE=0",
+                               "CS_SEARCH_STRATEGY_ORDINAL=WAITING_SUM_COST"),
+            )
+            matches = re.findall(r"search CS veh 000003 CS 000012 .* Wait ([^)]+)", result.log)
+            self.assertEqual(len(matches), 1, result.log)
+            waits.append(float(matches[0]))
+            # Around 25 s left on the shorter job plus the queued EV's
+            # 60 s of service and energy consumed on the way to the station.
+            self.assertAlmostEqual(waits[-1], 86, delta=2)
+        self.assertEqual(waits[0], waits[1])
 
     def test_moving_vehicle(self):
         for kind, capacity in (("2-1", None), ("8-1", 40)):

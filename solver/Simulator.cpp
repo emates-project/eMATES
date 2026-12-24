@@ -360,7 +360,8 @@ bool Simulator::incrementStep()
     _stopClock("RENEW_ROUTE_STORAGE");
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // CSの推定待ち時間を更新 [EV]
+    // 入退庫と残量更新が完了した同じ時点の情報で待ち時間を計算する。
+    // Publish waits from the settled queue and batteries before parallel actions.
     _roadMap->renewEstimatedWaitingTimeInCS();
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

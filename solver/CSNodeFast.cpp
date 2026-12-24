@@ -6,9 +6,12 @@
 
 #include "AppMates.hpp"
 #include "VehicleEV.hpp"
-#include "VehicleEVBodyProperty.hpp"
 #include "GVManager.hpp"
 #include "Charger.hpp"
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -119,36 +122,39 @@ ChargerBase* CSNodeFast::charger(int cgrId) const
 ////======================================================================
 void CSNodeFast::renewEstimatedWaitingTime()
 {
-    using std::cout;
-    using std::endl;
-    int size = _waitingLine.size();
-    // 初期化
-    _estimatedWaitingTime = 0;
-
-    // CSが満車でなければ待ち時間はゼロ
-    if (size < _capacity)
+    const auto ports = _chargers.size();
+    if (ports == 0 || !std::isfinite(outPower()) || outPower() <= 0)
     {
+        _estimatedWaitingTime = std::numeric_limits<double>::infinity();
+        return;
+    }
+    if (_waitingLine.size() < ports)
+    {
+        _estimatedWaitingTime = 0.0;
         return;
     }
 
-    // 終了判定にsizeをそのまま用いると、余分に推定待ち時間が加算されてしまう。
-    int realSize = size - _capacity + 1;
-
-    assert(realSize > 0);
-    // TODO indexあってる？ capacity分差し引くとしても、iを先頭から回したら、充電中車両が抽出されてしまうのでは？
-    for (int i = 0; i < realSize; i++)
+    // 充電中の各口が今から何秒後に空くかを求める。実際の割当は変更しない。
+    // Predict seconds until each port is free without modifying assignments.
+    vector<double> release;
+    release.reserve(ports);
+    for (auto* port : _chargers)
     {
-        VehicleEV* ev = _waitingLine[i];
-        double batteryCapacityWs
-            = static_cast<const VehicleEVBodyProperty*>(ev->body())
-            ->batteryCapacityWs(); // [Ws]
-        double requiredPowerWs = (0.8 - ev->SOC()) * batteryCapacityWs; // [Ws]
-        // 1口の出力 [W] × 刻み [s/step] で1ステップの給電量を求める。
-        // Per-port energy [J/step] = power [W] × step duration [s/step].
-        double outPowerWs = (_outPower * 1000) * (AppMates::getTimeManager().unit() / 1000.0); // [J/step]
-        // 待ち時間 / Wait [steps] = [J] / [J/step]
-        _estimatedWaitingTime += requiredPowerWs / outPowerWs;
+        auto* ev = port->vehicle();
+        release.push_back(ev ? chargingTimeForRouting(ev) : 0.0);
     }
+
+    // _assignEVIntoCharger が列の先頭から口数分を割り当てる。
+    // Assign only the remaining FIFO waiters to the earliest available port.
+    const std::greater<double> earliest;
+    std::make_heap(release.begin(), release.end(), earliest);
+    for (auto i = ports; i < _waitingLine.size(); ++i)
+    {
+        std::pop_heap(release.begin(), release.end(), earliest);
+        release.back() += chargingTimeForRouting(_waitingLine[i]);
+        std::push_heap(release.begin(), release.end(), earliest);
+    }
+    _estimatedWaitingTime = release.front();
 }
 
 ////======================================================================

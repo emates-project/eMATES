@@ -74,10 +74,15 @@ namespace charging_test
             station.addEV(&second);
         }
 
+        void enqueue(EV& ev, double requiredKWh)
+        {
+            ev.prepare(station, 50, 40 - requiredKWh);
+            station.addEV(&ev);
+        }
+
         void enqueue()
         {
-            waiter.prepare(station, 50, 39);
-            station.addEV(&waiter);
+            enqueue(waiter, 1);
         }
     };
 

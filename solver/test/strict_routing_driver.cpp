@@ -9,10 +9,12 @@
 #include "../Vehicle.hpp"
 #include "../VehicleActor.hpp"
 #include "../VehicleEV.hpp"
+#include "../VehicleEVBodyProperty.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,10 @@ namespace
     public:
         bool prepareScenario(const std::string& mode)
         {
+            if (mode == "charge_wait")
+            {
+                return prepareChargingWait();
+            }
             auto* map = _simulator->roadMap();
             const auto* junction = map->intersection("000010");
             bool up;
@@ -109,6 +115,40 @@ namespace
         }
 
     private:
+        bool prepareChargingWait()
+        {
+            auto* station = _simulator->roadMap()->intersection("000012");
+            auto& clock = getTimeManager();
+            std::set<std::string> seen;
+            while (station && clock.time() < getGVManager().getMaxTime())
+            {
+                if (!_simulator->run(clock.time() + clock.unit()))
+                {
+                    return false;
+                }
+                // Set initial conditions once between steps. Leave admission,
+                // delivery and the fourth EV's station search to the simulator.
+                for (auto* vehicle : getObjectManager().vehicles())
+                {
+                    auto* ev = dynamic_cast<VehicleEV*>(vehicle);
+                    if (!ev || !seen.insert(ev->id()).second)
+                    {
+                        continue;
+                    }
+                    const auto* body = static_cast<const VehicleEVBodyProperty*>(ev->body());
+                    const double soc = seen.size() == 1 ? 0.62 : 0.78;
+                    ev->addBatteryRemain(soc * body->batteryCapacityWs() - ev->batteryRemain());
+                    ev->setRunningToCharge(true);
+                    if (seen.size() == 4)
+                    {
+                        return true;
+                    }
+                    ev->setTargetCS(station);
+                }
+            }
+            return false;
+        }
+
         bool deny(Section& section, bool up, const Vehicle& vehicle)
         {
             const auto& type = *vehicle.body()->type();
