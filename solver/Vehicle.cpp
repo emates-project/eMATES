@@ -6,6 +6,8 @@
  * @file Vehicle.cpp
  */
 #include "Vehicle.hpp"
+#include "CSNodeFast.hpp"
+#include "VehicleEV.hpp"
 #include "AppMates.hpp"
 #include "GVManager.hpp"
 #include "Intersection.hpp"
@@ -233,6 +235,24 @@ void Vehicle::firstLocalReroute(
     }
     _location.setNextLane(_localRouter.nextLaneWithoutLaneChange(lane));
     _location.setPrevLane(lane);
+}
+
+//==============================================================================
+bool Vehicle::endsRoadLegAt(const LaneBundle* bundle) const
+{
+    const auto* node = dynamic_cast<const ODNode*>(bundle);
+    if (!node)
+    {
+        return false;
+    }
+    // 通過する急速CSでは通常の交差点と同じ車線・規制を使う。
+    // Use normal intersection lanes and restrictions at through stations.
+    if (!dynamic_cast<const CSNodeFast*>(node) || node == _globalRoute.goal())
+    {
+        return true;
+    }
+    const auto* ev = dynamic_cast<const VehicleEV*>(this);
+    return ev && ev->targetCS() == node;
 }
 
 //==============================================================================

@@ -404,8 +404,9 @@ void VehicleEVActor::charge()
     // Release the station lock before route and lane processing at the target SOC.
     if (csNode->applyChargingStep(ev))
     {
-        if (ev->strictRouting() && typeid(*intersection) == typeid(CSNodeFast)
-            && !_canLeaveIntersection())
+        const bool fast = typeid(*intersection) == typeid(CSNodeFast);
+        const bool depart = fast && intersection != _globalRoute->goal();
+        if (depart && ev->strictRouting() && !_canLeaveIntersection())
         {
             return;
         }
@@ -413,11 +414,14 @@ void VehicleEVActor::charge()
         // 削除対象EVを自身に限定
         csNode->removeEV(ev);
 
-        if (typeid(*intersection) == typeid(CSNodeFast))
+        if (depart)
         {
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
-
-            // CS出庫時刻の登録
+        }
+        if (fast)
+        {
+            // 終点でも充電が終わった時刻を記録する。
+            // Record the end of service even at the destination.
             ev->setRestartTime(AppMates::getTimeManager().time());
         }
     }

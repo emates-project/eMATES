@@ -227,17 +227,15 @@ void VehiclePerceiver::perceive()
     //------------------------------------------------------------------
     /*
      * 単路内先頭車両の処理
-     *   次に進入する交差点がODノードの場合は無視する.
+     *   次の交差点で走行を終了する場合は無視する.
      *
      * Processing for the front car on a section
-     *   Ignore if the next intersection is an OD node.
+     *   Skip this check at the end of the road leg.
      */
     if (_location->section()                                              //
         && canEnterNextInter                                              //
         && _location->section()->isHeadAgent(_vehicle, _location->lane()) //
-        && typeid(*nextInter) != typeid(ODNode)
-        && typeid(*nextInter) != typeid(CSNodeFast) // [EV]
-        && typeid(*nextInter) != typeid(CSNodeNormal)) // [EV]
+        && !_vehicle->endsRoadLegAt(nextInter))
     {
         //--------------------------------------------------------------
         // 交錯レーン探索の準備

@@ -411,7 +411,7 @@ void VehicleActor::_runIntersection2Section(ExitKind kind)
     {
         Intersection* next = _location->intersection()->next(
             _location->intersection()->direction(_location->section()));
-        if (dynamic_cast<ODNode*>(next) == nullptr
+        if (!_vehicle->endsRoadLegAt(next)
             && _globalRoute->next(_location->intersection(), next) == nullptr)
         {
             if (AppMates::getGVManager().getFlag("FLAG_VERBOSE"))
@@ -529,10 +529,9 @@ void VehicleActor::_runSection2Intersection()
     _location->setLane(_location->nextLane());
     _requiresLocalReroute = true;
 
-    // ODノードでなければ次のレーンを設定
-    // Set next lane if the intersection is not an ODNode
-    if (!(dynamic_cast<ODNode*>(
-            const_cast<Intersection*>(_location->intersection()))))
+    // 通過する急速CSを含め、走行を続ける場合に次の車線を設定する。
+    // Set the exit lane when continuing, including through a fast station.
+    if (!_vehicle->endsRoadLegAt(_location->intersection()))
     {
         const Lane* nextLaneCandidate
             = _localRouter->nextLaneWithoutLaneChange(_location->lane());

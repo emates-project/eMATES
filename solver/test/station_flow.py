@@ -12,31 +12,39 @@ from pathlib import Path
 from fast_charging import DATA
 
 
-def simulate(power, deadend=False, queued=False):
+def prepare_station(case, power, deadend=False):
+    shutil.copytree(DATA / "signals", case / "signals")
+    network = {10: "10,21,19", 16: "16,212121,19,18,3", 19: "19,1111,16,10"}
+    positions = {10: "10,100,-300,0", 19: "19,100,-200,0"}
+    if not deadend:
+        network.update({10: "10,21,20", 19: "19,1111,16,20", 20: "20,1111,19,10"})
+        positions.update({10: "10,100,-400,0", 20: "20,100,-300,0"})
+    for name, changes in (("network.txt", network), ("mapPosition.txt", positions)):
+        rows = {int(r.split(",")[0]): r for r in (DATA / name).read_text().splitlines()
+                if r.strip()}
+        rows.update(changes)
+        (case / name).write_text("\n".join(rows.values()) + "\n")
+    name = "unsignalizedIntersection.txt"
+    (case / name).write_text((DATA / name).read_text().rstrip() + "\n19\n"
+                             + ("" if deadend else "20\n"))
+    (case / "init.txt").write_text(
+        "NUM_THREAD=1\nINTERVAL_RENEW_LINK_FLOW=30\nRECEIVE_WAITING_INFO_RATE=0\n"
+        "CS_SEARCH_STRATEGY_ORDINAL=COST\n")
+    (case / "csList.txt").write_text(f"19,1,{power}\n" if power else "")
+    (case / "vehicleFamily.txt").write_text(
+        "2-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0\n"
+        "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n")
+
+
+def simulate(power, deadend=False, queued=False, terminal=False):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
-        shutil.copytree(DATA / "signals", case / "signals")
-        network = {10: "10,21,19", 16: "16,212121,19,18,3", 19: "19,1111,16,10"}
-        positions = {10: "10,100,-300,0", 19: "19,100,-200,0"}
-        if not deadend:
-            network.update({10: "10,21,20", 19: "19,1111,16,20", 20: "20,1111,19,10"})
-            positions.update({10: "10,100,-400,0", 20: "20,100,-300,0"})
-        for name, changes in (("network.txt", network), ("mapPosition.txt", positions)):
-            rows = {int(r.split(",")[0]): r for r in (DATA / name).read_text().splitlines()
-                    if r.strip()}
-            rows.update(changes)
-            (case / name).write_text("\n".join(rows.values()) + "\n")
-        name = "unsignalizedIntersection.txt"
-        (case / name).write_text((DATA / name).read_text().rstrip() + "\n19\n"
-                                 + ("" if deadend else "20\n"))
-        (case / "init.txt").write_text(
-            "NUM_THREAD=1\nINTERVAL_RENEW_LINK_FLOW=30\nRECEIVE_WAITING_INFO_RATE=0\n"
-            "CS_SEARCH_STRATEGY_ORDINAL=COST\n")
-        (case / "csList.txt").write_text(f"19,1,{power}\n" if power else "")
-        (case / "vehicleFamily.txt").write_text(
-            "2-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0\n"
-            "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n")
+        prepare_station(case, power, deadend)
         trip = "0,4,8-1,1,19" if deadend else ("0,10,8-1,0" if power else "0,10,2-1,0")
+        if terminal:
+            trip = "0,19,8-1,0"
+            with (case / "init.txt").open("a") as stream:
+                stream.write("FLAG_STRICT_ROUTING=true\n")
         (case / "fixedGenerateTable.txt").write_text(
             "".join(f"{t},{trip}\n" for t in ((1000, 21000) if queued else (1000,))))
         (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0,0\n")
@@ -63,6 +71,16 @@ class StationFlowTest(unittest.TestCase):
         self.assertEqual(len(trips), 1)
         self.assertTrue(any(v > 0 for _, _, v in times))
 
+    def test_charge_at_destination(self):
+        topology, _, counts, trips = simulate(1200, terminal=True)
+        self.assertEqual(topology, 0)
+        self.assertEqual(counts, [(0, 0)] * len(counts))
+        trip, = trips
+        self.assertEqual(trip[14], "000019")
+        self.assertEqual(trip[16], "000019")
+        self.assertGreater(int(trip[11]), 0)
+        self.assertLessEqual(int(trip[7]), int(trip[3]))
+
     def test_visits(self):
         for deadend in (False, True):
             with self.subTest(deadend=deadend):
@@ -79,6 +97,8 @@ class StationFlowTest(unittest.TestCase):
                     self.assertEqual(any(int(row[10]) > 0 for row in trips), queued)
                     for row in trips:
                         entry, start, exit_ms = map(int, row[5:8])
+                        self.assertEqual(int(row[14]), 4 if deadend else 10)
+                        self.assertLess(exit_ms, int(row[3]))
                         self.assertLess(entry // 30000, exit_ms // 30000)
                         self.assertEqual(start - entry, int(row[10]))
                         self.assertEqual(exit_ms - start, int(row[11]))

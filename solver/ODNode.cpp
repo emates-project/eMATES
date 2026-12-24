@@ -6,6 +6,7 @@
  * @file ODNode.cpp
  */
 #include "ODNode.hpp"
+#include "CSNodeFast.hpp"
 #include "AppMates.hpp"
 #include "CustomMessage.hpp"
 #include "GVManager.hpp"
@@ -133,6 +134,7 @@ bool ODNode::checkLaneConnectivity(bool isIntersection) const
 //==============================================================================
 void ODNode::deleteAgent()
 {
+    const bool fastStation = dynamic_cast<CSNodeFast*>(this) != nullptr;
     for (auto itr_l : _lanes)
     {
         // [EV] 削除保留エージェントの再登録用
@@ -145,9 +147,11 @@ void ODNode::deleteAgent()
                 continue;
             }
 
-            // [EV] 充電中もしくは充電待ちならEVを消去しない
+            // 急速CSでの通過・途中充電はトリップの終点ではない。
+            // Neither passage nor an intermediate charging stop ends a trip.
             VehicleEV* ev = dynamic_cast<VehicleEV*>(vehicle);
-            if (ev && (ev->isChargingInCS() || ev->isWaiting()))
+            if ((fastStation && vehicle->globalRoute()->goal() != this)
+                || (ev && (ev->isChargingInCS() || ev->isWaiting())))
             {
                 tmpAgents.push_back(itr_a);
                 continue;

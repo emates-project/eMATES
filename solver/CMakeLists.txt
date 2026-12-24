@@ -470,6 +470,9 @@ if(BUILD_MATES_CALC)
                 $<TARGET_FILE:${name}-driver>)
     endfunction()
     add_charging_scenario(station-flow)
+    add_test(NAME station-passage
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_passage.py"
+              $<TARGET_FILE:advmates-calc>)
     add_charging_scenario(charging-timeline)
 
     set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
@@ -480,7 +483,7 @@ if(BUILD_MATES_CALC)
               StrictRoutingTest.test_published_station_wait
               StrictRoutingTest.test_station_time_weights
               StrictRoutingTest.test_legacy_and_explicit_wait_weights)
-    set_tests_properties(station-flow charging-timeline charging-estimates charging-costs
+    set_tests_properties(station-flow station-passage charging-timeline charging-estimates charging-costs
       PROPERTIES LABELS "short;charging" TIMEOUT 240)
 
     find_package(Threads REQUIRED)
