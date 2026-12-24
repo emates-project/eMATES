@@ -221,6 +221,15 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
         return;
     }
 
+    // 通過禁止の構内を、経路を外れたときの規制緩和でも通り抜けない。
+    // Even a relaxed fallback after a route deviation cannot cross a closed site.
+    const auto* station = dynamic_cast<const CSNodeFast*>(*result_frontIntersection);
+    if (station && !station->allowsPassage())
+    {
+        _vehicle->stopRouting(rearIntersection, station, nullptr, "cs_passage");
+        return;
+    }
+
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 大域的経路に沿った正当なnextIntersection
     // Proper next intersection along the global route

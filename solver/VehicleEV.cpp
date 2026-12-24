@@ -189,6 +189,9 @@ bool VehicleEV::_canKeepChargingRoute(
     // Check the remaining path without resampling previously accepted roads.
     const auto gates = _globalRoute.gatesForChargingStop(front, targetCS());
     auto next = gates.begin();
+    const auto service = targetCS() && targetCS() != _globalRoute.goal()
+        ? std::find(gates.begin(), gates.end(), targetCS()) : gates.end();
+    bool served = false;
     for (size_t i = pos + 1; i < path.size(); ++i)
     {
         const auto* to = path[i];
@@ -196,13 +199,19 @@ bool VehicleEV::_canKeepChargingRoute(
         const auto* from = i > size_t(pos + 1) ? path[i - 2] : nullptr;
         const auto* section = via->nextSection(to);
         const auto* station = dynamic_cast<const CSNodeFast*>(via);
-        const bool turnaround = station && station->deadend() && via == targetCS()
-            && from == to;
+        if (from && station && !station->allowsPassage() && !served)
+        {
+            return false;
+        }
+        const bool turnaround = served && station && station->deadend() && from == to;
         if (!section || section->entryRestriction(from, via, *_body->type())
             || (from && !turnaround && !via->hasValidPath(from, to)))
         {
             return false;
         }
+        // 同じ施設を再び通る場合は、指定した訪問に限り通過規則を免除する。
+        // A later crossing of the same station must satisfy its through policy.
+        served = next != gates.end() && next == service && *next == to;
         if (next != gates.end() && *next == to)
         {
             ++next;
@@ -234,9 +243,11 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     router->setRandomNumberGenerator(&samples);
     std::vector<double> costs;
     std::vector<unsigned int> passes;
+    std::vector<double> passCosts;
     const double travelled = _location.section() == rear->nextSection(front)
         ? _location.distanceFromInflowBorder() : 0;
-    const Route route = router->searchTrial(rear, front, gates, costs, travelled, target, &passes);
+    const Route route = router->searchTrial(
+        rear, front, gates, costs, travelled, target, &passes, &passCosts);
     const auto& path = route.intersections();
     // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
     // No detailed diagnosis is available for a generic search failure.
@@ -248,13 +259,16 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     }
     const auto stop = target == gates.back() ? gates.end() - 1
         : std::find(gates.begin(), gates.end(), target);
-    if (stop == gates.end() || costs.size() != gates.size() || passes.size() != gates.size())
+    if (stop == gates.end() || costs.size() != gates.size()
+        || passes.size() != gates.size() || passCosts.size() != gates.size())
     {
         return result;
     }
     result.costToTarget = costs[stop - gates.begin()];
     result.passesToTarget = passes[stop - gates.begin()];
     result.passesToGoal = passes.back();
+    result.passCostToTarget = passCosts[stop - gates.begin()];
+    result.passCostToGoal = passCosts.back();
     result.status = ChargingRouteTrial::Status::Valid;
     result.target = target;
     result.gates = std::move(gates);
@@ -477,6 +491,7 @@ VehicleEV::CSCost VehicleEV::_scoreTrial(const ChargingRouteTrial& trial, CostSt
     auto cost = _costWithCharging(prefix ? trial.costToTarget : trial.route.cost(),
                                   trial.target, strategy);
     cost.passCount = prefix ? trial.passesToTarget : trial.passesToGoal;
+    cost.passage = prefix ? trial.passCostToTarget : trial.passCostToGoal;
     return cost;
 }
 

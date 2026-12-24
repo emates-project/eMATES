@@ -43,20 +43,32 @@ class ChargingRoutesTest(unittest.TestCase):
         self.assertTrue(cold.cache)
         simulate(DRIVER, cache_input=cold.cache, **options)
 
+    def check_passages(self, mode, stations, bypass=False):
+        options = dict(duration_ms=5000, ev_capacity_kwh=50, stations=stations,
+                       vehicles=("1000,1,2,8-1,1,13",), injection=mode,
+                       sections=() if bypass else ("10,21,-,8-1",),
+                       write_cache=True, cache_probability=1)
+        cold = simulate(DRIVER, **options)
+        self.assertTrue(cold.cache)
+        warm = simulate(DRIVER, cache_input=cold.cache, **options)
+        for run in (cold, warm):
+            self.assertIn(f"CS_PASSAGES {len(stations)}", run.log)
+
     def test_station_passages_and_service_on_the_same_path(self):
-        # Close the other branch so the penalty cannot change the physical path.
-        # Count ordinary passages at 11 and 12, then explicitly charge at 12.
-        for stations in ((), ("12,2,60",), ("11,2,60", "12,2,60")):
+        # Legacy, AUTO and explicit zero fees still count unserved passages.
+        for stations in ((), ("12,2,60",), ("11,2,60", "12,2,60"),
+                         ("11,2,60,AUTO", "12,2,60,ALLOW,0,0")):
             with self.subTest(stations=stations):
-                options = dict(duration_ms=5000, ev_capacity_kwh=50, stations=stations,
-                               vehicles=("1000,1,2,8-1,1,13",), injection="passages",
-                               sections=("10,21,-,8-1",), write_cache=True,
-                               cache_probability=1)
-                cold = simulate(DRIVER, **options)
-                self.assertTrue(cold.cache)
-                warm = simulate(DRIVER, cache_input=cold.cache, **options)
-                for run in (cold, warm):
-                    self.assertIn(f"CS_PASSAGES {len(stations)}", run.log)
+                self.check_passages("passages", stations)
+        # Different offsets make it possible to detect exemption of the wrong stop.
+        self.check_passages("weighted", ("11,2,60,ALLOW,7,13", "12,2,60,ALLOW,30,45"))
+
+    def test_bypass_and_service_at_restricted_station(self):
+        # A high price permits a mandatory crossing. A ban rejects it.
+        for mode, row in (("expensive", "12,2,60,ALLOW,3000,1000"),
+                          ("forbidden", "12,2,60,FORBID")):
+            with self.subTest(mode=mode):
+                self.check_passages(mode, (row,), bypass=True)
 
     def test_both_stations_and_direct_keep_waypoint(self):
         paths = self.trials("open")

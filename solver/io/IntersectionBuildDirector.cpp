@@ -36,6 +36,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <typeinfo>
 #include <vector>
 
@@ -46,6 +47,31 @@ using namespace amu::math;
 using namespace amu::string_operator;
 
 //#define IB_DEBUG
+
+namespace
+{
+    using PassagePolicy = CSNodeBase::PassagePolicy;
+
+    [[noreturn]] void invalidCS(size_t line, const string& id, const char* reason)
+    {
+        cerr << "ERROR: invalid CS list format in "
+             << AppMates::getGVManager().getString("CS_LIST_FILE")
+             << " line " << line << " CS[" << (id.empty() ? "?" : id)
+             << "]: " << reason << endl;
+        exit(EXIT_FAILURE);
+    }
+
+    double nonnegativeValue(const string& token)
+    {
+        size_t end;
+        const double value = stod(token, &end);
+        if (end != token.size() || !isfinite(value) || value < 0)
+        {
+            throw invalid_argument("invalid CS value");
+        }
+        return value;
+    }
+}
 
 //==============================================================================
 bool IntersectionBuildDirector::buildIntersections()
@@ -94,46 +120,87 @@ bool IntersectionBuildDirector::_generateCSList()
         exit(EXIT_FAILURE);
     }
 
-    while (fin.good())
+    // 行番号と空欄を保持し、各欄の両端の空白だけを除去する。
+    // Preserve line numbers and empty fields. Trim only outside each token.
+    const char* whitespace = " \t\n\r\f\v";
+    size_t lineNumber = 0;
+    string line;
+    while (getline(fin, line))
     {
-        string line;
+        ++lineNumber;
+        getSubstantialString(&line, '#');
+        if (line.find_first_not_of(whitespace) == string::npos)
+        {
+            continue;
+        }
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
+        getTokens(&tokens, line, ',');
+        for (auto& token : tokens)
         {
-            break;
+            token.erase(0, token.find_first_not_of(whitespace));
+            token.erase(token.find_last_not_of(whitespace) + 1);
         }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != 3)
+        const string& id = tokens.front();
+        if (tokens.size() != 3 && tokens.size() != 4 && tokens.size() != 6)
         {
-            cerr << "ERROR: invalid CS list format - "
-                 << line << endl;
-            exit(EXIT_FAILURE);
+            invalidCS(lineNumber, id, "expected id,capacity,kW[,policy[,metres,seconds]]");
         }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-
-        // 1番目のカラムはCSの識別番号
-        // First column is CS ID number
-        string id = tokens[0];
-
-        // 2番目のカラムはCSの収容台数
-        // Second column is CS capacity
-        int capacity = stoi(tokens[1]);
-
-        // 3番目のカラムはCSの定格
-        // Third column is CS rating power
-        double ratingPower = stod(tokens[2]);
-
-        // CSリストに登録する
-        // Register to CS list
-        string fmtId = formatId(id, NUM_FIGURE_FOR_INTERSECTION);
-        _csList[fmtId] = {capacity, ratingPower};
-
+        if (id.empty() || id.size() > NUM_FIGURE_FOR_INTERSECTION
+            || id.find_first_not_of("0123456789") != string::npos)
+        {
+            invalidCS(lineNumber, id, "invalid station ID");
+        }
+        CSListVal record;
+        record.lineNumber = lineNumber;
+        if (tokens.size() >= 4)
+        {
+            if (tokens[3] == "ALLOW")
+            {
+                record.policy = PassagePolicy::Allow;
+            }
+            else if (tokens[3] == "FORBID")
+            {
+                record.policy = PassagePolicy::Forbid;
+            }
+            else if (tokens[3] != "AUTO")
+            {
+                invalidCS(lineNumber, id, "expected AUTO, ALLOW or FORBID");
+            }
+        }
+        try
+        {
+            size_t end;
+            record.capacity = stoi(tokens[1], &end);
+            if (end != tokens[1].size() || record.capacity < 0)
+            {
+                invalidCS(lineNumber, id, "expected a nonnegative integer capacity");
+            }
+            record.ratingPower = nonnegativeValue(tokens[2]);
+            if (tokens.size() == 6)
+            {
+                record.passageMetres = nonnegativeValue(tokens[4]);
+                record.passageSeconds = nonnegativeValue(tokens[5]);
+            }
+        }
+        catch (const logic_error&)
+        {
+            invalidCS(lineNumber, id, "expected finite nonnegative capacity, kW, metres and seconds");
+        }
+        if (record.policy == PassagePolicy::Forbid
+            && (record.passageMetres != 0 || record.passageSeconds != 0))
+        {
+            invalidCS(lineNumber, id, "forbidden passage requires zero metres and seconds");
+        }
+        const auto key = formatId(id, NUM_FIGURE_FOR_INTERSECTION);
+        const auto previous = _csList.find(key);
+        if (previous != _csList.end()
+            && (record.policy != previous->second.policy
+                || record.passageMetres != previous->second.passageMetres
+                || record.passageSeconds != previous->second.passageSeconds))
+        {
+            invalidCS(lineNumber, id, "conflicting passage policies for the same station");
+        }
+        _csList[key] = record;
     }
     fin.close();
     return true;
@@ -227,16 +294,21 @@ bool IntersectionBuildDirector::_generateIntersections()
         Intersection* inter = builder->build(fmtId, type, _roadMap);
         assert(inter);
 
-        // 生成した交差点がCSならば、容量と定格を設定する [EV]
+        // 普通CSは終点専用のため、既定以外の通過設定を受け付けない。
+        // A normal station is a destination and accepts only the defaults.
         CSNodeBase* cs = dynamic_cast<CSNodeBase*>(inter);
         if (cs && _csList.count(fmtId) > 0)
         {
-            // CSリストから該当するCSを検索し、容量と定格を代入する
-            auto& csRecord = _csList.at(fmtId);
-            int    capacity    = csRecord.capacity;
-            double ratingPower = csRecord.ratingPower;
-            cs->setCapacity(capacity);
-            cs->setRatingPower(ratingPower);
+            const auto& record = _csList.at(fmtId);
+            if (dynamic_cast<CSNodeNormal*>(cs)
+                && (record.policy != PassagePolicy::Auto
+                    || record.passageMetres != 0 || record.passageSeconds != 0))
+            {
+                invalidCS(record.lineNumber, fmtId, "normal stations require AUTO and zero passage costs");
+            }
+            cs->setCapacity(record.capacity);
+            cs->setRatingPower(record.ratingPower);
+            cs->setPassagePolicy(record.policy, record.passageMetres, record.passageSeconds);
         }
 
         _roadMap->addIntersection(inter);
@@ -639,6 +711,11 @@ bool IntersectionBuildDirector::_setCSDeadend()
     {
         bool deadend = cs->next(0)->numNexts() == 1 || cs->next(1)->numNexts() == 1;
         cs->setDeadend(deadend);
+        if (!cs->allowsPassage() && (cs->passageMetres() != 0 || cs->passageSeconds() != 0))
+        {
+            invalidCS(_csList.at(cs->id()).lineNumber, cs->id(),
+                      "AUTO forbids passage at a dead end and requires zero metres and seconds");
+        }
     }
     return true;
 }

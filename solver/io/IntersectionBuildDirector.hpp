@@ -8,9 +8,10 @@
 #ifndef __INTERSECTION_BUILD_DIRECTOR_HPP__
 #define __INTERSECTION_BUILD_DIRECTOR_HPP__
 #include "LaneBundleBuildDirector.hpp"
+#include "../CSNodeBase.hpp"
 #include "../RoadMap.hpp"
+#include <cstddef>
 #include <fstream>
-#include <unordered_map>
 #include <string>
 #include <unordered_map>
 
@@ -135,15 +136,16 @@ protected:
 
     //==================================================================
 protected:
-    /**
-     * @~japanese CSリスト [EV]
-     * CSの識別番号: [CSの収容台数, CSの定格]
-     * @~english  CS List
-     * CS-ID: [CS-capacity, CS-rating-power]
-     */
-    struct CSListVal {
-      int capacity;
-      double ratingPower;
+    // 道路形状による通過可否の判定まで入力行番号を保持する。
+    // Keep the source line until the station topology is known.
+    struct CSListVal
+    {
+        int capacity;
+        double ratingPower;
+        CSNodeBase::PassagePolicy policy {CSNodeBase::PassagePolicy::Auto};
+        double passageMetres {0};
+        double passageSeconds {0};
+        std::size_t lineNumber;
     };
     std::unordered_map<std::string, CSListVal> _csList {};
 };

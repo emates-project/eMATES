@@ -69,6 +69,9 @@ using namespace std;
 Simulator::Simulator()
 {
     _roadMap        = 0;
+    // CS設定のエラーでは車両生成器の構築前に終了する。
+    // Invalid station input can end initialization before the generator exists.
+    _vehicleGenerator = nullptr;
     _failsLaneCheck = false;
 
 #ifdef INCLUDE_PEDESTRIANS

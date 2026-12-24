@@ -277,12 +277,16 @@ For the three cost strategies, `cost = Route + ChgTime + Yen + WaitCost` and `Ro
 | --- | --- | ---: | ---: | --- |
 | 通常の目的地へ直行 / Ordinary destination | 到着 / Arrival | 0 | 0 | なし / None |
 | 選択した急速CSで充電 / Selected fast stop | 入庫と直後の出発 / Visit and departure | 0 | 0 | 給電・価格・対象時の待ちを1回 / Service, price and applicable wait once |
-| 充電せず急速CSを通過 / Unserved fast station | その交差点を出る移動 / Outgoing movement | 1 | 10000 | なし / None |
+| 許可された非充電通過 / Permitted unserved pass | その交差点を出る移動 / Outgoing movement | 1 | m × DISTANCE + s × TIME | なし / None |
 | 普通・急速CSが充電先兼終点 / Charging destination | 到着 / Arrival | 0 | 0 | 給電・価格・対象時の待ちを1回 / Service, price and applicable wait once |
 
-表は各事象の増分。直行でも途中で急速CSを通過すれば加算する。`COST` は候補への到着まで、合計費用の2戦略は終点までの通過を数える。階層の切替、単なるゲート分割では加算しない。非充電通過の固定費用は時間や料金への換算を行わない。
+表は各事象の増分。直行でも途中で急速CSを通過すれば加算する。`COST` は候補への到着まで、合計費用の2戦略は終点までの通過を数える。階層の切替、単なるゲート分割では加算しない。追加距離・秒数の既定値は両方0で、通過回数は費用0でも数える。
 
-Each row is an increment. A direct trip can still cross a fast station. `COST` counts passes up to arrival at the candidate. The two sum strategies continue to the destination. Rank changes and leg splits add nothing. The fixed pass cost is independent of service, wait and price weights.
+Each row is an increment. A direct trip can still cross a fast station. `COST` counts passes up to arrival at the candidate. The two sum strategies continue to the destination. Rank changes and leg splits add nothing. Extra metres and seconds default to zero. A free crossing still counts.
+
+[`csList.txt` の設定例 / Configuration examples](../../README.md) を参照。`station-access` は通常車・非充電EVを一本道と迂回路で比較する。`station-policy` は行き止まり判定、終点、必須経由、設定変更時のキャッシュ再読込、不正入力を検査する。急速CSのある網ではキャッシュ先頭行にID、通過可否、追加距離、追加秒数を記録する。旧形式や設定の違うファイルは読み飛ばす。
+
+`station-access` compares regular vehicles and non-charging EVs with and without a bypass. `station-policy` checks dead ends, final arrivals, mandatory stops, changed policies and invalid input. On maps with fast stations, the cache header includes each station ID, effective permission, extra metres and seconds. The reader skips older files and files with mismatched policies.
 
 `station-boundaries` はData3で3戦略と4種類の終点を検査する。`charging-routes` は経路を固定し、急速CSが0・1・2箇所の場合について、一括探索、経由地での分割、充電指定、キャッシュ再読込を照合する。
 

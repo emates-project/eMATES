@@ -19,6 +19,7 @@
 #include <string>
 
 class Intersection;
+class CSNodeFast;
 class RoadMap;
 class RouteCacheContainer;
 class RouterManager;
@@ -232,6 +233,10 @@ public:
     virtual bool generateRouteCache(
         RoadMap* roadMap, std::vector<std::string>& tokens) const;
 
+    // 通過条件が異なる経路ファイルを再利用しない。
+    // File caches must match both the router and the station policies.
+    std::string cacheHeader(const RoadMap& roadMap) const;
+
     /**
      * @~japanese
      * @p fromから@p nextを経由し，@p gates で指定された経路を探索する
@@ -250,14 +255,15 @@ public:
 
     // 試算はキャッシュを読み書きせず、各ゲートまでの累積費用を返す。
     // Trials bypass the shared cache and report cumulative cost at each gate.
-    // 指定した充電訪問を除く急速CS通過回数も各ゲートまで累積できる。
-    // Optionally report cumulative fast-station passes excluding the service visit.
+    // 充電訪問を除く急速CS通過回数と追加費用も各ゲートまで累積できる。
+    // Optional cumulative counts and weighted costs exclude the charging visit.
     Route searchTrial(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
         std::vector<double>& costs, double travelledMetres = 0,
         const Intersection* chargingStop = nullptr,
-        std::vector<unsigned int>* passes = nullptr);
+        std::vector<unsigned int>* passes = nullptr,
+        std::vector<double>* passCosts = nullptr);
 
     //==================================================================
 protected:
@@ -266,11 +272,15 @@ protected:
         const std::vector<const Intersection*>& gates,
         std::vector<double>* trialCosts, double travelledMetres = 0,
         const Intersection* chargingStop = nullptr,
-        std::vector<unsigned int>* passes = nullptr);
+        std::vector<unsigned int>* passes = nullptr,
+        std::vector<double>* passCosts = nullptr);
 
     // 停止線までの単路費用と、交差点を通過するリンクの費用 [cost]。
     // Section to the stop line and link through the junction [cost].
     double _sectionCost(const Section* section, bool up) const;
+    size_t _firstPass(const RoutingLink* link) const;
+    bool _permitsPassage(const RoutingLink* link) const;
+    double _passageCost(const CSNodeFast* station) const;
     double _linkCost(const RoutingLink* link) const;
     bool _cachedLegCost(const Route& route, double& cost) const;
     bool _improvesGoal(const NodeStatusBase* candidate, double& best);

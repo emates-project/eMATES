@@ -40,7 +40,12 @@ def simulate(power, deadend=False, queued=False, terminal=False):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         prepare_station(case, power, deadend)
-        trip = "0,4,8-1,1,19" if deadend else ("0,10,8-1,0" if power else "0,10,2-1,0")
+        trip = "0,4,8-1,0" if deadend else ("0,10,8-1,0" if power else "0,10,2-1,0")
+        if deadend:
+            # A mandatory waypoint alone is not a service request. Select the
+            # only station explicitly so its turnaround is a charging visit.
+            config = case / "init.txt"
+            config.write_text(config.read_text().replace("ORDINAL=COST", "ORDINAL=RANDOM"))
         if terminal:
             trip = "0,19,8-1,0"
             with (case / "init.txt").open("a") as stream:

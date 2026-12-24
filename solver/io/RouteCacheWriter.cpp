@@ -39,7 +39,7 @@ void RouteCacheWriter::writeRouteCache(RoadMap* roadMap)
      */
     RouterManager& rm     = AppMates::getRouterManager();
     RouterBase*    router = rm.assignRouter();
-    fout << typeid(*router).name() << endl;
+    fout << router->cacheHeader(*roadMap) << endl;
 
     for (auto itr : roadMap->intersections())
     {

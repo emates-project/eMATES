@@ -19,7 +19,8 @@ SCORE = re.compile(
 
 
 class StationBoundariesTest(unittest.TestCase):
-    def first_choice(self, strategy, goal, normal=False):
+    def first_choice(self, strategy, goal, normal=False, *, policy="FORBID",
+                     pass_cost=0, time_weight=0):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare_station(case, 60, deadend=goal == 4)
@@ -28,10 +29,10 @@ class StationBoundariesTest(unittest.TestCase):
             (case / "init.txt").write_text(
                 "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=1\n"
                 f"CS_SEARCH_STRATEGY_RECV_INFO={strategy}\n")
-            if normal:
-                (case / "csList.txt").write_text("4,2,5\n19,1,60\n")
+            stations = "4,2,5\n" if normal else ""
+            (case / "csList.txt").write_text(stations + f"19,1,60,{policy}\n")
             (case / "fixedGenerateTable.txt").write_text(f"1000,0,{goal},8-1,0\n")
-            (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0.5,0,3\n")
+            (case / "vehicleRoutingParam.txt").write_text(f"1,{time_weight},0,0,0,0.5,0,3\n")
             proc = subprocess.run(
                 [EXE, "-d", tmp + "/", "-r", "107", "-t", "100000", "-s", "-m", "-L",
                  "--no-generate-random-vehicle", "--gen-ev",
@@ -49,8 +50,8 @@ class StationBoundariesTest(unittest.TestCase):
             # Only the no-service route to 10 passes through 19. Reaching
             # 19 to charge, even mid-trip, never counts as a pass.
             passes = int(node == 10)
-            self.assertEqual((score.passes, score.penalty), (passes, 10000 * passes))
-            self.assertTrue(0 < score.road < 1000, score)  # distance-only road term, metres
+            self.assertEqual((score.passes, score.penalty), (passes, pass_cost * passes))
+            self.assertTrue(0 < score.road < 2000, score)
             self.assertEqual((score.yen, score.wait, score.wait_cost), (0, 0, 0))
             # 50 kWh, 20% to 80%, plus the small energy use before the decision.
             power = 60 if node == 19 else 5 if normal else 0
@@ -58,7 +59,7 @@ class StationBoundariesTest(unittest.TestCase):
                 self.assertAlmostEqual(score.seconds, 30 * 3600 / power, delta=600 / power)
             else:
                 self.assertEqual((score.seconds, score.charge), (0, 0))
-            route = score.road + 10000 * passes
+            route = score.road + pass_cost * passes
             service = 0.5 * score.seconds
             # The solver prints six significant digits.
             self.assertAlmostEqual(score.route, route, delta=0.06)
@@ -74,7 +75,7 @@ class StationBoundariesTest(unittest.TestCase):
             with self.subTest(strategy=strategy):
                 direct = self.first_choice(strategy, 4)
                 normal = self.first_choice(strategy, 4, normal=True)
-                through = self.first_choice(strategy, 10)
+                through = self.first_choice(strategy, 10, policy="ALLOW,500,90", pass_cost=500)
                 terminal = self.first_choice(strategy, 19)
                 self.assertEqual(direct[4].road, normal[4].road)
                 self.assertEqual(direct[19], normal[19])
@@ -84,6 +85,17 @@ class StationBoundariesTest(unittest.TestCase):
                 else:
                     self.assertEqual(through[19].road, through[10].road)
                     self.assertGreater(direct[19].road, terminal[19].road)
+
+    def test_weighted_access_cost_only_for_passage(self):
+        # The same physical path reaches 10 with or without service at 19.
+        # The pass still counts at zero cost. A paid pass reverses the choice.
+        free = self.first_choice("SUM_COST", 10, policy="ALLOW,0,0", time_weight=2)
+        paid = self.first_choice("SUM_COST", 10, policy="ALLOW,1200,90",
+                                 time_weight=2, pass_cost=1200 + 2 * 90)
+        self.assertEqual(free[19], paid[19])
+        self.assertEqual(free[10].road, paid[10].road)
+        self.assertLess(free[10].total, free[19].total)
+        self.assertGreater(paid[10].total, paid[19].total)
 
 
 if __name__ == "__main__":

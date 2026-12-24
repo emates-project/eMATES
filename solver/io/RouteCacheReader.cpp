@@ -61,9 +61,9 @@ void RouteCacheReader::readRouteCache(RoadMap* roadMap)
     string str;
     getline(fin, str);
     getAdjustString(&str);
-    if (str != typeid(*router).name())
+    if (str != router->cacheHeader(*roadMap))
     {
-        amu::msg::warn("route cache is invalid for current router.");
+        amu::msg::warn("route cache is invalid for current router or CS passage policy.");
         fin.close();
         rm.releaseRouter(router);
         return;

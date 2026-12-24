@@ -16,6 +16,7 @@
 #include <map>
 
 class Section;
+class CSNodeFast;
 class Intersection;
 class RoutingNode;
 
@@ -352,9 +353,9 @@ private:
      */
     double _costs[VEHICLE_ROUTING_PARAMETER_SIZE];
 
-    // [EV] CS経由コスト
-    // このRoutingLinkが表現するノードがCSNodeFastの場合、大きなコストを設定し、不必要なCS進入を防ぐ
-    double _csCost {0};
+    // 物理的な移動順。車両の重みや充電目的は探索時に決まる。
+    // Physical order. Vehicle weights and service intent are known only at search time.
+    std::vector<const CSNodeFast*> _stations;
 
     /**
      * @~japanese リンクの長さ
@@ -502,9 +503,9 @@ public:
         return _length;
     }
 
-    double csCost() const // [EV]
+    const std::vector<const CSNodeFast*>& stations() const
     {
-        return _csCost;
+        return _stations;
     }
 
     bool includesStraightDriving() const
