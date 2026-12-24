@@ -39,11 +39,8 @@ RoutingLink::RoutingLink(
     _includedLowestNodes.clear();
     _abbreviatedNodes.clear();
 
-    _length                  = 0.0;
-    _includesStraightDriving = false;
-    _includesLeftTurn        = false;
-    _includesRightTurn       = false;
-    _width                   = 0;
+    _length = 0.0;
+    _width  = 0;
 
     for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
     {
@@ -116,18 +113,10 @@ void RoutingLink::_setPropertyDirectly()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 直進・左折・右折
     // Driving straight, turning left, turning right
-    if (_inter->relativeDirection(inDir, outDir) == RD::STRAIGHT)
-    {
-        _includesStraightDriving = true;
-    }
-    else if (_inter->relativeDirection(inDir, outDir) == RD::LEFT)
-    {
-        _includesLeftTurn = true;
-    }
-    else if (_inter->relativeDirection(inDir, outDir) == RD::RIGHT)
-    {
-        _includesRightTurn = true;
-    }
+    const auto direction = _inter->relativeDirection(inDir, outDir);
+    _straightCount  = (direction == RD::STRAIGHT);
+    _leftTurnCount  = (direction == RD::LEFT);
+    _rightTurnCount = (direction == RD::RIGHT);
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 道幅
@@ -160,14 +149,15 @@ void RoutingLink::_setPropertyOfHigherRank()
     // 交差点を直接持つ上位リンクも、下位の訪問列だけを採用する。
     // Replace the constructor entry even when this upper link has a junction.
     _stations.clear();
+    _straightCount = _leftTurnCount = _rightTurnCount = 0;
     for (auto itr : _lowerLinks)
     {
         const auto& stops = itr->stations();
         _stations.insert(_stations.end(), stops.begin(), stops.end());
         _length += itr->length();
-        _includesStraightDriving |= itr->includesStraightDriving();
-        _includesLeftTurn |= itr->includesLeftTurn();
-        _includesRightTurn |= itr->includesRightTurn();
+        _straightCount += itr->_straightCount;
+        _leftTurnCount += itr->_leftTurnCount;
+        _rightTurnCount += itr->_rightTurnCount;
         _width = (_width == 0 ? itr->width() : min(_width, itr->width()));
     }
 
@@ -265,17 +255,14 @@ void RoutingLink::registerToBeUpdated() const
 void RoutingLink::setInitialCosts()
 {
     /*
-     * コストは実際の値(右左折直進は0/1)を入力し，各Routerで重み付けする．
+     * 距離、時間、方向別の移動回数を各Routerで重み付けする。
      * 配列で扱うため，すべてdouble型とする．現状では時間コストのみ
      * 動的コストとして定期的に更新する．時間コストは距離/最高速度を
      * 初期値とする．
      *
-     * For the costs, enter the actual value (0/1 for straight/left-turn
-     * /right-turn) and weigh them with each router. Since treated in an
-     * array, they are all double type values. Currently, only the time
-     * cost is updated at fixed intervals as a dynamic cost. The initial
-     * value of the time cost is the distance divided by the maximum
-     * speed.
+     * Each router weights distances, times and physical movement counts.
+     * All components share one double array.
+     * Only the travel time is updated at fixed intervals.
      */
     double costs[VEHICLE_ROUTING_PARAMETER_SIZE];
 
@@ -288,20 +275,11 @@ void RoutingLink::setInitialCosts()
     costs[toUnderlying(RoutingParamIndex::TIME)]
         = static_cast<double>(_length) * 3.0 / 100.0;
 
-    // 直進・左右折は各0/1。上位リンクでは下位リンクの論理和。
-    // Each movement is a flag [0/1], combined by OR on higher ranks.
-    costs[toUnderlying(RoutingParamIndex::STRAIGHT)]
-        = (_includesStraightDriving ? 1.0 : 0.0);
-
-    // 左折
-    // Left-turn
-    costs[toUnderlying(RoutingParamIndex::LEFT_TURN)]
-        = (_includesLeftTurn ? 1.0 : 0.0);
-
-    // 右折
-    // Right-turn
-    costs[toUnderlying(RoutingParamIndex::RIGHT_TURN)]
-        = (_includesRightTurn ? 1.0 : 0.0);
+    // 同じ物理経路では階層によらず交差点ごとに1回ずつ計上する。
+    // Charge each physical maneuver once, regardless of the search rank.
+    costs[toUnderlying(RoutingParamIndex::STRAIGHT)]   = _straightCount;
+    costs[toUnderlying(RoutingParamIndex::LEFT_TURN)]  = _leftTurnCount;
+    costs[toUnderlying(RoutingParamIndex::RIGHT_TURN)] = _rightTurnCount;
 
     // 充電時間と価格はCS候補ごとに評価するため、道路リンク上は両方0。
     // Service time and price are evaluated per CS candidate. Both are zero here.

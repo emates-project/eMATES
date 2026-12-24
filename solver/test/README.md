@@ -54,6 +54,12 @@ Each proposal searches all legs in one pass without reading or writing the route
 
 `terminal-section` extends only section 3→4 in Data3 by 350 m. Check the change at candidate 4 and the unchanged cost to 19, including a file cache reload for ordinary routing. `charging-routes` compares approaches to waypoint 13 in A*, hierarchical A* and Dijkstra. It checks remaining and cumulative distances against section and junction lengths. Each leg ends before entering the junction. The next leg includes the turn once.
 
+### 階層間の移動費用 / Movement costs across ranks
+
+`routing-ranks` は経路 1→10→11→15→12→14→13→2 の6交差点で、直進・左折・右折1回につきそれぞれ2・7・13を距離費用に加える。11・12・14の相対方向を直進3回、左折3回、右折3回、左・右・左に変え、加算額12・27・45・33を検査する。階層の昇降は0回とし、ランク1・2で実際に集約リンクを通ることを確認する。旧方式のキャッシュは読み飛ばし、再探索する。
+
+`routing-ranks` charges 2 per straight movement, 7 per left turn and 13 per right turn at the six junctions on 1→10→11→15→12→14→13→2. Set the directions at 11, 12 and 14 to three straight movements, three lefts, three rights or left–right–left. The respective additions to distance cost are 12, 27, 45 and 33. Rank changes are free. The test verifies that the chosen path uses aggregates at ranks 1 and 2. Routes saved under the old cost convention are skipped and recomputed.
+
 ### 充電経路の確定と実入庫 / Committing and driving a charging detour
 
 `charging-routes` で、失敗した試算や必須経由地が変わった試算の確定を拒否し、変更・再選択・取消で経路の継ぎ足しや再抽選がないことを確認する。
