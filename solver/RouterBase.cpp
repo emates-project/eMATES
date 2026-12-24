@@ -22,6 +22,7 @@
 #include "VehicleGlobalRoute.hpp"
 #include "VehicleTypeManager.hpp"
 #include "GVManager.hpp"
+#include <algorithm>
 #include <vector>
 #include <cassert>
 
@@ -324,6 +325,39 @@ const Intersection* RouterBase::_getStartIntersection(
 
         return gates[n];
     }
+}
+
+//======================================================================
+bool RouterBase::_passesTraversalChecks(
+    const RoutingNode* node, const RoutingLink* link) const
+{
+    if (!node->permitsPassing(*_vehicleType)
+        || !link->permitsPassing(*_vehicleType))
+    {
+        return false;
+    }
+
+    const double probability = min(
+        node->probability(*_vehicleType), link->probability(*_vehicleType));
+
+    // 最下層では結果が確定している場合に乱数消費を増やさない．
+    // At rank zero, only a non-deterministic choice needs a new draw.
+    if (node->networkRank() == 0)
+    {
+        if (probability <= 0.0)
+        {
+            return false;
+        }
+        if (probability >= 1.0)
+        {
+            return true;
+        }
+    }
+
+    // 上位層の抽選回数は維持する．乱数が0でも確率0のリンクは棄却する．
+    // Preserve the higher-rank draw count. A draw of zero cannot admit p = 0.
+    const double draw = _rng->uniform();
+    return probability > 0.0 && draw <= probability;
 }
 
 //======================================================================
