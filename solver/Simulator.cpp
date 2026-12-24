@@ -599,13 +599,21 @@ void Simulator::writeMonitorResult()
 
     bool outputsDetailed   = gv.getFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D");
     bool outputsAggregated = gv.getFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S");
-    if (outputsDetailed || outputsAggregated)
+    TrafficCounterWriter counterWriter;
+    for (auto counter : objManager.trafficCounters())
     {
-        TrafficCounterWriter writer;
-        for (auto itr : objManager.trafficCounters())
+        if (outputsDetailed || outputsAggregated)
         {
-            itr->aggregateRecords();
-            writer.writeRecords(itr, outputsDetailed, outputsAggregated);
+            counter->aggregateRecords();
+            counterWriter.writeRecords(
+                counter, outputsDetailed, outputsAggregated);
+        }
+
+        // 出力設定にかかわらず、このステップの通過記録だけを消去する。
+        // Discard this step's passages even when both outputs are disabled.
+        for (auto component : counter->components())
+        {
+            component->clearRecords();
         }
     }
 
