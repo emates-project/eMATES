@@ -1,8 +1,10 @@
 #include "charging_fixture.hpp"
 #include "../CSNodeFast.hpp"
 #include "../CSNodeNormal.hpp"
+#include "../VehicleGenerator.hpp"
 #include <array>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace
@@ -292,6 +294,44 @@ namespace
         checkWait(check, station, 60, "after promotion");
     }
 
+    void routingProfiles(Checks& check)
+    {
+        std::vector<std::string> row {"0", "1", "0", "0", "0", "0.5", "0"};
+        VehicleGenerator generator(nullptr);
+        generator.addRoutingParam(VehicleGenerator::parseRoutingParam(row));
+        row.push_back("0");
+        generator.addRoutingParam(VehicleGenerator::parseRoutingParam(row));
+        const auto& profiles = generator.routingParams();
+        check.near(profiles.at(0).at(7), 1, "legacy wait weight");
+        check.near(profiles.at(1).at(7), 0, "explicit zero wait weight");
+        for (const auto* value : {"", "-1", "nan", "inf", "2x", "1e999"})
+        {
+            row.back() = value;
+            check.expect(VehicleGenerator::parseRoutingParam(row).empty(), "invalid wait weight");
+        }
+        row.back() = "1";
+        row.push_back("1");
+        check.expect(VehicleGenerator::parseRoutingParam(row).empty(), "too many weights");
+        row.resize(6);
+        check.expect(VehicleGenerator::parseRoutingParam(row).empty(), "too few weights");
+
+        EV car;
+        for (double weight : {-1.0, std::numeric_limits<double>::infinity(),
+                              std::numeric_limits<double>::quiet_NaN()})
+        {
+            bool rejected = false;
+            try
+            {
+                car.setRoutingParams({0, 1, 0, 0, 0, 0, 0, weight});
+            }
+            catch (const std::invalid_argument&)
+            {
+                rejected = true;
+            }
+            check.expect(rejected, "invalid wait weight in direct assignment");
+        }
+    }
+
     void stationCosts(Checks& check)
     {
         using Strategy = EV::CostStrategy;
@@ -324,10 +364,19 @@ namespace
                 check.near(service.total(), 123 + 60, "service only");
             }
 
+            car.setRoutingParams({0, 7, 0, 0, 0, 0.5, 0, 2});
+            const auto split = car.cost(123, station, Strategy::WAITING_SUM_COST);
+            check.near(split.chargeTime, 30, "independent service weight");
+            check.near(split.waitCost, 120, "independent wait weight");
+            check.near(split.total(), 123 + 150, "independent time costs");
+            car.setRoutingParams({0, 7, 0, 0, 0, 0, 0});
+            const auto reset = car.cost(123, station, Strategy::WAITING_SUM_COST);
+            check.near(reset.total(), 123 + 60, "legacy wait after override");
+
             // 5 kWh at 60 kW, 20 JPY/min. Hold the passage penalty in the
             // incoming route and compare a direct trip with one fixed penalty.
             car.prepare(station, 50, 35);
-            car.setRoutingParams({0, 7, 0, 0, 0, 20.0 / 60, 2});
+            car.setRoutingParams({0, 7, 0, 0, 0, 20.0 / 60, 2, 20.0 / 60});
             const double road = 123 + CS_ENTRY_PENALTY;
             const auto sum = car.cost(road, station, Strategy::SUM_COST);
             const auto via = car.cost(road, station, Strategy::WAITING_SUM_COST);
@@ -344,6 +393,11 @@ namespace
             check.near(direct.waitCost + direct.chargeTime + direct.yen, 0, "direct CS cost");
             check.expect(sum.total() < direct.total() && direct.total() < via.total(),
                          "candidate ordering");
+            car.setRoutingParams({0, 7, 0, 0, 0, 20.0 / 60, 2, 0});
+            const auto freeWait = car.cost(road, station, Strategy::WAITING_SUM_COST);
+            check.near(freeWait.waiting, 60, "zero wait weight preserves raw wait");
+            check.near(freeWait.total(), sum.total(), "zero wait weight removes only wait");
+            check.expect(freeWait.total() < direct.total(), "wait weight reverses ranking");
         }
         AppMates::getTimeManager().setUnit(originalUnit);
     }
@@ -357,7 +411,7 @@ namespace
         station.renewEstimatedWaitingTime();
         EV car;
         car.prepare(station, 50, 39);
-        car.setRoutingParams({0, 1, 0, 0, 0, 0, 0});
+        car.setRoutingParams({0, 1, 0, 0, 0, 0, 0, 0});
         const auto zero = car.cost(123, station, Strategy::WAITING_SUM_COST);
         check.near(zero.total(), 123, "zero station weights");
         check.near(zero.chargeSeconds, 60, "zero weight preserves service");
@@ -419,6 +473,7 @@ int main()
     fastWaiting(check);
     waitAvailability(check);
     publishedWait(check);
+    routingProfiles(check);
     stationCosts(check);
     zeroWeightAndUnavailable(check);
     fastPortControl(check);

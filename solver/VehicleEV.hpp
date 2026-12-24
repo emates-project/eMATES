@@ -202,7 +202,7 @@ public:
     double route;             // 経路・固定加算 / Route [cost], EUCLID [m], RANDOM [0,1]
     double chargeTime {0};    // 給電費用 / ChgTime [cost] = chargeSeconds × CS_TIME
     double yen {0};           // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
-    double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_TIME
+    double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_WAIT_TIME
     double chargeSeconds {0}; // 自車の給電 / Own service [s]
     double waiting {0};       // 評価対象の待ち / Wait considered by the strategy [s]
 

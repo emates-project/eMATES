@@ -146,15 +146,16 @@ class StrictRoutingTest(RoutingTestCase):
         self.assertEqual((event["from"], event["via"], event["to"]),
                          ("000010", "000011", "000012"))
 
-    def station_costs(self, strategy, weight=None, threads=1, step_ms=100):
+    def station_costs(self, strategy=None, routing_params=(), threads=1, step_ms=100):
         injection = {100: "charge_wait", 200: "charge_wait_200ms"}[step_ms]
+        settings = STRICT
+        if strategy is not None:
+            settings += ("RECEIVE_WAITING_INFO_RATE=0", f"CS_SEARCH_STRATEGY_ORDINAL={strategy}")
         result = simulate(
             DRIVER, injection=injection, threads=threads, duration_ms=125000,
             vehicles=tuple(f"{t},1,2,8-1,0" for t in (1000, 31000, 61000, 91000)),
             stations=("12,2,60",), ev_capacity_kwh=50,
-            routing_params=() if weight is None else (f"0,1,0,0,0,{weight},0",),
-            init=STRICT + ("RECEIVE_WAITING_INFO_RATE=0",
-                           f"CS_SEARCH_STRATEGY_ORDINAL={strategy}"),
+            routing_params=routing_params, init=settings,
         )
         matches = re.findall(
             r"search CS veh 000003 CS (\d+) cost (\S+) \(Route (\S+) ChgTime (\S+)"
@@ -174,16 +175,28 @@ class StrictRoutingTest(RoutingTestCase):
         return costs["000012"], selected
 
     def test_published_station_wait(self):
-        # Both built-in routing profiles have CS_TIME=0. Preserve the raw
-        # observation, even when the station time contributes no cost.
+        # Exercise the default strategy and profiles without a parameter file.
         waits = []
         for threads in (1, 2):
-            cost, _ = self.station_costs("WAITING_SUM_COST", threads=threads)
-            self.assertEqual((cost.total, cost.charge, cost.wait_cost), (cost.route, 0, 0))
+            cost, _ = self.station_costs(threads=threads)
+            self.assertEqual((cost.charge, cost.wait_cost), (0, cost.wait))
             self.assertAlmostEqual(cost.seconds, 61, delta=2)
             self.assertAlmostEqual(cost.wait, 86, delta=2)
             waits.append(cost.wait)
         self.assertEqual(waits[0], waits[1])
+
+    def test_legacy_and_explicit_wait_weights(self):
+        # The eighth column can disable or amplify waiting independently.
+        for service, wait in ((0, None), (0.5, None), (0.5, 0), (0.5, 2), (0, 2)):
+            with self.subTest(service=service, wait=wait):
+                row = f"0,1,0,0,0,{service},0"
+                if wait is not None:
+                    row += f",{wait}"
+                cost, _ = self.station_costs("WAITING_SUM_COST", (row,))
+                self.assertAlmostEqual(cost.wait, 86, delta=2)
+                self.assertAlmostEqual(cost.charge, cost.seconds * service, delta=0.001)
+                self.assertAlmostEqual(cost.wait_cost, cost.wait * (1 if wait is None else wait),
+                                       delta=0.001)
 
     def test_station_time_weights(self):
         weight = 20 / 60
@@ -191,7 +204,8 @@ class StrictRoutingTest(RoutingTestCase):
             with self.subTest(strategy=strategy):
                 choices = []
                 for ms in (100, 200):
-                    cost, selected = self.station_costs(strategy, weight, step_ms=ms)
+                    row = f"0,1,0,0,0,{weight},0,{weight}"
+                    cost, selected = self.station_costs(strategy, (row,), step_ms=ms)
                     choices.append(selected)
                     self.assertAlmostEqual(cost.seconds, 61, delta=2)
                     self.assertAlmostEqual(cost.charge, cost.seconds * weight, delta=0.001)

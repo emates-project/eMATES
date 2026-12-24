@@ -332,11 +332,10 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
         return CSCost(MAX_COST);
     }
 
-    // 走行時間は経路費用に含まれる。構内の2項は共通の重み [cost/s] で換算する。
-    // Road time is already in routeCost. Both station times use CS_TIME [cost/s].
-    const double timeWeight = _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
-    cost.chargeTime = cost.chargeSeconds * timeWeight;
-    cost.waitCost = cost.waiting * timeWeight;
+    // 走行時間は経路費用に含まれる。給電と待ちは個別に換算する [cost/s]。
+    // Road time is already in routeCost. Weight service and wait independently [cost/s].
+    cost.chargeTime = cost.chargeSeconds * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
+    cost.waitCost = cost.waiting * _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)];
     // 価格は設定元の単位のまま1回だけ評価する。
     // Apply the price weight once, without multiplying by energy or time.
     cost.yen = cs->priceForRouting() * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];

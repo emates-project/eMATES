@@ -28,6 +28,8 @@
 #include <cassert>
 #include <cmath>
 #include <sstream>
+#include <stdexcept>
+#include <AmuConverter.hpp>
 #include <AmuPoint.hpp>
 #include <AmuVector.hpp>
 #ifdef INCLUDE_PEDESTRIANS
@@ -35,6 +37,7 @@
 #endif //INCLUDE_PEDESTRIANS
 
 using namespace std;
+using amu::converter::toUnderlying;
 using namespace amu::geometry;
 using namespace amu::math;
 
@@ -42,6 +45,7 @@ using namespace amu::math;
 Vehicle::Vehicle() : _id()
 {
     _rng.reset();
+    _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)] = DEFAULT_CS_WAIT_TIME_WEIGHT;
 
     _body->setVehicle(this);
     _behavior.setVehicle(this);
@@ -95,6 +99,27 @@ Vehicle::~Vehicle()
 #ifdef INCLUDE_PEDESTRIANS
     delete _pedExt;
 #endif //INCLUDE_PEDESTRIANS
+}
+
+//==============================================================================
+void Vehicle::setRoutingParams(const vector<double>& params)
+{
+    if (params.size() != VEHICLE_ROUTING_PARAMETER_SIZE
+        && params.size() != VEHICLE_ROUTING_PROFILE_SIZE)
+    {
+        throw invalid_argument("Expected seven or eight routing weights");
+    }
+    // 7列で再設定したときに前の8列目を残さない。
+    // Reset a previous override when assigning a seven-column profile.
+    const auto waitIndex = toUnderlying(RoutingParamIndex::CS_WAIT_TIME);
+    const double waitWeight = params.size() == VEHICLE_ROUTING_PROFILE_SIZE
+        ? params[waitIndex] : DEFAULT_CS_WAIT_TIME_WEIGHT;
+    if (!isfinite(waitWeight) || waitWeight < 0)
+    {
+        throw invalid_argument("CS_WAIT_TIME must be finite and nonnegative");
+    }
+    copy_n(params.begin(), VEHICLE_ROUTING_PARAMETER_SIZE, _routingParams);
+    _routingParams[waitIndex] = waitWeight;
 }
 
 //==============================================================================
@@ -435,9 +460,9 @@ void Vehicle::print(ostream& out) const
     _behavior.print(ss);
 
     ss << "Routing Parameter: (" << _routingParams[0];
-    for (auto itr : _routingParams)
+    for (unsigned int i = 1; i < VEHICLE_ROUTING_PROFILE_SIZE; ++i)
     {
-        ss << ", " << itr;
+        ss << ", " << _routingParams[i];
     }
     ss << ")" << endl;
 

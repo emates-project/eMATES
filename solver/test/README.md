@@ -153,9 +153,16 @@ Use `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` t
 
 ### CS選択の費用内訳 / Station choice costs
 
-`vehicleRoutingParam.txt` の7列は従来どおり。道路走行時間の重みは2列目の `TIME`、給電と待ちの重みは6列目の `CS_TIME` [cost/s]、価格の重みは7列目の `CS_YEN`。有効な設定行がない場合、既定の2組はともに `CS_TIME=0` なので、待ち時間を観測しても順位には影響しない。待ちと給電を1秒当たり1として評価する例は `0,1,0,0,0,1,0`。
+`vehicleRoutingParam.txt` は7列と8列を混在できる。2列目の `TIME` は道路走行、6列目の `CS_TIME` は給電、任意の8列目 `CS_WAIT_TIME` は待ちの重み [cost/s]。7列目の `CS_YEN` は設定価格への重み。7列の場合は給電の重みにかかわらず待ちの重みを1とする。設定ファイルがない場合や有効行がない場合も、距離重視・時間重視の両方で待ちの重みは1、給電と価格の重みは0。8列目には0以上の有限値を指定する。道路経路のキャッシュは先頭7列を使う。
 
-The seven columns in `vehicleRoutingParam.txt` are unchanged. Column 2 (`TIME`) weights road time, column 6 (`CS_TIME`, cost/s) weights charging and waiting, and column 7 (`CS_YEN`) weights the supplied price. Without a valid row both defaults have `CS_TIME=0`, so an observed wait has no effect on ranking. Use `0,1,0,0,0,1,0` for unit weights on travel, charging and waiting.
+`vehicleRoutingParam.txt` accepts a mix of seven- and eight-column rows. Columns 2 (`TIME`), 6 (`CS_TIME`) and 8 (optional `CS_WAIT_TIME`) weight road travel, service and waiting in cost/s. Column 7 (`CS_YEN`) weights the supplied price. Seven-column rows always use a wait weight of 1. With no file or no valid row, both the distance and travel-time defaults weight waiting at 1 and service and price at 0. Column 8 accepts finite nonnegative values. The road route cache uses the first seven columns.
+
+| 設定例 / Row | 給電60秒 / 60 s service | 待ち60秒 / 60 s wait |
+| --- | ---: | ---: |
+| `0,1,0,0,0,0,0` | 0 | 60 |
+| `0,1,0,0,0,0.5,0` | 30 | 60 |
+| `0,1,0,0,0,0.5,0,0` | 30 | 0 |
+| `0,1,0,0,0,0.5,0,2` | 30 | 120 |
 
 | 戦略 / Strategy | 道路経路 / Road route | 給電・価格 / Service and price | 待ち / Wait |
 | --- | --- | --- | --- |
@@ -167,6 +174,6 @@ The seven columns in `vehicleRoutingParam.txt` are unchanged. Column 2 (`TIME`) 
 
 For available candidates the log reports `cost = Route + ChgTime + Yen + WaitCost`. The raw seconds are `ChargeSeconds` and `Wait`. Strategies that skip waiting report zero for `Wait`. A direct trip to a non-CS destination retains the fixed penalty in `Route` with zero charging terms. A normal charging destination includes service and price.
 
-`stationCosts` は100・200・1,000 ms刻みで費用と順位を照合する。待ち60秒、給電300秒、時間価値20円/分なら、給電100円と待ち20円になる。`test_station_time_weights` は4台の走行試験で各戦略の換算式と選択先を100・200 ms刻みで比較する。
+`stationCosts` は100・200・1,000 ms刻みで費用と順位を照合する。6列目と8列目をともに20/60円毎秒とすると、給電300秒は100円、待ち60秒は20円になる。`test_station_time_weights` は4台の走行試験で各戦略の換算式と選択先を100・200 ms刻みで比較する。`test_legacy_and_explicit_wait_weights` は7列と8列の待ち費用を比較し、`test_wait_weight_preserves_legacy_cache` は8列目を変えても既存経路を再利用できることを検証する。
 
-`stationCosts` checks scores and ranking at 100, 200 and 1,000 ms. At JPY 20/min, 60 s of waiting and 300 s of service cost JPY 20 and JPY 100 respectively. `test_station_time_weights` checks each strategy’s conversion and selected candidate in the four-EV simulation at 100 and 200 ms.
+`stationCosts` checks scores and ranking at 100, 200 and 1,000 ms. Setting both columns 6 and 8 to 20/60 JPY/s gives JPY 100 for 300 s of service and JPY 20 for 60 s of waiting. `test_station_time_weights` checks each strategy’s conversion and selected candidate in the four-EV simulation at 100 and 200 ms. `test_legacy_and_explicit_wait_weights` compares seven- and eight-column costs. `test_wait_weight_preserves_legacy_cache` checks reuse of an existing route across wait weights.

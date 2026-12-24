@@ -66,6 +66,14 @@ class CacheApproachTest(RoutingTestCase):
                 self.assertSingleTrip((result.trips, result.passages, result.log), path)
                 self.assertEqual(count(result.cache, DETOUR[1:-1]), 1 + reuse)
 
+    def test_wait_weight_preserves_legacy_cache(self):
+        # Only the station preference changes. A detour proves the old key was reused.
+        profile = ("1,0,0,0,0,0,0,2",)
+        self.assertEqual(saved(VIA_13_14, routing_params=profile).cache, self.detour)
+        result = saved(VIA_13, cache=self.detour, routing_params=profile)
+        self.assertSingleTrip((result.trips, result.passages, result.log), DETOUR)
+        self.assertEqual(count(result.cache, DETOUR[1:-1]), 2)
+
     def test_reload_rejected_approach(self):
         for vehicle, path, rules in (
             (VIA_13_14, LOOP, {}),

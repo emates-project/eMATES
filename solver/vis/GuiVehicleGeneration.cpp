@@ -9,6 +9,7 @@
 #include "Visualizer.hpp"
 #include "../AppMates.hpp"
 #include "../GVManager.hpp"
+#include "../VehicleGenerator.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <autogl.h>
@@ -105,25 +106,18 @@ void GuiVehicleGeneration::generateVehicleButtonCallback()
 
     // 経路選択パラメータ
     // Routing parameters
-    vector<double> params;
-    params.resize(VEHICLE_ROUTING_PARAMETER_SIZE);
+    vector<double> params(VEHICLE_ROUTING_PARAMETER_SIZE, 0);
     params[0] = 1;
-    for (unsigned int i = 1; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
-    {
-        params[i] = 0;
-    }
     str = _routingParams;
     getAdjustString(&str);
     getTokens(&tokens, str, ',');
     if (str != "")
     {
-        for (auto itr : tokens)
+        params = VehicleGenerator::parseRoutingParam(tokens);
+        if (params.empty())
         {
-            params.push_back(stod(itr));
-            if (params.size() >= VEHICLE_ROUTING_PARAMETER_SIZE)
-            {
-                break;
-            }
+            cerr << "ERROR: invalid routing parameters - " << str << endl;
+            return;
         }
     }
     tokens.clear();
