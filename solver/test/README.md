@@ -4,6 +4,20 @@
 
 Run from the repository root. Build the C++ unit tests explicitly. The simulation tests use the Python 3 standard library.
 
+### 急速CSの入出庫と道路観測 / Fast-station visits and road observations
+
+独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。
+
+Enable `BUILD_TESTING` in a separate build. At node 19 on Data3, compare a through movement without a station with queued and unqueued visits to both through and dead-end fast stations. Check each 30 s window for approach traffic, directional counts and travel times. On-site waiting and service appear only in the trip's charging records.
+
+```sh
+cmake -S . -B build-tests -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build-tests --target station-flow-driver -j4
+(cd build-tests && ctest -R '^station-flow$' --output-on-failure)
+```
+
+### 経路探索 / Routing
+
 ```sh
 cmake -S . -B build -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test horizontal-expansion-test cache-approach-test -j4

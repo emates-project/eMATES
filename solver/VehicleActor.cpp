@@ -353,7 +353,7 @@ bool VehicleActor::_canLeaveIntersection()
 }
 
 //======================================================================
-void VehicleActor::_runIntersection2Section()
+void VehicleActor::_runIntersection2Section(ExitKind kind)
 {
     _resetPauseState();
 
@@ -375,11 +375,14 @@ void VehicleActor::_runIntersection2Section()
             _location->section(), *_body->type());
     }
 
-    // リンク旅行時間の記録
-    // Record link travel time
-    _location->intersection()
-        ->linkFlowRecord(from)
-        ->recordOutflowFromIntersection(_vehicle, to);
+    // 充電後の出庫は新しい単路の起点。構内時間を通過標本に含めない。
+    // A station departure starts a new section without a through movement.
+    if (kind == ExitKind::THROUGH)
+    {
+        _location->intersection()
+            ->linkFlowRecord(from)
+            ->recordOutflowFromIntersection(_vehicle, to);
+    }
     _location->setSectionInflowTime(AppMates::getTimeManager().time());
 
     // Intersection::_watchedVehiclesのリセット

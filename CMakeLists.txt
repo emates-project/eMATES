@@ -8,6 +8,10 @@ set(CMAKE_CONFIG_DIR "${PROJECT_ROOT_DIR}/config/cmake")
 
 # project
 project(AdvMates)
+option(BUILD_TESTING "Build and register solver regression tests" OFF)
+if(BUILD_TESTING)
+  enable_testing()
+endif()
 set(serial "0.8b")
 
 #----------------------------------------------------------------------

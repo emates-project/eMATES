@@ -423,12 +423,7 @@ void VehicleEVActor::charge()
 
         if (typeid(*intersection) == typeid(CSNodeFast))
         {
-            VehicleActor::_runIntersection2Section();
-            // 充電時間の分だけ滞在時間が過大評価になるのを回避
-            // 回避しているのはSectionの滞在時間
-            // 旅行時間全体を適正化するために_restartTimeを設定
-            _location->setSectionInflowTime(
-                AppMates::getTimeManager().time());
+            VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
 
             // CS出庫時刻の登録
             ev->setRestartTime(AppMates::getTimeManager().time());
@@ -664,15 +659,16 @@ void VehicleEVActor::_runSection2CS()
 
     //==================================================
 
-    // 経路選択の際に待ち時間を適切に考慮するために追加
-    int from = cs->direction(_location->prevIntersection());
-    int to   = cs->direction(_location->section());
-    assert(0<=from && from<cs->numNexts());
-    assert(0<=to   && to  <cs->numNexts());
-
-    _location->intersection()
-        ->linkFlowRecord(from)
-        ->recordOutflowFromIntersection(_vehicle, to);
+    // 上流単路の実績は記録済み。急速CSへの入庫は方向差0の通過ではない。
+    // The approach is recorded above. A fast-station visit is not a U-turn.
+    if (typeid(*cs) == typeid(CSNodeNormal))
+    {
+        // 普通CS終点の従来の到着記録を維持する。
+        // Preserve the existing arrival record for a normal charging destination.
+        const int from = cs->direction(_location->prevIntersection());
+        const int to = cs->direction(_location->section());
+        cs->linkFlowRecord(from)->recordOutflowFromIntersection(_vehicle, to);
+    }
 
     // Section::_watchedVehicles のリセット
     // Reset Section::_watchedVehicles

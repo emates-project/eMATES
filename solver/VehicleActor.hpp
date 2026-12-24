@@ -107,6 +107,8 @@ protected:
      */
     void _runIntersection2Intersection();
 
+    enum class ExitKind { THROUGH, CS_DEPARTURE };
+
     /**
      * @~japanese
      * 交差点の車線から単路部の車線に移る
@@ -114,7 +116,7 @@ protected:
      * @~english
      * Move from the lane in intersection to the lane in section
      */
-    void _runIntersection2Section();
+    void _runIntersection2Section(ExitKind kind = ExitKind::THROUGH);
 
     /**
      * @~japanese 単路部内で次の車線に移る

@@ -203,8 +203,10 @@ void LinkFlowRecord::calcMacroQuantities()
     {
         // 旅行時間の平均補正量
         // Average correction in travel time
-        double aveAdditionalTime
-            = _sumAdditionalTimeRecords[i] / _numOutflows[i];
+        // 通過車のない方向は単路部の推定値を使う。
+        // With no through traffic, use the section estimate without correction.
+        double aveAdditionalTime = _numOutflows[i] == 0
+            ? 0.0 : _sumAdditionalTimeRecords[i] / _numOutflows[i];
 
         /*
          * 平均補正量が正の場合は予想リンク旅行時間を補正する
