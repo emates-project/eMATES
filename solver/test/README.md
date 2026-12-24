@@ -138,9 +138,9 @@ The restriction unit test checks that both groupings of three rules agree with t
 
 ### 最下層の水平展開 / Base-rank horizontal expansion
 
-`horizontal-expansion-test` は階層A*、通常A*、Dijkstraの展開判定と乱数呼出回数を検査する。最下層で両端に上位ノードがある場合は展開を見送る。進入時の抽選を引き継がない通常の水平展開では、通行規制を確認したうえで、最下層では探索確率が0と1の間の場合だけ1回、上位層では従来どおり1回抽選する。
+`horizontal-expansion-test` は階層A*、通常A*、Dijkstraの展開判定と乱数呼出回数を検査する。最下層で両端に上位ノードがある場合、両A*は上位に委譲し、Dijkstraは最下層で判定する。出辺がないゴールでも進入単路の費用を計上する。進入時の抽選を引き継がない通常の水平展開では、通行規制を確認したうえで、最下層では探索確率が0と1の間の場合だけ1回、上位層では従来どおり1回抽選する。
 
-`horizontal-expansion-test` checks the expansion decision and draw count for hierarchical A*, A* and Dijkstra. At rank zero, skip the link if both endpoints have upper nodes. For ordinary horizontal expansion without a prior approach draw, check permissions and draw once at rank zero only for probabilities strictly between zero and one. Higher ranks retain one draw for permitted candidates.
+`horizontal-expansion-test` checks the expansion decision and draw count for hierarchical A*, A* and Dijkstra. At rank zero both A* variants delegate links with two upper endpoints. Dijkstra evaluates them at rank zero. Even an isolated goal includes the terminal section cost. For ordinary horizontal expansion without a prior approach draw, check permissions and draw once at rank zero only for probabilities strictly between zero and one. Higher ranks retain one draw for permitted candidates.
 
 `base_rank.py` は既定の階層A*で経由地14の有無を比較する。11→12を避けて14を経由する場合、13→14から12→11を逆向きに戻り、10→21→22→13を合計2回通る。全方向の通過順と実退出先を照合する。
 

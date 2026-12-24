@@ -8,6 +8,7 @@
 #include "../RoutingNode.hpp"
 #include "../Section.hpp"
 #include <iostream>
+#include <type_traits>
 
 namespace
 {
@@ -60,7 +61,9 @@ namespace
             const auto before = rng.numCalled();
             const double cost = router._search(path);
             const bool allowed = model != 1 && model != 3;
-            expect(allowed ? path.size() == 1 && path.back() == only && cost == 0
+            // Even with no outgoing movements the terminal section is charged.
+            expect(allowed ? path.size() == 1 && path.back() == only
+                               && cost == only->section()->length()
                            : path.empty() && cost == DBL_MAX, "terminal access");
             expect(rng.numCalled() == before, "deterministic goal drew a number");
             router._resetStatus();
@@ -158,7 +161,8 @@ namespace
             {
                 start.setUpperNode(first ? &upperStart : nullptr);
                 end.setUpperNode(second ? &upperEnd : nullptr);
-                const bool delegated = first && second;
+                // Only A* delegates a base-rank link. Dijkstra stays at rank zero.
+                const bool delegated = first && second && !std::is_same<Router, RouterDijkstra>::value;
                 check(start, link, {car, 0}, !delegated, 0); // unrestricted
                 check(start, link, {car, 1}, false, 0);      // section denied
                 check(start, link, {car, 2}, false, 0);      // turn denied

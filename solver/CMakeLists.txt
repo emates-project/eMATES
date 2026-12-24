@@ -520,7 +520,10 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_xsadd(astar-queue-test)
     UseModules_target_link_libraries_for_zlib(astar-queue-test)
     add_test(NAME astar-queue COMMAND astar-queue-test)
-    set_tests_properties(astar-queue PROPERTIES LABELS "short;routing" TIMEOUT 60)
+    set_target_properties(horizontal-expansion-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
+    add_test(NAME horizontal-expansion COMMAND horizontal-expansion-test)
+    set_tests_properties(astar-queue horizontal-expansion
+      PROPERTIES LABELS "short;routing" TIMEOUT 60)
   endif()
 endif()
 
