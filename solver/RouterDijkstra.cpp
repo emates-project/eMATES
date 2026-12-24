@@ -228,38 +228,14 @@ double RouterDijkstra::_calcCost(
 bool RouterDijkstra::_canExpandHorizontally(
     const RoutingNode* node, const RoutingLink* link) const
 {
-    /*
-     * 展開不可（リンクが上位ネットワークで同じノードに接続）
-     *
-     * Cannot expand since the link connects to the same node in the
-     * upper network
-     */
-    if (node->networkRank() == 0)
-    {
-        if (node->upperNode() && link->endNode()->upperNode())
-        {
-            return false;
-        }
-        return true;
-    }
-
-    // 展開不可 (通行規制による)
-    // Cannot expand due to traffic regulation
-    if (!(node->permitsPassing(*_vehicleType))
-        || !(link->permitsPassing(*_vehicleType)))
+    // 両端に上位ノードがある場合は最下層で展開しない．
+    // Skip the base-rank link when both endpoints have upper nodes.
+    if (node->networkRank() == 0 && node->upperNode()
+        && link->endNode()->upperNode())
     {
         return false;
     }
-
-    // 展開不可 (探索確率による)
-    // Cannot be expand due to routing probability
-    if (_rng->uniform() > min(
-            node->probability(*_vehicleType), link->probability(*_vehicleType)))
-    {
-        return false;
-    }
-
-    return true;
+    return _passesTraversalChecks(node, link);
 }
 
 //======================================================================

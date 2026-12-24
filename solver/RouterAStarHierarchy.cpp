@@ -237,35 +237,15 @@ double RouterAStarHierarchy::_calcEstimatedCost(
 bool RouterAStarHierarchy::_canExpandHorizontally(
     const RoutingNode* node, const RoutingLink* link) const
 {
-    /*
-     * 展開不可（リンクが上位ネットワークで同じノードに接続）
-     *
-     * Cannot expand since the link connects to the same node in the
-     * upper network
-     */
+    // 通行条件と最下層の委譲は通常の A* と共通．
+    // Use the same traversal checks and rank-zero delegation as A*.
+    if (!RouterAStar::_canExpandHorizontally(node, link))
+    {
+        return false;
+    }
     if (node->networkRank() == 0)
     {
-        if (node->upperNode() && link->endNode()->upperNode())
-        {
-            return false;
-        }
         return true;
-    }
-
-    // 展開不可 (通行規制による)
-    // Cannot expand due to traffic regulation
-    if (!(node->permitsPassing(*_vehicleType))
-        || !(link->permitsPassing(*_vehicleType)))
-    {
-        return false;
-    }
-
-    // 展開不可 (探索確率による)
-    // Cannot be expand due to routing probability
-    if (_rng->uniform() > min(
-            node->probability(*_vehicleType), link->probability(*_vehicleType)))
-    {
-        return false;
     }
 
     // 上位ネットワークであれば展開可能

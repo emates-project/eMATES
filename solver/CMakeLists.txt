@@ -398,6 +398,14 @@ UseModules_target_link_libraries_for_matesutil(vehicle-restriction-test)
 UseModules_target_link_libraries_for_xsadd(vehicle-restriction-test)
 UseModules_target_link_libraries_for_zlib(vehicle-restriction-test)
 
+add_executable(horizontal-expansion-test EXCLUDE_FROM_ALL
+  test/horizontal_expansion.cpp
+  )
+target_link_libraries(horizontal-expansion-test ${LIBMATES})
+UseModules_target_link_libraries_for_matesutil(horizontal-expansion-test)
+UseModules_target_link_libraries_for_xsadd(horizontal-expansion-test)
+UseModules_target_link_libraries_for_zlib(horizontal-expansion-test)
+
 SetPaths_set_matesgl()
 
 if(BUILD_MATES_SIM)

@@ -22,6 +22,7 @@ class Intersection;
 class RoadMap;
 class RouteCacheContainer;
 class RouterManager;
+class RoutingLink;
 class RoutingRecorder;
 class VehicleGlobalRoute;
 
@@ -297,6 +298,13 @@ protected:
     virtual void _findGoalNodes(
         const Intersection* goal, const std::vector<const Intersection*>& gates,
         int gateIndex);
+
+    /**
+     * @~japanese 水平展開の始点単路とリンクの通行規制・探索確率を判定する．
+     * @~english  Check access and sampling for the source section and horizontal link.
+     */
+    bool _passesTraversalChecks(
+        const RoutingNode* node, const RoutingLink* link) const;
 
     /**
      * @~japanese

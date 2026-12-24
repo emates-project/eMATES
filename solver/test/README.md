@@ -6,17 +6,29 @@ Run from the repository root. Build the C++ unit test explicitly. The simulation
 
 ```sh
 cmake -S . -B build -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test -j4
+cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test horizontal-expansion-test -j4
 build/solver/routing-probability-test
 build/solver/vehicle-restriction-test
+build/solver/horizontal-expansion-test
 python3 -B solver/test/routing_probability.py build/solver/advmates-calc -v
 python3 -B solver/test/vehicle_restriction.py build/solver/advmates-calc -v
 python3 -B solver/test/route_observation.py build/solver/advmates-calc -v
+python3 -B solver/test/base_rank.py build/solver/advmates-calc -v
 ```
 
 車種制限の単体試験では、3つの規則を左右どちらから合成しても個別判定の論理積に一致することを確認する。走行試験では単路同士、転向同士、単路と転向の組合せを調べる。1つの規則の中では許可リストが優先される。
 
 The restriction unit test checks that both groupings of three rules agree with the logical AND of their individual decisions. The simulation covers consecutive sections, consecutive turns and combinations of sections and turns. The allow list takes precedence within a single rule.
+
+### 最下層の水平展開 / Base-rank horizontal expansion
+
+`horizontal-expansion-test` は階層A*、通常A*、Dijkstraの展開判定と乱数呼出回数を検査する。最下層で両端に上位ノードがある場合は展開を見送る。それ以外は通行規制を確認し、探索確率が0と1の間の場合だけ1回抽選する。上位層では通行可能な候補に従来どおり1回抽選する。
+
+`horizontal-expansion-test` checks the expansion decision and draw count for hierarchical A*, A* and Dijkstra. At rank zero, skip the link if both endpoints have upper nodes. Otherwise check permissions and draw once only for probabilities strictly between zero and one. Higher ranks retain one draw for permitted candidates.
+
+`base_rank.py` は既定の階層A*で経由地14の有無を比較する。11→12を避けて14を経由する場合、13→14から12→11を逆向きに戻り、10→21→22→13を合計2回通る。全方向の通過順と実退出先を照合する。
+
+`base_rank.py` runs the default hierarchical A* with and without waypoint 14. Avoiding 11→12 while visiting 14 requires entering via 13→14, returning via 12→11 and traversing 10→21→22→13 twice in total. The test checks the full sequence of directed passages and the actual exit.
 
 ## 走行条件の追加 / Adding scenarios
 
