@@ -105,6 +105,10 @@ void VehicleActor::act()
      * @todo 2次精度にする
      */
     double gain = _vehicle->velocity() * AppMates::getTimeManager().unit();
+    if (_vehicle->strictRouting() && !_canAdvance(gain))
+    {
+        return;
+    }
     _location->setOldDistance(_vehicle->distance());
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
@@ -318,6 +322,34 @@ void VehicleActor::_runIntersection2Intersection()
     _location->setPrevLane(_location->lane());
     _location->setLane(_location->nextLane());
     _location->setNextLane(_location->lane()->nextStraightLane());
+}
+
+//======================================================================
+bool VehicleActor::_canAdvance(double gain)
+{
+    return !_location->intersection()
+        || _location->distance() + gain < _location->lane()->length()
+        || _location->intersection()->containsLane(_location->nextLane())
+        || _canLeaveIntersection();
+}
+
+//======================================================================
+bool VehicleActor::_canLeaveIntersection()
+{
+    const auto* via = _location->intersection();
+    const auto* from = _location->prevIntersection();
+    const auto* outgoing = via->nextSection(_location->lane());
+    if (!outgoing)
+    {
+        _vehicle->stopRouting(from, via, nullptr, "no_legal_candidate");
+        return false;
+    }
+    if (const char* reason = outgoing->entryRestriction(from, via, *_body->type()))
+    {
+        _vehicle->stopRouting(from, via, outgoing->anotherIntersection(via), reason);
+        return false;
+    }
+    return true;
 }
 
 //======================================================================
@@ -589,6 +621,10 @@ void VehicleActor::unnotify()
 //======================================================================
 void VehicleActor::postact()
 {
+    if (_vehicle->routingFailed())
+    {
+        return;
+    }
     // 感知器への通知
     // Notification to traffic counters
     _notifyTrafficCounter();
@@ -597,10 +633,14 @@ void VehicleActor::postact()
     // Rerouting
     if (_requiresReroute)
     {
-        _vehicle->reroute(
+        const bool found = _vehicle->reroute(
             _location->prevIntersection(),
             _location->section()->anotherIntersection(
                 _location->prevIntersection()));
+        if (!found && _vehicle->strictRouting())
+        {
+            return;
+        }
         _globalRoute->resetLastPassedIntersectionIndex();
         _globalRoute->setLastPassedIntersectionIndex(
             _location->prevIntersection());
@@ -619,6 +659,10 @@ void VehicleActor::postact()
             _localRouter->clear();
             _localRouter->localReroute(
                 _location->section(), _location->lane(), _location->distance());
+            if (_vehicle->routingFailed())
+            {
+                return;
+            }
         }
         const Lane* nextLaneCandidate
             = _localRouter->nextLaneWithoutLaneChange(_location->lane());

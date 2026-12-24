@@ -59,7 +59,11 @@ int main(int argc, char* argv[])
     App->initialize(argc, argv, 1);
     App->getReadySimulator();
     App->printGlobalSetting(true);
-    App->batchRun();
+    if (App->batchRun() != EXIT_SUCCESS)
+    {
+        cerr << "Simulation failed in loop 1" << endl;
+        return EXIT_FAILURE;
+    }
 
     /*
      * 繰り返し回数の取得
@@ -82,7 +86,11 @@ int main(int argc, char* argv[])
         App->initialize(argc, argv, i);
         App->getReadySimulator();
         App->printGlobalSetting(false);
-        App->batchRun();
+        if (App->batchRun() != EXIT_SUCCESS)
+        {
+            cerr << "Simulation failed in loop " << i << endl;
+            return EXIT_FAILURE;
+        }
     }
 
     return EXIT_SUCCESS;

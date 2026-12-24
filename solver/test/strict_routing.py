@@ -1,0 +1,174 @@
+"""Run after building advmates-calc and strict-routing-driver in the same directory."""
+
+import sys
+import unittest
+from pathlib import Path
+
+from routing_fixture import DETOUR, DIRECT, RoutingTestCase, simulate
+
+
+STRICT = ("FLAG_STRICT_ROUTING=true",)
+TURNS = ("1,10,11,-,2-1", "1,10,21,-,2-1")
+SECTIONS = ("10,11,-,2-1", "10,21,-,2-1")
+
+
+def strict(exe, **options):
+    return simulate(exe, init=STRICT, observe=True, **options)
+
+
+class StrictRoutingTest(RoutingTestCase):
+    def assertStopped(self, result, reason="no_route", start=""):
+        stopped, = [o for o in result.observations if o["status"] == "routing_failed"]
+        self.assertEqual(stopped["start_ms"], start)
+        self.assertEqual(stopped["requested_goal"], "000002")
+        self.assertEqual(stopped["final_goal"], "000002")
+        self.assertEqual(stopped["actual_exit"], "")
+        for key in ("goal_changes", "relaxed_choices", "prohibited_entries"):
+            self.assertEqual(stopped[key], "0")
+        expected = ["search_failed"] if reason == "no_route" else []
+        self.assertEqual(stopped["search_failures"], str(len(expected)))
+        self.assertEqual([e["event"] for e in result.events], expected + ["routing_stopped"])
+        self.assertTrue(all(e["vehicle_id"] == stopped["vehicle_id"] for e in result.events))
+        self.assertEqual(result.events[-1]["reason"], reason)
+        self.assertEqual(result.events[-1]["time_ms"], stopped["recorded_ms"])
+        self.assertIn("ERROR: strict routing stopped: vehicle=" + stopped["vehicle_id"],
+                      result.log)
+        self.assertNotRegex(result.log, r"set new goal:|violates traffic regulation")
+        if not start:
+            self.assertNotIn(stopped["vehicle_id"], [t.vehicle for t in result.trips])
+            self.assertNotIn(stopped["vehicle_id"], [p.vehicle for p in result.passages])
+        return stopped
+
+    def test_both_branches_blocked(self):
+        for turns, sections in ((TURNS, ()), ((), SECTIONS), (TURNS[:1], SECTIONS[1:])):
+            with self.subTest(turns=turns):
+                result = strict(EXE, turns=turns, sections=sections, expected_exit=1)
+                stopped = self.assertStopped(result)
+                self.assertEqual(stopped["recorded_ms"], "1000")
+                self.assertEqual(result.trips, [])
+                self.assertEqual(result.passages, [])
+
+    def test_initial_section_waypoint_and_destination(self):
+        for sections, via in (
+            (("1,10,-,2-1",), False),
+            (("14,13,-,2-1", "22,13,-,2-1"), True),
+            (("13,2,-,2-1",), False),
+        ):
+            with self.subTest(sections=sections):
+                vehicle = "1000,1,2,2-1," + ("1,13" if via else "0")
+                result = strict(EXE, vehicles=(vehicle,), sections=sections, expected_exit=1)
+                stopped = self.assertStopped(result)
+                self.assertEqual(stopped["requested_waypoints"], "000013" if via else "")
+
+    def test_legal_paths(self):
+        for turns, sections, route in (
+            ((), (), DIRECT), (TURNS[1:], (), DIRECT),
+            (TURNS[:1], (), DETOUR), ((), SECTIONS[:1], DETOUR),
+        ):
+            with self.subTest(turns=turns, sections=sections):
+                result = strict(EXE, turns=turns, sections=sections)
+                self.assertSingleTrip(result[:3], route)
+                self.assertEqual(result.events, [])
+                self.assertEqual(result.observations[0]["actual_exit"], "000002")
+                if not turns and not sections:
+                    legacy = simulate(EXE)
+                    self.assertEqual(result.trip_bytes, legacy.trip_bytes)
+                    self.assertEqual(result.passages, legacy.passages)
+
+    def test_cache_restrictions_and_preservation(self):
+        saved = simulate(EXE, write_cache=True).cache
+        self.assertTrue(saved)
+        # Both restrictions are internal to the cached leg, before the goal approach.
+        for rules in (dict(turns=TURNS[:1]), dict(sections=SECTIONS[:1])):
+            with self.subTest(rules=rules):
+                result = strict(EXE, cache_input=saved, cache_probability=1, **rules)
+                self.assertSingleTrip(result[:3], DETOUR)
+        for cache in (None, saved):
+            with self.subTest(existing=bool(cache)):
+                failed = strict(EXE, cache_input=cache, cache_probability=1, write_cache=True,
+                                sections=SECTIONS, expected_exit=1)
+                self.assertStopped(failed)
+                self.assertEqual(failed.cache, cache)
+
+    def test_two_vehicles_at_time_limit(self):
+        result = strict(EXE, threads=2, duration_ms=16000, turns=TURNS, expected_exit=1,
+                        vehicles=("1000,1,2,2-0,0", "16000,1,2,2-1,0"))
+        stopped = self.assertStopped(result)
+        self.assertEqual(stopped["vehicle_type"], "2-1")
+        self.assertEqual(stopped["recorded_ms"], "16000")
+        other, = [o for o in result.observations if o["vehicle_type"] == "2-0"]
+        self.assertEqual(other["status"], "interrupted")
+        trip, = result.trips
+        self.assertEqual(trip.vehicle, other["vehicle_id"])
+        self.assertIsNone(trip.end_ms)
+
+    def test_batch_without_observation_or_trips(self):
+        normal = simulate(EXE, init=STRICT, loops=2, duration_ms=2000)
+        self.assertIn("### LOOP: 2/2", normal.log)
+        failed = simulate(EXE, init=STRICT, loops=2, trip_output=False, expected_exit=1,
+                          vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=40,
+                          sections=("10,11,-,8-1", "10,21,-,8-1"))
+        self.assertIsNone(failed.trip_bytes)
+        self.assertIsNone(failed.observations)
+        self.assertIsNone(failed.events)
+        self.assertEqual(failed.passages, [])
+        self.assertIn("reason=no_route", failed.log)
+        self.assertIn("Simulation failed in loop 1", failed.log)
+        self.assertNotIn("### LOOP: 2/2", failed.log)
+
+    def test_local_candidates(self):
+        detour = strict(DRIVER, injection="local")
+        self.assertIn("STRICT_DRIVER_APPROACH", detour.log)
+        self.assertSingleTrip(detour[:3], DETOUR)
+        self.assertEqual(detour.events, [])
+        blocked = strict(DRIVER, injection="local", expected_exit=1,
+                         sections=("10,21,-,2-1", "10,1,-,2-1"))
+        self.assertIn("STRICT_DRIVER_APPROACH", blocked.log)
+        self.assertStopped(blocked, "no_legal_candidate", start="1000")
+        self.assertEqual(blocked.events[-1]["via"], "000010")
+        self.assertEqual(blocked.events[-1]["to"], "")
+
+    def test_charging_station_exit(self):
+        options = dict(vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=40,
+                       stations=("11,1,150",), duration_ms=420000)
+        allowed = strict(DRIVER, injection="charge", **options)
+        self.assertIn("STRICT_DRIVER_CHARGING", allowed.log)
+        self.assertSingleTrip(allowed[:3], DIRECT, "8-1")
+        self.assertEqual(allowed.events, [])
+        denied = strict(DRIVER, injection="charge_denied", expected_exit=1, **options)
+        self.assertIn("STRICT_DRIVER_CHARGING", denied.log)
+        self.assertStopped(denied, "section", start="1000")
+        self.assertEqual([(p.start, p.end) for p in denied.passages], [(1, 10), (10, 11)])
+        event, = denied.events
+        self.assertEqual((event["from"], event["via"], event["to"]),
+                         ("000010", "000011", "000012"))
+
+    def test_moving_vehicle(self):
+        for kind, capacity in (("2-1", None), ("8-1", 40)):
+            for mode in ("exit", "reroute"):
+                with self.subTest(kind=kind, mode=mode):
+                    sections = (f"10,21,-,{kind}", f"22,21,-,{kind}") if mode == "reroute" else ()
+                    result = strict(DRIVER, injection=mode, threads=2, expected_exit=1,
+                                    vehicles=(f"1000,1,2,{kind},0",),
+                                    ev_capacity_kwh=capacity, sections=sections)
+                    self.assertIn("STRICT_DRIVER_BATCH_RESULT=1", result.log)
+                    reason = "no_route" if mode == "reroute" else "section"
+                    self.assertStopped(result, reason, start="1000")
+                    trip, = result.trips
+                    self.assertEqual(trip.recorded_goal, 2)
+                    self.assertIsNone(trip.end_ms)
+                    self.assertEqual([(p.start, p.end) for p in result.passages], [(1, 10)])
+                    event = result.events[-1]
+                    if mode == "reroute":
+                        self.assertIn("STRICT_DRIVER_REROUTE", result.log)
+                        self.assertEqual(event["from"], "000010")
+                    else:
+                        self.assertIn("STRICT_DRIVER_IN_INTERSECTION", result.log)
+                        self.assertEqual((event["from"], event["via"], event["to"]),
+                                         ("000001", "000010", "000011"))
+
+
+if __name__ == "__main__":
+    EXE = Path(sys.argv.pop(1)).resolve()
+    DRIVER = EXE.with_name("strict-routing-driver" + EXE.suffix)
+    unittest.main()

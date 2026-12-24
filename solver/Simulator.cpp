@@ -290,7 +290,10 @@ bool Simulator::run(ulint time)
 
     while (time > AppMates::getTimeManager().time())
     {
-        incrementStep();
+        if (!incrementStep())
+        {
+            return false;
+        }
     }
 
     return true;
@@ -299,6 +302,10 @@ bool Simulator::run(ulint time)
 //==============================================================================
 bool Simulator::incrementStep()
 {
+    if (AppMates::getRouterManager().routingFailed())
+    {
+        return false;
+    }
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 時刻の更新と表示
     // Update and display time
@@ -320,6 +327,10 @@ bool Simulator::incrementStep()
     _startClock("GENERATE");
     _vehicleGenerator->generateVehicle();
     _stopClock("GENERATE");
+    if (AppMates::getRouterManager().routingFailed())
+    {
+        return false;
+    }
 #endif //INCLUDE_VEHICLES
 
 #ifdef INCLUDE_PEDESTRIANS
@@ -511,6 +522,13 @@ bool Simulator::incrementStep()
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+    // 並列領域を出てから中断し，失敗したステップを出力しない．
+    // Stop after the parallel region, before publishing a partial step.
+    if (AppMates::getRouterManager().routingFailed())
+    {
+        return false;
+    }
+
     // モニタリング
     // Monitoring
     _startClock("MONITORING");
@@ -702,7 +720,8 @@ void Simulator::writeResultAtExit() const
         }
     }
 
-    if (AppMates::getGVManager().getFlag("FLAG_CACHE_ROUTING_WRITE"))
+    if (!AppMates::getRouterManager().routingFailed()
+        && AppMates::getGVManager().getFlag("FLAG_CACHE_ROUTING_WRITE"))
     {
         RouteCacheWriter writer;
         writer.writeRouteCache(_roadMap);

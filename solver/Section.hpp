@@ -507,6 +507,14 @@ public:
     bool permitsPassing(bool isUp, const VehicleType& type) const;
 
     /**
+     * @~japanese 転向と流出単路の規制を確認する．進入可能なら nullptr．
+     * @~english  Return the turn/section restriction, or nullptr if permitted.
+     */
+    const char* entryRestriction(
+        const Intersection* from, const Intersection* via,
+        const VehicleType& type) const;
+
+    /**
      * @~japanese 車種 @p type の探索確率を @p prob に設定する
      *
      * 上り方向であるかどうかを @p isUp で指定する．

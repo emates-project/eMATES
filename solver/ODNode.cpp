@@ -246,7 +246,14 @@ void ODNode::pushVehicleToRoadMap(RoadMap* roadMap)
         Vehicle* tmpVehicle = _waitingVehicles.front();
         _waitingVehicles.pop_front();
 
-        _placeVehicleInLane(tmpVehicle, generateLane, roadMap);
+        if (!_placeVehicleInLane(tmpVehicle, generateLane, roadMap))
+        {
+            // 車線登録前の失敗．流入・車頭時間の計測対象にしない．
+            // No lane owns this vehicle yet. Do not count it as an inflow.
+            VehicleTripWriter::writeRouteObservation(tmpVehicle, nullptr);
+            AppMates::getObjectManager().deleteVehicle(tmpVehicle);
+            break;
+        }
 
         /*
          * 車両属性を出力する
@@ -278,6 +285,10 @@ void ODNode::pushVehicleToRoadMap(RoadMap* roadMap)
 
         _lastIncomeTime     = AppMates::getTimeManager().time();
         _lastGenerationTime = tmpVehicle->location()->generationTime();
+        if (tmpVehicle->routingFailed())
+        {
+            break; // Local routing failed after insertion.
+        }
     }
 
 #ifdef INCLUDE_TRAMS
@@ -369,7 +380,7 @@ void ODNode::_extractOutflowLanesWithEnoughSpace(
 }
 
 //==============================================================================
-void ODNode::_placeVehicleInLane(
+bool ODNode::_placeVehicleInLane(
     Vehicle* vehicle, const Lane* lane, RoadMap* roadMap)
 {
     bool result = AppMates::getObjectManager().addVehicleToRoadMap(vehicle);
@@ -381,6 +392,22 @@ void ODNode::_placeVehicleInLane(
     // Register RoadMap
     vehicle->setRoadMap(roadMap);
 
+    // 厳格時は配置前に探索する．従来の目的地変更には配置後の位置が必要．
+    // Strict routing precedes insertion. Legacy goal replacement needs a position.
+    const auto* front = section->anotherIntersection(this);
+    if (vehicle->strictRouting())
+    {
+        if (!vehicle->reroute(this, front))
+        {
+            return false;
+        }
+        if (const auto* reason = section->entryRestriction(nullptr, this, *vehicle->body()->type()))
+        {
+            vehicle->stopRouting(nullptr, this, front, reason);
+            return false;
+        }
+    }
+
     // 道路上に登場
     // Appear on the road
     vehicle->addToSection(
@@ -388,7 +415,10 @@ void ODNode::_placeVehicleInLane(
 
     // グローバル経路を探索する
     // Search global route
-    vehicle->reroute(this, section->anotherIntersection(this));
+    if (!vehicle->strictRouting())
+    {
+        vehicle->reroute(this, front);
+    }
     const_cast<VehicleGlobalRoute*>(vehicle->globalRoute())
         ->setLastPassedIntersectionIndex(this);
 
@@ -401,4 +431,5 @@ void ODNode::_placeVehicleInLane(
     // Save inflow time
     const_cast<VehicleLocation*>(vehicle->location())
         ->setStartingTime(AppMates::getTimeManager().time());
+    return true;
 }

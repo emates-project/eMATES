@@ -11,6 +11,7 @@
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
+#include "../RouterManager.hpp"
 #include "../TimeManager.hpp"
 #include "../VehicleBodyProperty.hpp"
 #include "../VehicleGlobalRoute.hpp"
@@ -71,10 +72,15 @@ void VehicleTripWriter::writeRouteObservation(
     // Only the OD node removing this vehicle can establish its actual exit.
     const auto now = AppMates::getTimeManager().time();
     const char* status = "exited";
-    if (!exitNode)
+    if (vehicle->routingFailed())
+    {
+        status = "routing_failed";
+    }
+    else if (!exitNode)
     {
         status = obs->stranded ? "stranded" : "unfinished";
-        if (!obs->stranded && now < AppMates::getGVManager().getMaxTime())
+        if (!obs->stranded && (AppMates::getRouterManager().routingFailed()
+                              || now < AppMates::getGVManager().getMaxTime()))
         {
             status = "interrupted";
         }
@@ -82,9 +88,12 @@ void VehicleTripWriter::writeRouteObservation(
 
     const auto& gates = obs->requested;
     auto& out = observationFile("RESULT_ROUTE_OBSERVATIONS_FILE");
-    out << vehicle->id() << ',' << *vehicle->body()->type() << ','
-        << vehicle->location()->startingTime() << ',' << now << ','
-        << nodeId(gates.front()) << ',';
+    out << vehicle->id() << ',' << *vehicle->body()->type() << ',';
+    if (vehicle->location()->lane())
+    {
+        out << vehicle->location()->startingTime();
+    }
+    out << ',' << now << ',' << nodeId(gates.front()) << ',';
     for (size_t i = 1; i + 1 < gates.size(); ++i)
     {
         out << (i == 1 ? "" : "|") << nodeId(gates[i]);

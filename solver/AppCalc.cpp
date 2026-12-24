@@ -88,7 +88,7 @@ int AppCalc::batchRun()
     AppMates::getClockerManager().startClock("TOTAL_RUN");
 #endif //MEASURE_TIME
 
-    _simulator->run(maxTime);
+    const bool completed = _simulator->run(maxTime);
 
 #ifdef MEASURE_TIME
     AppMates::getClockerManager().stopClock("TOTAL_RUN");
@@ -100,5 +100,5 @@ int AppCalc::batchRun()
         writer.writeAllVehiclesTrip();
     }
 
-    return EXIT_SUCCESS;
+    return completed ? EXIT_SUCCESS : EXIT_FAILURE;
 }

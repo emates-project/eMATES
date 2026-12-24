@@ -96,6 +96,11 @@ protected:
      */
     void _renewVelocityHistory();
 
+    // 実際の流出方向が禁止なら距離・流出記録を更新する前に止める．
+    // Check the actual exit before committing distance and outflow.
+    bool _canAdvance(double gain);
+    bool _canLeaveIntersection();
+
     /**
      * @~japanese 交差点内で次の車線に移る
      * @~english  Move to the next lane in intersection

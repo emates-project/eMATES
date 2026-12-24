@@ -147,6 +147,7 @@ void Vehicle::postact()
 void Vehicle::setInitialGates(vector<const Intersection*>& gates)
 {
     _globalRoute.setGates(gates);
+    _strictRouting = AppMates::getGVManager().getFlag("FLAG_STRICT_ROUTING");
     if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
     {
         // Preserve the request before rerouting or inserting a charging stop.
@@ -201,6 +202,10 @@ void Vehicle::firstLocalReroute(
 {
     _localRouter.clear();
     _localRouter.localReroute(section, lane, distance);
+    if (_routingFailed)
+    {
+        return;
+    }
     _location.setNextLane(_localRouter.nextLaneWithoutLaneChange(lane));
     _location.setPrevLane(lane);
 }
@@ -328,9 +333,41 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
         {
             _routeObservation->failedSearch(rear, _globalRoute.goal());
         }
+        if (_strictRouting)
+        {
+            stopRouting(rear, nullptr, _globalRoute.goal(), "no_route");
+            return false;
+        }
         _setNewGoal();
     }
     return _globalRoute.route().isValid();
+}
+
+//==============================================================================
+void Vehicle::stopRouting(
+    const Intersection* from, const Intersection* via,
+    const Intersection* to, const char* reason)
+{
+    assert(_strictRouting);
+    if (_routingFailed)
+    {
+        return;
+    }
+    _routingFailed = true;
+    AppMates::getRouterManager().reportRoutingFailure();
+    if (_routeObservation)
+    {
+        _routeObservation->events.push_back({
+            AppMates::getTimeManager().time(), "routing_stopped", from, via, to, reason});
+    }
+#pragma omp critical(out_critical)
+    {
+        cerr << "ERROR: strict routing stopped: vehicle=" << _id
+             << " type=" << *_body->type() << " goal=" << _globalRoute.goal()->id()
+             << " reason=" << reason << " from=" << (from ? from->id() : "-")
+             << " via=" << (via ? via->id() : "-") << " to=" << (to ? to->id() : "-")
+             << endl;
+    }
 }
 
 //==============================================================================

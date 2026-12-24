@@ -56,7 +56,8 @@ def run_case(exe, **options):
 def simulate(exe, *, probabilities=(), sections=(), turns=(),
              vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
              observe=False, trip_output=True, ev_capacity_kwh=None, init=(),
-             cache_input=None, write_cache=False):
+             cache_input=None, write_cache=False, expected_exit=0, threads=1,
+             loops=1, injection="", stations=()):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -80,9 +81,12 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         families = [
             f"{kind},4.4,1.83,1.315,1500,3,-5,1,0.5,0" for kind in ("2-0", "2-1")
         ]
-        settings = ["NUM_THREAD=1"]
+        settings = [f"NUM_THREAD={threads}"]
         if observe:
             settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
+        if stations:
+            settings.append("FLAG_GEN_CS=true")
+            write("csList.txt", stations)
         if ev_capacity_kwh is not None:
             settings.append("FLAG_GEN_EV=true")
             families.append("8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,"
@@ -107,23 +111,27 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         ])
 
         process = subprocess.run(
-            [exe, "-d", tmp + "/", "-r", "1", "-c", "1", "-t", str(duration_ms),
+            [exe, "-d", tmp + "/", "-r", "1", "-c", str(threads), "-t", str(duration_ms),
+             "--num-loops", str(loops),
              "-s", "-L" if trip_output else "-l", "--output-monitor-d",
              "--no-generate-random-vehicle",
              "--cache-routing-read" if cache_input is not None else "--no-cache-routing-read",
              "--cache-routing-write" if write_cache else "--no-cache-routing-write",
              "--cache-routing-probability", str(cache_probability)],
-            env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=75,
+            env=dict(os.environ, OMP_NUM_THREADS=str(threads),
+                     EMATES_TEST_INJECTION=injection), cwd=case, timeout=75,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
-        if process.returncode:
+        if process.returncode != expected_exit:
             raise RuntimeError(f"solver exit {process.returncode}\n{process.stdout}")
+        if expected_exit and loops > 1 and (case / "result2").exists():
+            raise AssertionError("batch continued after failure")
 
         result = case / "result"
         trips = []
         trip_file = result / "vehicleTrip.txt"
         trip_bytes = trip_file.read_bytes() if trip_file.exists() else None
-        if trip_output:
+        if trip_output and (not expected_exit or trip_file.exists()):
             for row in rows(trip_file):
                 # Completed EVs have 19 fields. All unfinished trips have eight.
                 if len(row) not in (8, 19):
@@ -134,7 +142,10 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
 
         passages = []
         for i, (a, b) in enumerate(DIRECTIONS, 1):
-            for row in rows(result / "inst" / f"trcd{i:06d}.txt"):
+            detector = result / "inst" / f"trcd{i:06d}.txt"
+            if expected_exit and not detector.exists():
+                continue  # A failed first step may precede detector output.
+            for row in rows(detector):
                 passages.append(Passage(int(row[0]), row[2], a, b))
         def read_csv(name):
             path = result / name
@@ -145,7 +156,8 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
 
         return Simulation(trips, sorted(passages), process.stdout, trip_bytes,
                           read_csv("routeObservations.csv"), read_csv("routeEvents.csv"),
-                          cache_path.read_bytes() if write_cache else None)
+                          cache_path.read_bytes() if write_cache and
+                          (not expected_exit or cache_path.exists()) else None)
 
 
 class RoutingTestCase(unittest.TestCase):

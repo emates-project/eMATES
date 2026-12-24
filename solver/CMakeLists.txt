@@ -442,6 +442,13 @@ if(BUILD_MATES_CALC)
   UseModules_target_link_libraries_for_xsadd(${MATES_CALC})
   UseModules_target_link_libraries_for_zlib(${MATES_CALC})
   install(TARGETS ${MATES_CALC} DESTINATION bin)
+
+  add_executable(strict-routing-driver EXCLUDE_FROM_ALL
+    ${MATES_CALC_SRCS} test/strict_routing_driver.cpp)
+  target_link_libraries(strict-routing-driver ${LIBMATES} m)
+  UseModules_target_link_libraries_for_matesutil(strict-routing-driver)
+  UseModules_target_link_libraries_for_xsadd(strict-routing-driver)
+  UseModules_target_link_libraries_for_zlib(strict-routing-driver)
 endif()
 
 #######################################################################

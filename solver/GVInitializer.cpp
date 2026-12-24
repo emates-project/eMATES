@@ -108,6 +108,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Enable route observations independently of the legacy trip output.
     gv.setNewFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS", false);
 
+    // 探索失敗時に目的地変更・規制緩和をせず計算を中断する．
+    // Stop the run instead of changing goals or relaxing restrictions.
+    gv.setNewFlag("FLAG_STRICT_ROUTING", false);
+
     // 経路探索のキャッシュを読み込むか
     // Whether to read cache files for route search results
     gv.setNewFlag("FLAG_CACHE_ROUTING_READ", true);

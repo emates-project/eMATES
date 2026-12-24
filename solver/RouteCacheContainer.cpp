@@ -11,6 +11,7 @@
 #include "RouteCacheManager.hpp"
 #include "RouteKeyBase.hpp"
 #include "Intersection.hpp"
+#include "Section.hpp"
 #include "GVManager.hpp"
 #include <algorithm>
 #include <iostream>
@@ -20,6 +21,28 @@
 #include <climits>
 
 using namespace std;
+
+namespace
+{
+    // 保存時と規制が違えば，禁止された途中の転向や単路を再利用しない．
+    // Strict runs must also reject stale turns and sections inside the path.
+    bool permitsPath(const RouteKeyBase& key, const vector<const Intersection*>& path)
+    {
+        const auto* from = key.before();
+        for (size_t i = 1; i < path.size(); ++i)
+        {
+            const auto* via = path[i - 1];
+            const auto* section = via->nextSection(path[i]);
+            if (!section || (from && !via->hasValidPath(from, path[i]))
+                || section->entryRestriction(from, via, key.vehicleType()))
+            {
+                return false;
+            }
+            from = via;
+        }
+        return true;
+    }
+}
 
 //======================================================================
 RouteCacheContainer::RouteCacheContainer()
@@ -143,6 +166,7 @@ bool RouteCacheContainer::searchRouteCache(
     vector<RouteCache*> candidates;
     vector<int>         candCounts;
     long long           sumCounts = 0;
+    const bool strict = AppMates::getGVManager().getFlag("FLAG_STRICT_ROUTING");
 
     for (auto itr : _components)
     {
@@ -162,7 +186,8 @@ bool RouteCacheContainer::searchRouteCache(
         if (!route.isValid() || path.size() < 2 || path.front() != key->start()
             || path.back() != key->goal()
             || find(approaches.begin(), approaches.end(), path[path.size() - 2])
-                   == approaches.end())
+                   == approaches.end()
+            || (strict && !permitsPath(*key, path)))
         {
             continue;
         }

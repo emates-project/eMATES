@@ -12,11 +12,29 @@ FLAG_OUTPUT_ROUTE_OBSERVATIONS=true
 
 Join by `vehicle_id` within each run's directory (`result/`, `result2/`, etc.). Preserve leading zeros in IDs. Times are milliseconds from simulation start. Records are written per vehicle on removal or orderly shutdown. Vehicles still queued for insertion are excluded. Abrupt termination can lose buffered data.
 
+## 厳格モード / Strict routing
+
+`init.txt` の `FLAG_STRICT_ROUTING` は既定で `false`。従来どおり、実走用の探索に失敗すると目的地を変更でき、局所経路に合法な候補がなければ規制を外して継続できる。`exited` は退出の事実だけを表す。元の目的地への到達は `requested_goal` と `actual_exit` で確認し、目的地変更、規制緩和、実進入は各回数で別に集計する。
+
+`FLAG_STRICT_ROUTING` defaults to `false` in `init.txt`. The existing policy may replace the goal after a driving search fails or relax restrictions when local routing has no legal candidate. An `exited` vehicle has left the network. Compare `requested_goal` with `actual_exit` to check arrival and use the counters to identify goal changes, relaxed choices and prohibited movements separately.
+
+```ini
+FLAG_STRICT_ROUTING=true
+```
+
+有効にすると、実走用の初回探索または再探索に失敗した時点で、目的地を変更せず**計算全体を中断**する。キャッシュの途中の転向と単路も検査する。局所経路では規制を守る候補だけを使い、候補がない場合や実際の流出方向が禁止の場合は進入前に中断する。充電候補の費用試算は中断の対象外。並列処理中の失敗は同期後に反映し、失敗したステップの通常出力と終了時の経路キャッシュ保存を行わない。途中までの出力は診断用に扱う。
+
+When enabled, a failed initial driving search or reroute **stops the entire run** with the goal unchanged. Cached paths are checked for intermediate turn and section restrictions. Local routing uses only legal candidates. If none remain or the actual exit is forbidden, the vehicle stops before entry. Charging cost estimates do not trigger this policy. Parallel workers synchronize before the run stops. The failed step skips normal monitoring and output, and shutdown skips writing the route cache. Treat partial results as diagnostics.
+
+観測の有無にかかわらず、`advmates-calc` は失敗した回を標準エラーに記録し、非ゼロで終了して後続の反復を実行しない。厳格モードの設定によらず、車線の接続不整合や現在時刻以下の終了時刻によって `Simulator::run()` が失敗した場合も同じ扱いになる。
+
+With or without observation, `advmates-calc` reports the failed loop on stderr, returns a nonzero status and skips subsequent loops. This also applies in either mode when `Simulator::run()` rejects inconsistent lane connections or a target time at or before the current time.
+
 ## routeObservations.csv
 
-道路上に発生した車両につき1行。最後に設定された目標への探索が成功したとは限らない。例えば、元の要求先2、変更後の目標1、実際の退出先2は別々の列に残る。
+道路上に発生した車両につき1行。厳格モードで配置前に探索を中断した車両も1行記録し、`start_ms` と `actual_exit` を空欄にする。この車両は `vehicleTrip.txt` には出力しない。走行中に中断した車両は同ファイルで未完了となる。
 
-One row per vehicle placed on the road. The last assigned goal may never have been routed successfully. A request for 2, a replacement goal of 1 and an actual exit at 2 occupy three distinct columns.
+One row per vehicle placed on the road. A strict routing failure before insertion also produces a row, with blank `start_ms` and `actual_exit`, and no entry in `vehicleTrip.txt`. A trip interrupted on the road appears as unfinished in that file.
 
 | 列 / Columns | 意味 / Meaning |
 | --- | --- |
@@ -25,7 +43,7 @@ One row per vehicle placed on the road. The last assigned goal may never have be
 | `requested_origin`, `requested_waypoints`, `requested_goal` | 初回探索前のODと経由地。経由地は順に `\|` で連結 / Resolved initial OD and ordered waypoints, separated by a pipe |
 | `final_goal` | 最後の経路目標 / Last assigned routing goal |
 | `actual_exit` | 車両を削除したODノード。未退出は空欄 / Removing OD node, blank if no exit was observed |
-| `status` | `exited` 退出、`unfinished` 設定時刻に残存、`interrupted` 設定時刻前に終了処理、`stranded` 電欠 / Exited, active at the time limit, early orderly shutdown, or battery depletion |
+| `status` | `exited` 退出、`unfinished` 設定時刻に残存、`interrupted` 計算中断時の他の走行車、`stranded` 電欠、`routing_failed` 厳格モードの中断原因車 / Exited, active at the time limit, interrupted by shutdown, battery depletion, or vehicle causing a strict routing stop |
 | `search_failures`, `goal_changes` | 実走用の探索失敗回数と目標変更回数 / Failed driving searches and actual goal changes |
 | `relaxed_choices`, `prohibited_entries` | 規制を外した候補の選択回数と禁止方向への実進入回数 / Relaxed choices and actual prohibited entries |
 
@@ -38,6 +56,7 @@ Events are ordered within each vehicle. Use `time_ms` for cross-vehicle chronolo
 | `event` | `from` | `via` | `to` | `reason` |
 | --- | --- | --- | --- | --- |
 | `search_failed` | 探索起点 / Search origin | | 試行時の目標 / Attempted goal | `no_route` |
+| `routing_stopped` | 探索起点または進入元 / Search origin or approach | 流出元 / Junction | 目標または禁止行先 / Goal or blocked exit | `no_route`, `no_legal_candidate`, `turn`, `section`, `turn+section` |
 | `goal_changed` | 旧目標 / Previous goal | | 新目標 / Replacement goal | `no_route` |
 | `relaxed_choice` | 進入元 / Approach | 交差点 / Junction | 選択先 / Candidate | `no_legal_candidate` |
 | `prohibited_entry` | 進入元、初期配置時は空欄 / Approach, blank on initial placement | 流出元 / Junction | 実際の行先 / Actual next node | `turn`, `section`, `turn+section` |
