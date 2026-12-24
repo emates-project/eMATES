@@ -58,8 +58,8 @@ public:
     }
 
     /**
-     * @~japanese 他の探索確率設定をコピーする
-     * @~english  Copy other probability property
+     * @~japanese 車種ごとに小さい方の探索確率を残して集約する
+     * @~english  Merge routing probabilities, keeping the minimum per vehicle type
      */
     void addProbability(const RoutingProbability& prob);
 
