@@ -272,6 +272,46 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
 }
 
 //======================================================================
+bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
+{
+    if (!trial.valid() || !trial.target || !trial.route.isValid()
+        || !std::isfinite(trial.route.cost()) || !_location.section())
+    {
+        return false;
+    }
+    // 流出処理中は intersection、単路走行中は prevIntersection が起点。
+    // Use the intersection during exit and the previous one while on the section.
+    const auto* rear = _location.intersection()
+        ? _location.intersection() : _location.prevIntersection();
+    const auto& path = trial.route.intersections();
+    if (!rear || path.size() < 2 || path.front() != rear
+        || path[1] != _location.section()->anotherIntersection(rear)
+        || path.back() != _globalRoute.goal() || trial.gates.size() < 2
+        || trial.gates != _globalRoute.gatesForChargingStop(path[1], trial.target))
+    {
+        return false;
+    }
+    // 充電先と必須訪問の順序を検証する。ゲート先頭は探索起点。
+    // Check the stop and mandatory visits in order. Gate zero is the anchor.
+    auto step = path.begin() + 1;
+    for (auto gate = trial.gates.begin() + 1; gate != trial.gates.end(); ++gate)
+    {
+        step = std::find(step, path.end(), *gate);
+        if (step == path.end())
+        {
+            return false;
+        }
+        ++step;
+    }
+
+    // 経路の再探索や確率の再抽選は行わない。車線選択は postact で1回行う。
+    // Install the tested path without another search or draw. postact updates lanes.
+    _globalRoute.replaceRemainingRoute(trial.route);
+    setTargetCS(const_cast<Intersection*>(trial.target));
+    return true;
+}
+
+//======================================================================
 Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
 {
     const auto* rear = _location.intersection();

@@ -160,7 +160,14 @@ namespace
                 {
                     return false;
                 }
-                if (trial.valid())
+                if (!trial.valid())
+                {
+                    if (ev.commitChargingRoute(trial) || !unchanged())
+                    {
+                        return false;
+                    }
+                }
+                else
                 {
                     const Path gates = candidate == goal ? Path{front, waypoint, goal}
                                                         : Path{front, candidate, waypoint, goal};
@@ -185,6 +192,33 @@ namespace
                 if (!selection.valid() || selection.target != b || !unchanged())
                 {
                     return false;
+                }
+            }
+            if (mode == "open")
+            {
+                auto stale = ev.trialChargingRoute(rear, front, b);
+                if (!stale.valid() || stale.gates.size() != 4)
+                {
+                    return false;
+                }
+                stale.gates.erase(stale.gates.end() - 2);
+                if (ev.commitChargingRoute(stale) || !unchanged())
+                {
+                    return false;
+                }
+                // Change, repeat and cancel the optional stop, preserving mandatory progress.
+                for (const auto* choice : {a, b, b, goal})
+                {
+                    const auto proposal = ev.trialChargingRoute(rear, front, choice);
+                    if (!ev.commitChargingRoute(proposal) || ev.targetCS() != choice
+                        || active.route() != proposal.route
+                        || active.route().cost() != proposal.route.cost()
+                        || active.gates() != original.gates() || active.lastPassedGateIndex() != 0
+                        || active.lastPassedIntersectionIndex() != 0
+                        || ev.visitedCS() || ev.randomNumberGenerator()->numCalled() != draws)
+                    {
+                        return false;
+                    }
                 }
             }
             return true;

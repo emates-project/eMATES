@@ -250,6 +250,14 @@ public:
         _route = route;
     }
 
+    // 現在の流出単路からの経路。必須ゲートの通過位置は進めない。
+    // The new path starts at the committed exit. Do not consume a gate twice.
+    void replaceRemainingRoute(const Route& route)
+    {
+        _route = route;
+        _lastPassedIntersectionIndex = 0;
+    }
+
     int lastPassedIntersectionIndex() const
     {
         return _lastPassedIntersectionIndex;

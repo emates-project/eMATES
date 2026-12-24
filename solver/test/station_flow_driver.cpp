@@ -88,6 +88,7 @@ namespace
                               << ' ' << flow->volumeInSection() << '\n';
                 }
             }
+            std::cout << "FLOW_SERVED " << (station ? station->servedEV() : 0) << '\n';
             return true;
         }
     };
