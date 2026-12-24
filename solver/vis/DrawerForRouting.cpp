@@ -71,6 +71,12 @@ void DrawerForRouting::_drawLink(const RoutingLink& link, double width) const
     {
         oss << link.id();
     }
+    else if ((mode == GuiRoutingTest::ROUTELINK_ALLOW
+              || mode == GuiRoutingTest::ROUTELINK_DENY)
+             && link.restriction().deniesAll())
+    {
+        oss << "Deny all";
+    }
     else if (mode == GuiRoutingTest::ROUTELINK_ALLOW)
     {
         for (auto itr : link.restriction().allowedVehicleTypes())
