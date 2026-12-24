@@ -9,6 +9,8 @@
 #include "VehicleEVBodyProperty.hpp"
 #include "GVManager.hpp"
 #include "Charger.hpp"
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,7 @@ CSNodeNormal::CSNodeNormal(const string& id,
                 RoadMap* parent)
     : CSNodeBase(id, type, parent)
 {
+    _ratingPower = _outPower = 0.0;
 }
 
 //======================================================================
@@ -87,31 +90,37 @@ void CSNodeNormal::setCapacity(int capacity)
 //======================================================================
 void CSNodeNormal::setRatingPower(double ratingPower)
 {
-    _ratingPower = ratingPower;
-    // 定格と同時に制御値も書き換える
-    _outPower    = ratingPower * _capacity;
+    // Capacity limits simultaneous users. Power is per EV.
+    _ratingPower = std::isfinite(ratingPower) ? std::max(0.0, ratingPower) : 0.0;
+    _outPower = std::min(_ratingPower, _powerLimitKW);
 }
 
 //======================================================================
 void CSNodeNormal::setOutPower(double outPower)
 {
-    _outPower = std::min(_ratingPower * _capacity, outPower);
+    _powerLimitKW = std::isfinite(outPower) ? std::max(0.0, outPower) : 0.0;
+    _outPower = std::min(_ratingPower, _powerLimitKW);
 }
 
 //======================================================================
 double CSNodeNormal::chargingTimeForRouting(VehicleEV* ev) const
 {
-    double batteryCapacityWs
+    const double batteryCapacityWs
         = static_cast<const VehicleEVBodyProperty*>(ev->body())
         ->batteryCapacityWs();
-    double requiredPowerWs = (0.8 - ev->SOC()) * batteryCapacityWs;
-    // 出力制御値[kW]はCSに紐付く
-    // 注意：充電中車両台数に依存する
-    double numChargingVehicles = static_cast<double>(_charger->vehicles().size());
-    double outPowerW = 1000.0 * std::min(
-            _outPower / (numChargingVehicles + 1.0),
-            _ratingPower);
-    return requiredPowerWs / outPowerW;
+    // SOC() clamps the live battery. This estimate must be read-only.
+    const double requiredJ = 0.8 * batteryCapacityWs
+        - std::max(0.0, ev->batteryRemain());
+    if (requiredJ <= 0)
+    {
+        return 0.0;
+    }
+    const double powerW = outPower() * 1000.0;
+    if (!_charger || capacity() <= 0 || powerW <= 0)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    return requiredJ / powerW;
 }
 
 //======================================================================

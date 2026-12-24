@@ -414,6 +414,12 @@ UseModules_target_link_libraries_for_matesutil(cache-approach-test)
 UseModules_target_link_libraries_for_xsadd(cache-approach-test)
 UseModules_target_link_libraries_for_zlib(cache-approach-test)
 
+add_executable(charging-test EXCLUDE_FROM_ALL test/charging.cpp)
+target_link_libraries(charging-test ${LIBMATES})
+UseModules_target_link_libraries_for_matesutil(charging-test)
+UseModules_target_link_libraries_for_xsadd(charging-test)
+UseModules_target_link_libraries_for_zlib(charging-test)
+
 SetPaths_set_matesgl()
 
 if(BUILD_MATES_SIM)

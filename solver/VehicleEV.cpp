@@ -9,6 +9,7 @@
 #include "RouterAStarHierarchy.hpp"
 #include "AppMates.hpp"
 #include <AmuConverter.hpp>
+#include <cmath>
 
 using std::cout;
 using std::endl;
@@ -256,13 +257,24 @@ VehicleEV::CSCost VehicleEV::evalByCost(
         return {MAX_COST, 0, 0, 0};
     }
 
-    CSCost cost {route.cost(), 0, 0, 0};
+    return _costWithCharging(route.cost(), target);
+}
+
+//======================================================================
+VehicleEV::CSCost VehicleEV::_costWithCharging(
+        double routeCost, const Intersection* target)
+{
+    CSCost cost {routeCost, 0, 0, 0};
     auto cs = dynamic_cast<const CSNodeBase*>(target);
     if(cs)
     {
-        // CSならその値を読み込む
-        cost.chargeTime = cs->chargingTimeForRouting(this)
-            * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
+        // Reject unavailable charging before applying a possibly zero weight.
+        const double seconds = cs->chargingTimeForRouting(this);
+        if (!std::isfinite(seconds))
+        {
+            return {MAX_COST, 0, 0, 0};
+        }
+        cost.chargeTime = seconds * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
         cost.yen = cs->priceForRouting()
             * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
     }
@@ -294,23 +306,7 @@ VehicleEV::CSCost VehicleEV::evalBySumCost(
         return {MAX_COST, 0, 0, 0};
     }
 
-    CSCost cost {route.cost(), 0, 0, 0};
-    auto cs = dynamic_cast<const CSNodeBase*>(target);
-    if(cs)
-    {
-        // CSならその値を読み込む
-        cost.chargeTime = cs->chargingTimeForRouting(this)
-            * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
-        cost.yen = cs->priceForRouting()
-            * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
-    }
-    else
-    {
-        // CS進入ペナルティを加算
-        cost.route += CS_ENTRY_PENALTY;
-    }
-
-    return cost;
+    return _costWithCharging(route.cost(), target);
 }
 
 //======================================================================
@@ -319,6 +315,10 @@ VehicleEV::CSCost VehicleEV::evalByWaitingTimeSumCost(
 {
     // 現在地〜CS〜目的地のGV
     CSCost cost = evalBySumCost(router, rear, front, target);
+    if (cost.route >= MAX_COST)
+    {
+        return cost;
+    }
 
     // CS待ち時間
     auto cs = dynamic_cast<const CSNodeBase*>(target);

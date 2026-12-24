@@ -29,6 +29,7 @@
 #include "ped/VehiclePedExt.hpp"
 #endif //INCLUDE_PEDESTRIANS
 #include <cassert>
+#include <cmath>
 
 using std::cout;
 using std::cerr;
@@ -255,13 +256,22 @@ void VehicleEVActor::act()
             }
             else
             {
-                // [EV]
-                // EV用に最終目的地かどうか問わず、targetCSで充電するのが自然なため、
-                // Destination != targetCSの条件は不要
-                if ( frontIntersection == ev->targetCS()
-                        && (   typeid(*frontIntersection) == typeid(CSNodeFast)
-                            || typeid(*frontIntersection) == typeid(CSNodeNormal)
-                            ) )
+                bool enterCS = false;
+                if (frontIntersection == ev->targetCS())
+                {
+                    // A normal CS is also a destination. Recheck on arrival
+                    // even when the selection strategy ignored charging time.
+                    if (auto* normal = dynamic_cast<CSNodeNormal*>(frontIntersection))
+                    {
+                        const double seconds = normal->chargingTimeForRouting(ev);
+                        enterCS = seconds > 0 && std::isfinite(seconds);
+                    }
+                    else
+                    {
+                        enterCS = typeid(*frontIntersection) == typeid(CSNodeFast);
+                    }
+                }
+                if (enterCS)
                 {
                     // 単路からCSへ
                     _runSection2CS();
