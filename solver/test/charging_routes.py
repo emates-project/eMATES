@@ -43,6 +43,30 @@ class ChargingRoutesTest(unittest.TestCase):
         self.assertTrue(cold.cache)
         simulate(DRIVER, cache_input=cold.cache, **options)
 
+    def test_cache_cost_and_exact_profile(self):
+        def run(profile, searches, saved=None, via=False):
+            result = simulate(
+                DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                stations=("11,2,60,ALLOW,7,13", "12,2,60,ALLOW,30,45"),
+                sections=("10,21,-,8-1",), routing_params=(profile,),
+                injection="cache-via" if via else "cache",
+                cache_probability=1, write_cache=True, cache_input=saved,
+            )
+            self.assertIn(f"OD_CACHE searches={searches} ", result.log)
+            return result.cache
+
+        for profile, via in (("1,0,10,0,0,0,0", False), ("1,0,10,0,0,0,0", True),
+                             ("0,0,0,0,0,0,0", True)):
+            with self.subTest(profile=profile, via=via):
+                saved = run(profile, 3 if via else 1, via=via)
+                run(profile, 0, saved, via)
+
+        # The old six-digit output rounded the first weight to the second.
+        precise = "0.123456789,0,0,0,0,0,0"
+        saved = run(precise, 1)
+        run(precise, 0, saved)
+        run("0.123457,0,0,0,0,0,0", 1, saved)
+
     def check_passages(self, mode, stations, bypass=False):
         options = dict(duration_ms=5000, ev_capacity_kwh=50, stations=stations,
                        vehicles=("1000,1,2,8-1,1,13",), injection=mode,

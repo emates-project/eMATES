@@ -15,6 +15,7 @@
 #include "../TimeManager.hpp"
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
+#include "../VehicleGenerator.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include "route_measurements.hpp"
@@ -37,6 +38,11 @@ namespace
     public:
         bool prepare(const std::string& mode)
         {
+            if (mode == "cache" || mode == "cache-via")
+            {
+                // Run before any vehicle can populate the in-memory cache.
+                return checkReload(mode == "cache-via");
+            }
             auto* map = _simulator->roadMap();
             bool up;
             const auto* first = map->section("000001", "000010", up);
@@ -61,6 +67,48 @@ namespace
         }
 
     private:
+        bool checkReload(bool via)
+        {
+            // Re-inserting an identical route also increments its use count.
+            // Count actual searches to distinguish a cache hit from a fresh route.
+            struct Probe : RouterAStarHierarchy
+            {
+                unsigned int searches = 0;
+                double _search(std::vector<RoutingNode*>& nodes) override
+                {
+                    ++searches;
+                    return RouterAStarHierarchy::_search(nodes);
+                }
+            } router;
+
+            Path path;
+            for (const auto* id : {"000001", "000010", "000011", "000012",
+                                   "000014", "000013", "000002"})
+            {
+                path.push_back(_simulator->roadMap()->intersection(id));
+            }
+            const Path gates = via ? Path{path[0], path[3], path[5], path[6]}
+                                   : Path{path[0], path[6]};
+            const auto& weights = _simulator->vehicleGenerator()->routingParams().at(0);
+            const VehicleType type(VehicleCategory::EV, 1);
+            RandomNumberGenerator rng;
+            rng.reset();
+            router.initialize(getRouterManager().routingNetwork(0));
+            router.setInUseOn();
+            router.setPreferredNetworkRank(1);
+            router.setWeights(weights.data());
+            router.setVehicleType(&type);
+            router.setRandomNumberGenerator(&rng);
+            const auto route = router.search(path[0], path[1], gates);
+            // Five straight movements and two unserved passes (7 m and 30 m).
+            const double expected = (metres(path, path.size() - 1) + 37) * weights[0]
+                + 5 * weights[2];
+            std::cout << "OD_CACHE searches=" << router.searches << " cost=" << route.cost()
+                      << " expected=" << expected << '\n';
+            return route.isValid() && route.intersections() == path
+                && std::abs(route.cost() - expected) < 1e-7;
+        }
+
         bool blockFinalApproach(VehicleEV& ev)
         {
             // After actual trip generation, block the last leg for all three
