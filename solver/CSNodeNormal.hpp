@@ -6,6 +6,7 @@
 #define __CS_NODE_NORMAL_HPP__
 
 #include "CSNodeBase.hpp"
+#include <limits>
 
 class ChargerNormal;
 
@@ -26,10 +27,10 @@ public:
     void setCapacity(int capacity) override;
     // kW性能（定格）を設定する
     void setRatingPower(double ratingPower) override;
-    // kW性能（制御値）を設定する
+    // 1台あたりの出力上限 [kW]。0 は停止。
     void setOutPower(double outPower) override;
 
-    // 充電時間を返す -- 経路選択用
+    // 目標までの秒数。目標達成済みは0、未達で給電不能なら正の無限大。
     double chargingTimeForRouting(VehicleEV* ev) const override;
     // 充電料金返す -- 経路選択用
     double priceForRouting() const override;
@@ -51,6 +52,9 @@ protected:
 
     // 普通充電器
     ChargerNormal* _charger {nullptr};
+
+    // 指令なしでは定格を使用。定格変更時も元の指令を保持する。
+    double _powerLimitKW {std::numeric_limits<double>::infinity()};
 
     // --------------------------------------------------
     // 基底クラスのオーバーライド

@@ -232,6 +232,9 @@ protected:
   /// CS探索時の経路探索機準備
   void _prepareRouter(RouterBase* router);
 
+  // 直行・経由で共通の充電時間と料金を経路費用に加える
+  CSCost _costWithCharging(double routeCost, const Intersection* target);
+
 public:
   //--------------------------------------------------
   // CS関連ログ

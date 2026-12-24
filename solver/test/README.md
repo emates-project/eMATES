@@ -1,4 +1,4 @@
-# 経路探索の回帰試験 / Routing regression tests
+# 経路探索と充電の回帰試験 / Routing and charging regression tests
 
 リポジトリのルートから実行する。C++の単体試験は明示的にビルドする。走行試験には Python 3 の標準ライブラリを使う。
 
@@ -100,3 +100,23 @@ For one vehicle expected to finish normally, inherit from `RoutingTestCase` and 
 `strict_routing.py` は初回探索、キャッシュ、反復計算を通常の計算用実行ファイルで確認する。走行中の試験だけは同じディレクトリに置いた試験専用の `strict-routing-driver` を使い、ステップ間で規制を追加するか、到達できない経由地を追加して再探索を要求する。急速充電の試験では充電先を11に固定し、入庫後に11→12の出庫を禁止する場合と許可する場合を比較する。試験用の条件変更は通常の実行ファイルには含まれない。
 
 `strict_routing.py` checks initial searches, cache reuse and repeated runs with the normal batch executable. Only the moving-vehicle tests use the adjacent `strict-routing-driver` to add a restriction or request a reroute via an unreachable waypoint between steps. The fast charging test fixes the charging stop at 11 and compares permitting and blocking 11→12 after arrival. These interventions are confined to the test executable.
+
+## 充電 / Charging
+
+```sh
+cmake --build build --target advmates-calc charging-test -j4
+OMP_NUM_THREADS=1 build/solver/charging-test
+python3 -B solver/test/normal_charging.py build/solver/advmates-calc -v
+```
+
+普通CSの定格と制御指令は1台あたりのkWで、収容台数は同時に充電できる台数を表す。指令がなければ定格を使い、指令があれば定格以下に制限する。目標80%までの予測は秒で返す。目標達成済みは0秒、未達で給電できない場合は正の無限大となる。費用を計算する戦略は重みを掛ける前に給電不能の候補を外す。普通CSが目的地なら、給電できなくても通常の到着処理を行う。
+
+Normal station ratings and commands are in kW per EV. Capacity limits the number of simultaneous users. The rating applies by default and caps an explicit command. The estimate to 80% is in seconds. It returns zero for a met target and positive infinity when energy is needed but unavailable. Cost-based strategies reject unavailable charging before applying weights. An EV can still finish its trip at a normal station without charging.
+
+`charging_fixture.hpp` の `configure` は普通・急速CSに共通で、`EV::prepare` に容量と残量をkWhで渡す。実際に接続する車だけを `addEV` で登録する。`chargeStepJ` は1回の給電による電池増分をJで返す。急速CSで目標に達すると出庫に車線が必要になるため、道路網のない単体試験では目標未満に留める。急速CSの対照は2口各60 kW、残り9 kWhと1 kWhの2台で、待ち時間・所要時間・費用の試験にも利用できる。
+
+Use `configure` in `charging_fixture.hpp` for either station type. Pass capacity and current energy in kWh to `EV::prepare`. Register only actual users with `addEV`. The `chargeStepJ` helper returns the battery gain in joules from one charging step. Stay below the target in isolated fast-port tests because departure needs a lane. The fast control uses two 60 kW ports and EVs needing 9 and 1 kWh. Reuse this setup for duration, waiting and cost tests.
+
+`normal_charging.py` はData1の1→3で収容1・100・200台を比較する。260秒以内に充電完了を確認できるよう、試験用に電池を0.5 kWhとする。滞在時間はトリップ出力の第4列から第6列を引いた値で、入出庫処理を含む。給電できない場合は、実際の入庫がなく目的地に到着することを確認する。
+
+`normal_charging.py` compares capacities of 1, 100 and 200 on Data1 from 1 to 3. A synthetic 0.5 kWh battery allows completion within 260 seconds. Dwell time is trip column 4 minus column 6, including entry and exit processing. With no service, verify arrival without a charging visit.
