@@ -513,6 +513,17 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_zlib(charging-concurrency-test)
     add_test(NAME charging-concurrency COMMAND charging-concurrency-test)
     set_tests_properties(charging-concurrency PROPERTIES LABELS "short;charging" TIMEOUT 60)
+
+    add_executable(astar-queue-test test/astar_queue.cpp)
+    target_link_libraries(astar-queue-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(astar-queue-test)
+    UseModules_target_link_libraries_for_xsadd(astar-queue-test)
+    UseModules_target_link_libraries_for_zlib(astar-queue-test)
+    add_test(NAME astar-queue COMMAND astar-queue-test)
+    set_target_properties(horizontal-expansion-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
+    add_test(NAME horizontal-expansion COMMAND horizontal-expansion-test)
+    set_tests_properties(astar-queue horizontal-expansion
+      PROPERTIES LABELS "short;routing" TIMEOUT 60)
   endif()
 endif()
 

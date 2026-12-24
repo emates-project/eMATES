@@ -19,11 +19,8 @@
 #include <iostream>
 
 using namespace std;
-using BaseStatus    = RouterAStar::NodeStatusAStar;
 using NodeStatus    = RouterAStarHierarchy::NodeStatusAStarHierarchy;
 using Label         = RouterBase::NodeStatusBase::NodeLabel;
-using PriorityQueue = priority_queue<
-    BaseStatus*, std::vector<BaseStatus*>, bool (*)(BaseStatus*, BaseStatus*)>;
 
 //======================================================================
 void RouterAStarHierarchy::initialize(const RoutingNetwork* network)
@@ -321,7 +318,7 @@ void RouterAStarHierarchy::_visitNode(
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
         nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
+        pq.push(nextNode);
         /*
          * 下位ノードがあれば，そのラベルをUPPERLABELEDに変更する
          * 必要がある
@@ -345,11 +342,7 @@ void RouterAStarHierarchy::_visitNode(
         }
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
-        /**
-         * @todo 新たなノードのinsertに変更できないか検討
-         */
-        pq.emplace(nextNode);
-        //pq.insert(nextNode);
+        pq.push(nextNode);
         break;
 
     case Label::UPPERLABELED:
@@ -366,7 +359,7 @@ void RouterAStarHierarchy::_visitNode(
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
         nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
+        pq.push(nextNode);
         break;
 
     case Label::SCANNED:
