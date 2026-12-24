@@ -189,13 +189,10 @@ double RouterAStarHierarchy::_calcEstimatedCost(
     double estimatedCost  = fixedCost;
     double distanceToGoal = _minDistToGoals(nextNode->routingNode());
 
-    // 距離のヒューリスティクスh(n) [m] を加算
-    // Add distance heuristics h(n) [m]
+    // 距離項 / Distance term [m] × [cost/m] = [cost]
     estimatedCost += distanceToGoal * _weights[0];
 
-    // 時間のヒューリスティクスh(n) [s] を加算
-    // Add time heuristics h(n) [s]
-    //   180 [km/h] = 3000 [m/min] = 50 [m/s]
+    // 時間項 / Time term [m] × [cost/s] / 50 [m/s] = [cost] (180 km/h)
     estimatedCost += distanceToGoal * _weights[1] / 50.0;
 
     // 他のヒューリスティクスは0
@@ -227,6 +224,8 @@ double RouterAStarHierarchy::_calcEstimatedCost(
     /**
      * @todo distanceToGoalの正規化について検討
      */
+    // 係数 0.001 [1/m] と距離 [m] の積なので倍率は無次元。
+    // The rank ratio and 0.001 [1/m] × distance [m] are dimensionless.
     double penalty = 0.001 * distanceToGoal * static_cast<double>(rankDiff)
         / _preferredNetworkRank;
 

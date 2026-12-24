@@ -30,9 +30,7 @@ public:
     // 1台あたりの出力上限 [kW]。0 は停止。
     void setOutPower(double outPower) override;
 
-    // 目標までの秒数。目標達成済みは0、未達で給電不能なら正の無限大。
-    double chargingTimeForRouting(VehicleEV* ev) const override;
-    // 充電料金返す -- 経路選択用
+    // 現在枠の価格 / Current price, prices()[0] [as supplied]
     double priceForRouting() const override;
 
     // --------------------------------------------------

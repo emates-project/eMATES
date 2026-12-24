@@ -515,14 +515,13 @@ void VehicleGeneratorBuilder::_setUpRandomGeneratingTable()
 void VehicleGeneratorBuilder::_readVehicleRoutingParams()
 {
     /*
-     * 経路探索の効用関数の計算に用いられる重みを定義する
-     *   vector<double>で定義し，順に距離，時間，直進回数，左折回数，
-     *   右折回数にかかる重みを表す
+     * RoutingParamIndex の順に7列の重みを単位変換せずに読み込む。
+     * 距離 [m]、走行時間 [s]、直進・左折・右折 [各0/1]、
+     * 自車の充電時間 [s]、CS価格 [設定元の単位] に対する係数。
      *
-     * Define weights used to calculate utility function of routing
-     *   Defined as vector<double> and represent weights for distance,
-     *   time, number of straight driving, number of left turns, and
-     *   number of right turns, orderly. 
+     * Read seven weights in RoutingParamIndex order without conversion.
+     * They apply to distance [m], travel time [s], straight/left/right
+     * flags [0/1 each], charging time [s] and price [as supplied].
      */
     GVManager&    gv    = AppMates::getGVManager();
     string        fname = gv.getString("VEHICLE_ROUTE_PARAM_FILE");

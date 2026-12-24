@@ -274,19 +274,17 @@ void RoutingLink::setInitialCosts()
      */
     double costs[VEHICLE_ROUTING_PARAMETER_SIZE];
 
-    // 距離
-    // Length
+    // 走行距離 / Travel distance [m]
     costs[toUnderlying(RoutingParamIndex::DISTANCE)]
         = static_cast<double>(_length);
 
-    // 時間
-    // Time
+    // 初期走行時間 / Initial travel time [s]
     // 120[km/h] = 2000[m/min] = 100/3[m/sec]
     costs[toUnderlying(RoutingParamIndex::TIME)]
         = static_cast<double>(_length) * 3.0 / 100.0;
 
-    // 直進
-    // Going straight
+    // 直進・左右折は各0/1。上位リンクでは下位リンクの論理和。
+    // Each movement is a flag [0/1], combined by OR on higher ranks.
     costs[toUnderlying(RoutingParamIndex::STRAIGHT)]
         = (_includesStraightDriving ? 1.0 : 0.0);
 
@@ -300,7 +298,8 @@ void RoutingLink::setInitialCosts()
     costs[toUnderlying(RoutingParamIndex::RIGHT_TURN)]
         = (_includesRightTurn ? 1.0 : 0.0);
 
-    // [EV] CS関連コストはゼロ
+    // 充電時間と価格はCS候補ごとに評価するため、道路リンク上は両方0。
+    // Service time and price are evaluated per CS candidate. Both are zero here.
     costs[toUnderlying(RoutingParamIndex::CS_TIME)] = 0;
     costs[toUnderlying(RoutingParamIndex::CS_YEN)] = 0;
 

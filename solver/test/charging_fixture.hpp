@@ -2,6 +2,7 @@
 
 #include "../AppMates.hpp"
 #include "../CSNodeBase.hpp"
+#include "../CSNodeFast.hpp"
 #include "../GVInitializer.hpp"
 #include "../GVManager.hpp"
 #include "../RandomSeedManager.hpp"
@@ -50,6 +51,33 @@ namespace charging_test
             const double before = batteryRemain();
             static_cast<VehicleEVActor*>(_actor.get())->charge();
             return batteryRemain() - before;
+        }
+    };
+
+    // A pair of occupied ports with 9 and 1 kWh remaining, in either order.
+    // The optional waiting EV needs 1 kWh. Requesters are never registered.
+    struct FastPorts
+    {
+        CSNodeFast station {"000019", "1111", nullptr};
+        EV first, second, waiter;
+
+        FastPorts()
+        {
+            configure(station, 2, 60);
+        }
+
+        void fill(bool reverse = false)
+        {
+            first.prepare(station, 50, reverse ? 39 : 31);
+            second.prepare(station, 50, reverse ? 31 : 39);
+            station.addEV(&first);
+            station.addEV(&second);
+        }
+
+        void enqueue()
+        {
+            waiter.prepare(station, 50, 39);
+            station.addEV(&waiter);
         }
     };
 

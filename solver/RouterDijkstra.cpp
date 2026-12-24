@@ -212,6 +212,8 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
 double RouterDijkstra::_calcCost(
     NodeStatus* presentNode, const RoutingLink* link)
 {
+    // 累積費用 [cost] に各項の重み付き和と固定ペナルティ [cost] を加える。
+    // Add the weighted link inputs and fixed CS penalty to the path cost [cost].
     double cost = presentNode->cost();
     for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
     {

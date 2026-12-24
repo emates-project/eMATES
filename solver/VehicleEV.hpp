@@ -18,7 +18,8 @@ public:
 
 protected:
 
-  // CS探索時のコスト無限大とみなす値
+  // CS候補の評価値の上限。到達不能・給電不能にも使用する。
+  // Score ceiling and sentinel for unavailable candidates.
   constexpr static double MAX_COST = 1e10;
 
   //--------------------------------------------------
@@ -186,12 +187,13 @@ public:
   // 挙動・行動関連
 
 public:
-  // 経路コスト、CS充電時間コスト、CS充電料金コスト
+  // search CS ログの各項。[cost] は RoutingParamIndex の重みで決まる一般化費用。
+  // Logged search CS terms. The routing weights define the unit [cost].
   struct CSCost{
-    double route;
-    double chargeTime;
-    double yen;
-    double waiting;
+    double route;      // 経路 / Route [cost], EUCLID [m], RANDOM [無次元 / dimensionless]
+    double chargeTime; // 自車の充電 / ChgTime [cost] = [s] × CS_TIME [cost/s]
+    double yen;        // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
+    double waiting;    // 未換算の待ち / Wait [simulation steps]
     CSCost(double route_, double chargeTime_, double yen_, double waiting_) :
         route(route_), chargeTime(chargeTime_), yen(yen_), waiting(waiting_){}
   };

@@ -6,7 +6,6 @@
 
 #include "AppMates.hpp"
 #include "VehicleEV.hpp"
-#include "VehicleEVBodyProperty.hpp"
 #include "GVManager.hpp"
 #include "Charger.hpp"
 #include <algorithm>
@@ -23,7 +22,6 @@ CSNodeNormal::CSNodeNormal(const string& id,
                 RoadMap* parent)
     : CSNodeBase(id, type, parent)
 {
-    _ratingPower = _outPower = 0.0;
 }
 
 //======================================================================
@@ -100,27 +98,6 @@ void CSNodeNormal::setOutPower(double outPower)
 {
     _powerLimitKW = std::isfinite(outPower) ? std::max(0.0, outPower) : 0.0;
     _outPower = std::min(_ratingPower, _powerLimitKW);
-}
-
-//======================================================================
-double CSNodeNormal::chargingTimeForRouting(VehicleEV* ev) const
-{
-    const double batteryCapacityWs
-        = static_cast<const VehicleEVBodyProperty*>(ev->body())
-        ->batteryCapacityWs();
-    // SOC() clamps the live battery. This estimate must be read-only.
-    const double requiredJ = 0.8 * batteryCapacityWs
-        - std::max(0.0, ev->batteryRemain());
-    if (requiredJ <= 0)
-    {
-        return 0.0;
-    }
-    const double powerW = outPower() * 1000.0;
-    if (!_charger || capacity() <= 0 || powerW <= 0)
-    {
-        return std::numeric_limits<double>::infinity();
-    }
-    return requiredJ / powerW;
 }
 
 //======================================================================

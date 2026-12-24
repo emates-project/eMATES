@@ -29,12 +29,10 @@ public:
     // kW性能（制御値）を設定する
     void setOutPower(double outPower) override;
 
-    // 充電時間を返す -- 経路選択用
-    double chargingTimeForRouting(VehicleEV* ev) const override;
-    // 充電料金返す -- 経路選択用
+    // 全口の現在枠の平均価格 / Mean of prices()[0] over ports [as supplied]
     double priceForRouting() const override;
 
-    // 推定待ち時間を返す
+    // 推定待ち時間 / Estimated wait [simulation steps]
     double estimatedWaitingTime() const override
     {
         return _estimatedWaitingTime;
@@ -68,7 +66,7 @@ protected:
     // 急速充電器
     std::vector<ChargerFast*> _chargers{};
 
-    // 推定待ち時間
+    // 推定待ち時間 / Estimated wait [simulation steps]
     double _estimatedWaitingTime {0};
 
     // --------------------------------------------------
