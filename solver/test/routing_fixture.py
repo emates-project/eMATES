@@ -44,6 +44,7 @@ class Simulation(NamedTuple):
     trip_bytes: Optional[bytes]
     observations: Optional[list]
     events: Optional[list]
+    cache: Optional[bytes]
 
 
 def run_case(exe, **options):
@@ -54,7 +55,8 @@ def run_case(exe, **options):
 
 def simulate(exe, *, probabilities=(), sections=(), turns=(),
              vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
-             observe=False, trip_output=True, ev_capacity_kwh=None, init=()):
+             observe=False, trip_output=True, ev_capacity_kwh=None, init=(),
+             cache_input=None, write_cache=False):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -91,6 +93,15 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         write("vehicleRoutingProbability.txt", probabilities)
         write("trafficControlSection.txt", sections)
         write("trafficControlIntersection.txt", turns)
+        cache_path = case / "cache" / "route.txt"
+        if cache_input is not None or write_cache:
+            # Only static routes are exported. Keep weights and rank fixed
+            # so separate solver processes generate the same key.
+            cache_path.parent.mkdir(exist_ok=True)
+            write("vehicleRoutingParam.txt", ("1,0,0,0,0,0,0",))
+            write("vehicleRoutingPrefRank.txt", ("1,1",))
+            if cache_input is not None:
+                cache_path.write_bytes(cache_input)
         write("trafficCounter.txt", [
             f"{i},{a},{b},50,30000" for i, (a, b) in enumerate(DIRECTIONS, 1)
         ])
@@ -99,7 +110,8 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
             [exe, "-d", tmp + "/", "-r", "1", "-c", "1", "-t", str(duration_ms),
              "-s", "-L" if trip_output else "-l", "--output-monitor-d",
              "--no-generate-random-vehicle",
-             "--no-cache-routing-read", "--no-cache-routing-write",
+             "--cache-routing-read" if cache_input is not None else "--no-cache-routing-read",
+             "--cache-routing-write" if write_cache else "--no-cache-routing-write",
              "--cache-routing-probability", str(cache_probability)],
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=75,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -132,7 +144,8 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
             return None
 
         return Simulation(trips, sorted(passages), process.stdout, trip_bytes,
-                          read_csv("routeObservations.csv"), read_csv("routeEvents.csv"))
+                          read_csv("routeObservations.csv"), read_csv("routeEvents.csv"),
+                          cache_path.read_bytes() if write_cache else None)
 
 
 class RoutingTestCase(unittest.TestCase):

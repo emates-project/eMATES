@@ -16,14 +16,15 @@
  *
  * 探索の展開時にリンクを確定的でなく確率的にたどらせることで，
  * 同一の探索クエリの結果が1つの経路に集中しないようにする．
- * ただしキャッシュが適用される際にはここで設定された確率が無視される．
+ * キャッシュ利用時にも始点とゴール進入候補の確率を確認する．
+ * 経路内部の確率は再評価しない．
  *
  * @~english  Struct storing route usage probability by vehicle type
  *
  * By following links stochastically rather than deterministically
  * when search expands, results of the same search query are not
- * concentrated in one route. However, the probabilities set here are
- * ignored when route caches are applied.
+ * concentrated in one route. Cache reuse checks probabilities on
+ * the start and goal approaches, without replaying the interior.
  * 
  * @~ @ingroup Routing 
  */

@@ -190,19 +190,24 @@ Route RouterBase::search(
         _findStartNode(leadIntersection, startIntersection);
         assert(_startNode);
         _beginLeg(previousApproach);
+        // 後続の経由地に応じた進入方向の制約はキャッシュ利用時も共通．
+        // The next gate constrains the approach even on a cache hit.
+        _findGoalNodes(goalIntersection, gates, i);
+        const auto approaches = _cacheableApproaches();
         RouteCacheContainer* routeCacheContainer
             = const_cast<Intersection*>(leadIntersection)
                   ->routeCacheContainer();
 
         // キャッシュの利用
         // Use cache
-        if (_rng->uniform() < AppMates::getGVManager().getNumeric(
-                "VEHICLE_CACHE_ROUTING_PROBABILITY"))
+        const bool tryCache = _rng->uniform() < AppMates::getGVManager().getNumeric(
+            "VEHICLE_CACHE_ROUTING_PROBABILITY");
+        if (tryCache && !approaches.empty())
         {
             Route cachedRoute;
             bool  isCacheFound = _loadCache(
                 routeCacheContainer, leadIntersection,
-                startIntersection, goalIntersection, cachedRoute);
+                startIntersection, goalIntersection, approaches, cachedRoute);
 
             // キャッシュを利用できた場合は探索を行う必要はない
             // No need to routing if any route caches are available
@@ -213,10 +218,6 @@ Route RouterBase::search(
                 continue;
             }
         }
-
-        // ゴールノードの決定
-        // Determine goal nodes
-        _findGoalNodes(goalIntersection, gates, i);
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 経路探索の実行
@@ -280,11 +281,14 @@ Route RouterBase::search(
          * Save this search result
          *   Note that route stores all search results so far
          */
-        Route subRoute;
-        subRoute.addIntersections(intersections, gateCost); // [EV] cost追加
-        _saveCache(
-            routeCacheContainer, leadIntersection, startIntersection,
-            *(intersections.rbegin()), subRoute);
+        if (!approaches.empty() && intersections.size() >= 2)
+        {
+            Route subRoute;
+            subRoute.addIntersections(intersections, gateCost);
+            _saveCache(
+                routeCacheContainer, leadIntersection, startIntersection,
+                intersections.back(), subRoute);
+        }
     }
 
     // 属性を元に戻す
@@ -383,6 +387,41 @@ bool RouterBase::_canAcceptGoal(const RoutingNode* node)
     const bool accepted = sample && draw <= probability;
     _approaches.push_back({approach, draw, accepted});
     return accepted;
+}
+
+//======================================================================
+vector<const Intersection*> RouterBase::_cacheableApproaches() const
+{
+    // 前区間から引き継ぐ抽選値を使った転向判定は通常探索に任せる．
+    // A cached leg cannot evaluate the outgoing turn with a carried draw.
+    if (!_startNode->permitsPassing(*_vehicleType)
+        || _startNode->probability(*_vehicleType) != 1.0)
+    {
+        return {};
+    }
+
+    vector<const Intersection*> origins;
+    origins.reserve(_goalNodes.size());
+    for (const auto* node : _goalNodes)
+    {
+        if (!node->permitsPassing(*_vehicleType))
+        {
+            continue;
+        }
+        const double p = node->probability(*_vehicleType);
+        if (p <= 0.0)
+        {
+            continue;
+        }
+        // 確率1の迂回路だけを再利用すると中間確率の候補が試されない．
+        // Reusing only a deterministic detour would suppress a stochastic choice.
+        if (p != 1.0)
+        {
+            return {};
+        }
+        origins.push_back(node->section()->intersection(!node->isUp()));
+    }
+    return origins;
 }
 
 //======================================================================
@@ -539,10 +578,11 @@ vector<const Intersection*> RouterBase::_convertNodesToIntersections(
 bool RouterBase::_loadCache(
     RouteCacheContainer* container, const Intersection* from,
     const Intersection* next, const Intersection* goal,
+    const vector<const Intersection*>& approaches,
     Route& result_route) const
 {
     RouteKeyBase key(*_vehicleType, _weights, from, next, goal);
-    return container->searchRouteCache(_id, &key, result_route);
+    return container->searchRouteCache(_id, &key, approaches, result_route);
 }
 
 //======================================================================

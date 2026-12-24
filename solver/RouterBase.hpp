@@ -312,6 +312,12 @@ protected:
     bool _canAcceptGoal(const RoutingNode* node);
 
     /**
+     * @~japanese 再利用可能な進入元の集合を返す．空なら通常探索を行う．
+     * @~english  Return eligible approach origins. An empty list requires a search.
+     */
+    std::vector<const Intersection*> _cacheableApproaches() const;
+
+    /**
      * @~japanese 水平展開の始点単路とリンクの通行規制・探索確率を判定する．
      * @~english  Check access and sampling for the source section and horizontal link.
      */
@@ -358,6 +364,7 @@ protected:
     virtual bool _loadCache(
         RouteCacheContainer* container, const Intersection* from,
         const Intersection* next, const Intersection* goal,
+        const std::vector<const Intersection*>& approaches,
         Route& result_route) const;
 
     /**

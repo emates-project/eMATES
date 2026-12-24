@@ -17,7 +17,6 @@
 #include <fstream>
 #include <cassert>
 #include <cstdlib>
-#include <algorithm>
 #include <climits>
 
 using namespace std;
@@ -95,7 +94,7 @@ void RouteCacheContainer::addRouteCache(
     // Check if the same cache is already stored.
     for (auto itr : _components)
     {
-        if (itr->equals(const_cast<RouteKeyBase*>(key), route))
+        if (itr->equals(const_cast<RouteKeyBase*>(key), route) && itr->count() > 0)
         {
             // 見つかった場合，使用回数をカウントアップする．
             // If found, count up the number of uses.
@@ -135,25 +134,41 @@ void RouteCacheContainer::addRouteCache(
 
 //======================================================================
 bool RouteCacheContainer::searchRouteCache(
-    const std::string& userId, RouteKeyBase* key, Route& result_route)
+    const std::string& userId, RouteKeyBase* key,
+    const vector<const Intersection*>& approaches, Route& result_route)
 {
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // コピーする候補を収集する．
     // Collect candidates to copy.
     vector<RouteCache*> candidates;
     vector<int>         candCounts;
-    int                 sumCounts = 0;
-    candidates.clear();
-    candCounts.clear();
+    long long           sumCounts = 0;
 
     for (auto itr : _components)
     {
-        if (itr->hasEqualKey(key))
+        if (!itr->hasEqualKey(key))
         {
-            candidates.push_back(itr);
-            candCounts.push_back(itr->count());
-            sumCounts += itr->count();
+            continue;
         }
+        const int count = itr->count();
+        if (count <= 0)
+        {
+            continue;
+        }
+        // 回数補正・抽選・並べ替えの前に今回の進入条件を適用する．
+        // Filter before scaling counts, drawing or reordering any entries.
+        const auto& route = itr->route();
+        const auto& path = route.intersections();
+        if (!route.isValid() || path.size() < 2 || path.front() != key->start()
+            || path.back() != key->goal()
+            || find(approaches.begin(), approaches.end(), path[path.size() - 2])
+                   == approaches.end())
+        {
+            continue;
+        }
+        candidates.push_back(itr);
+        candCounts.push_back(count);
+        sumCounts += count;
     }
     if (candidates.empty())
     {
@@ -162,7 +177,7 @@ bool RouteCacheContainer::searchRouteCache(
         return false;
     }
 
-    if (sumCounts > INT_MAX / 2)
+    while (sumCounts > INT_MAX / 2)
     {
         sumCounts = 0;
         /*
@@ -175,14 +190,14 @@ bool RouteCacheContainer::searchRouteCache(
         {
             candidates[i]->divideCountBy(2);
             candCounts[i] = candidates[i]->count();
-            sumCounts += candidates[i]->count();
+            sumCounts += candCounts[i];
         }
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // コピーするキャッシュを決定する．
     // Decide which cache to copy.
-    int rnd   = _rng.uniform(sumCounts);
+    int rnd   = _rng.uniform(static_cast<int>(sumCounts));
     int index = 0;
     while (true)
     {
@@ -201,12 +216,6 @@ bool RouteCacheContainer::searchRouteCache(
     // 経路のコピー
     // Copy route
     const Route& route = candidates[index]->route();
-    if (route.intersections().size() < 2)
-    {
-        // 不正な経路
-        // Invalid route
-        return false;
-    }
     result_route.clearIntersections();
     result_route = route;
 
