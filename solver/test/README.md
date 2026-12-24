@@ -2,19 +2,21 @@
 
 リポジトリのルートから実行する。C++の単体試験は明示的にビルドする。走行試験には Python 3 の標準ライブラリを使う。
 
-Run from the repository root. Build the C++ unit test explicitly. The simulation tests use the Python 3 standard library.
+Run from the repository root. Build the C++ unit tests explicitly. The simulation tests use the Python 3 standard library.
 
 ```sh
 cmake -S . -B build -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test horizontal-expansion-test -j4
+cmake --build build --target advmates-calc routing-probability-test vehicle-restriction-test horizontal-expansion-test cache-approach-test -j4
 build/solver/routing-probability-test
 build/solver/vehicle-restriction-test
 build/solver/horizontal-expansion-test
+build/solver/cache-approach-test
 python3 -B solver/test/routing_probability.py build/solver/advmates-calc -v
 python3 -B solver/test/vehicle_restriction.py build/solver/advmates-calc -v
 python3 -B solver/test/route_observation.py build/solver/advmates-calc -v
 python3 -B solver/test/base_rank.py build/solver/advmates-calc -v
 python3 -B solver/test/goal_approach.py build/solver/advmates-calc -v
+python3 -B solver/test/cache_approach.py build/solver/advmates-calc -v
 ```
 
 車種制限の単体試験では、3つの規則を左右どちらから合成しても個別判定の論理積に一致することを確認する。走行試験では単路同士、転向同士、単路と転向の組合せを調べる。1つの規則の中では許可リストが優先される。
@@ -41,6 +43,16 @@ In a fresh search, check the vehicle type and routing probability on the incomin
 
 `horizontal-expansion-test` checks draw counts, revisits, a stricter outgoing probability and an isolated start that is also the goal in all three routers. `goal_approach.py` exercises one or both approaches to waypoint 13, the only approach to destination 2 and a repeated waypoint. When all candidates fail, compare the search failure event with the failed leg in the log. These tests exclude subsequent vehicle fallback decisions and checks on cache hits.
 
+### キャッシュの再利用 / Route cache reuse
+
+メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。経路内部の全単路や費用は再評価しない。
+
+In-memory and reloaded routes use the same approach directions as a fresh search. Exclude the direction from the next gate, preserving the A→B→A exception. Filter vehicle restrictions and zero probabilities before sampling by use count. If the starting section or any permitted approach has an intermediate probability, bypass lookup and storage for that leg. This keeps a deterministic detour from suppressing another candidate's draw and preserves the draw carried across a waypoint. Interior sections and costs are not re-evaluated.
+
+`cache-approach-test` は3方式で候補の選別と利用回数を検査する。`cache_approach.py` では1台目に経由地13、2台目に13・14を指定する。2台目は再利用の有無にかかわらず22→13から進入する。指定を逆にすると2台目は通常探索で14→13、再利用時には合法な22→13を通る。別プロセスから読み込んだ経路でも通過順・探索失敗・保存後の利用回数を照合する。
+
+`cache-approach-test` checks filtering and use counts in all three routers. In `cache_approach.py`, the first vehicle visits 13 and the second visits 13 then 14. The second vehicle must enter via 22→13 with or without reuse. Reverse the requests and it takes 14→13 on a fresh search but reuses the legal 22→13 detour on a hit. Reload tests check directed passages, search failures and saved counts across solver processes.
+
 ## 走行条件の追加 / Adding scenarios
 
 `routing_fixture.run_case` は一時ディレクトリに道路網を作り、既定では車種 2-1 の1台を 1 から 2 へ走らせる。直進は 10→11→12→14→13、迂回は 10→21→22→13。シードとスレッド数は1に固定し、経路キャッシュの読み書きとメモリ上の再利用を既定で無効にする。
@@ -53,6 +65,8 @@ In a fresh search, check the vehicle type and routing probability on the incomin
 | `probabilities` | `vehicleRoutingProbability.txt` |
 | `sections` | `trafficControlSection.txt` |
 | `turns` | `trafficControlIntersection.txt` |
+| `cache_probability` | メモリ上の再利用確率 / In-memory reuse probability |
+| `cache_input`, `write_cache` | `cache/route.txt` の入力バイト列と出力フラグ。出力は `simulate(...).cache` / Input bytes and output flag for `cache/route.txt`. Access output via `simulate(...).cache`. |
 
 ```python
 from routing_fixture import run_case

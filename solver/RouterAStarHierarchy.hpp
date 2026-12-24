@@ -101,6 +101,7 @@ protected:
     virtual bool _loadCache(
         RouteCacheContainer* container, const Intersection* from,
         const Intersection* next, const Intersection* goal,
+        const std::vector<const Intersection*>& approaches,
         Route& result_route) const override;
 
     virtual void _saveCache(

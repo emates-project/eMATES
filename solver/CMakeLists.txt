@@ -406,6 +406,14 @@ UseModules_target_link_libraries_for_matesutil(horizontal-expansion-test)
 UseModules_target_link_libraries_for_xsadd(horizontal-expansion-test)
 UseModules_target_link_libraries_for_zlib(horizontal-expansion-test)
 
+add_executable(cache-approach-test EXCLUDE_FROM_ALL
+  test/cache_approach.cpp
+  )
+target_link_libraries(cache-approach-test ${LIBMATES})
+UseModules_target_link_libraries_for_matesutil(cache-approach-test)
+UseModules_target_link_libraries_for_xsadd(cache-approach-test)
+UseModules_target_link_libraries_for_zlib(cache-approach-test)
+
 SetPaths_set_matesgl()
 
 if(BUILD_MATES_SIM)

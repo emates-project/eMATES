@@ -161,11 +161,12 @@ bool RouterAStarHierarchy::generateRouteCache(
 bool RouterAStarHierarchy::_loadCache(
     RouteCacheContainer* container, const Intersection* from,
     const Intersection* next, const Intersection* goal,
+    const vector<const Intersection*>& approaches,
     Route& result_route) const
 {
     RouteKeyHierarchy key(
         *_vehicleType, _preferredNetworkRank, _weights, from, next, goal);
-    return container->searchRouteCache(_id, &key, result_route);
+    return container->searchRouteCache(_id, &key, approaches, result_route);
 }
 
 //======================================================================

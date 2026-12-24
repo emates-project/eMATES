@@ -85,11 +85,12 @@ public:
         const std::string& userId, const RouteKeyBase* key, const Route& route);
 
     /**
-     * @~japanese @p key を持つ経路のキャッシュを検索する
-     * @~english  Search route cache with @p key
+     * @~japanese @p key と許容進入元 @p approaches に合う経路を抽選する．
+     * @~english  Sample routes matching @p key and allowed origins @p approaches.
      */
     bool searchRouteCache(
-        const std::string& userId, RouteKeyBase* key, Route& result_route);
+        const std::string& userId, RouteKeyBase* key,
+        const std::vector<const Intersection*>& approaches, Route& result_route);
 
     /**
      * @~japanese キャッシュを更新する
