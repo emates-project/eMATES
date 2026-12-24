@@ -100,9 +100,6 @@ void TrafficCounterWriter::writeRecords(
                       << "," << itr_r->startId() << "," << itr_r->goalId()
                       << "," << itr_r->velocity() << endl;
             }
-            // 出力した情報のクリア
-            // Clear output records
-            itr->clearRecords();
         }
 
         fout->close();
