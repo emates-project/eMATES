@@ -36,6 +36,20 @@ Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms).
 
 `station-flow` monitors mandatory gates throughout each run. `station-passage` and `normal_charging.py` also compare EV trip columns 14 and 15 with the requested origin and destination.
 
+### 充電候補の経路試算 / Charging route trials
+
+`charging-routes` は走行中の1→10から、12または21で充電する案と直行案を、必須経由地13と終点2まで試算する。規制、探索確率0、直行案だけが13から先に進めない場合、発車後の終点進入禁止、希望階層0を区別する。候補の棄却で目的地・経由地・通過位置・充電先・車両の乱数状態が変わらないことを検査する。
+
+`charging-routes` starts on 1→10 and checks proposals via 12, via 21 and direct, all through mandatory waypoint 13 to destination 2. Cases cover restrictions, zero search probability, a trapped approach to 13 on the direct proposal alone, a final approach closed after departure and invalid rank zero. Rejection must preserve the destination, gates, progress, target and vehicle random state.
+
+試算ではキャッシュを読み書きせず、全区間を1回で探索する。`COST` は候補までの累積費用、合計費用の戦略は終点までの費用を使う。経路探索に失敗しただけでは電池不足と判定しない。
+
+Each proposal searches all legs in one pass without reading or writing the route cache. `COST` uses the prefix cost to the candidate and sum strategies use the cost to the destination. A failed route search alone cannot establish battery infeasibility.
+
+```sh
+(cd build-tests && ctest -R '^charging-routes$' --output-on-failure)
+```
+
 ### 急速CSの入出庫と道路観測 / Fast-station visits and road observations
 
 独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。

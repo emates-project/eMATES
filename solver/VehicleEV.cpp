@@ -3,6 +3,8 @@
  * All Rights Reserved
  * ****************************************************************** */
 #include "CSNodeBase.hpp"
+#include "CSNodeFast.hpp"
+#include "Section.hpp"
 #include "VehicleEV.hpp"
 #include "VehicleEVActor.hpp"
 #include "VehicleEVBodyProperty.hpp"
@@ -169,33 +171,163 @@ double VehicleEV::CSCost::total() const
 }
 
 //======================================================================
-Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
+bool VehicleEV::_canKeepChargingRoute(
+    const Intersection* rear, const Intersection* front) const
 {
-    // 探索対象CSの集合
-    std::vector<CSNodeBase*> csNodes = _location.roadMap()->csNodesFast();
-    std::vector<Intersection*> candidates(csNodes.begin(), csNodes.end());
-
-    // 目的地直行も考慮する（ランダム戦略以外）
-    if (callback != &VehicleEV::evalByRandom){
-        Intersection* destination = const_cast<Intersection*>(_globalRoute.goal());
-        candidates.push_back(destination);
+    const auto& active = _globalRoute.route();
+    const auto& path = active.intersections();
+    const int pos = _globalRoute.lastPassedIntersectionIndex();
+    if (!rear || !front || !active.isValid() || pos < 0
+        || pos + 1 >= static_cast<int>(path.size())
+        || path[pos] != rear || path[pos + 1] != front
+        || path.back() != _globalRoute.goal())
+    {
+        return false;
     }
 
-    const Intersection* rear = _location.intersection();
-    const Intersection* front = _location.section()->anotherIntersection(rear);
-
-    // 経路選択器を取得
-    // Get router
-    RouterBase* router = AppMates::getRouterManager().assignRouter();
-
-    // 現在地からのGV最小のCSを選択
-    double bestCost = MAX_COST;
-    Intersection* bestCS = nullptr;
-    for(Intersection* cs : candidates)
+    // 既存経路の未走行部分だけを確認し、確率条件を再抽選しない。
+    // Check the remaining path without resampling previously accepted roads.
+    const auto gates = _globalRoute.gatesForChargingStop(front, targetCS());
+    auto next = gates.begin();
+    for (size_t i = pos + 1; i < path.size(); ++i)
     {
-        // 各CSの評価値はコールバックで計算
-        // この中でrouter->search()が呼ばれるため、routerの内部状態はリセットされる
-        const CSCost costs = (this->*callback)(router, rear, front, cs);
+        const auto* to = path[i];
+        const auto* via = path[i - 1];
+        const auto* from = i > size_t(pos + 1) ? path[i - 2] : nullptr;
+        const auto* section = via->nextSection(to);
+        const auto* station = dynamic_cast<const CSNodeFast*>(via);
+        const bool turnaround = station && station->deadend() && via == targetCS()
+            && from == to;
+        if (!section || section->entryRestriction(from, via, *_body->type())
+            || (from && !turnaround && !via->hasValidPath(from, to)))
+        {
+            return false;
+        }
+        if (next != gates.end() && *next == to)
+        {
+            ++next;
+        }
+    }
+    // 探索の起点と終点が同じ場合は1回の到着でよい。
+    // A terminal approach can be both the anchor and the final gate.
+    return next == gates.end() || (gates.size() == 2 && front == gates.back());
+}
+
+//======================================================================
+VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
+    RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
+    const Intersection* front, const Intersection* target)
+{
+    ChargingRouteTrial result;
+    if (!target || !rear || !front || _preferredNetworkRank <= 0
+        || !rear->nextSection(front) || front->direction(rear) < 0
+        || !front->numIn(front->direction(rear)))
+    {
+        return result;
+    }
+    auto gates = _globalRoute.gatesForChargingStop(front, target);
+    if (gates.size() < 2)
+    {
+        return result;
+    }
+    _prepareRouter(router);
+    router->setRandomNumberGenerator(&samples);
+    std::vector<double> costs;
+    const Route route = router->searchTrial(rear, front, gates, costs);
+    const auto& path = route.intersections();
+    // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
+    // No detailed diagnosis is available for a generic search failure.
+    if (!route.isValid() || path.size() < 2 || path[0] != rear || path[1] != front
+        || path.back() != _globalRoute.goal() || !std::isfinite(route.cost()))
+    {
+        result.status = ChargingRouteTrial::Status::NoRoute;
+        return result;
+    }
+    const auto stop = target == gates.back() ? gates.end() - 1
+        : std::find(gates.begin(), gates.end(), target);
+    if (stop == gates.end() || costs.size() != gates.size())
+    {
+        return result;
+    }
+    result.costToTarget = costs[stop - gates.begin()];
+    result.status = ChargingRouteTrial::Status::Valid;
+    result.target = target;
+    result.gates = std::move(gates);
+    result.route = route;
+    return result;
+}
+
+//======================================================================
+VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
+    const Intersection* rear, const Intersection* front, const Intersection* target)
+{
+    RandomNumberGenerator samples;
+    samples.setEngine(new auto(_rng.engine()));
+    auto& manager = AppMates::getRouterManager();
+    auto* router = manager.assignRouter();
+    auto result = _trialChargingRoute(router, samples, rear, front, target);
+    manager.releaseRouter(router);
+    result.canKeepCurrent = _canKeepChargingRoute(rear, front);
+    return result;
+}
+
+//======================================================================
+Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
+{
+    const auto* rear = _location.intersection();
+    const auto* front = _location.section()->anotherIntersection(rear);
+    return const_cast<Intersection*>(selectChargingRoute(callback, rear, front).target);
+}
+
+//======================================================================
+VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
+    CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front)
+{
+    ChargingRouteTrial best;
+    if (!callback)
+    {
+        best.canKeepCurrent = _canKeepChargingRoute(rear, front);
+        return best;
+    }
+    const auto& stations = _location.roadMap()->csNodesFast();
+    std::vector<const Intersection*> candidates(stations.begin(), stations.end());
+    if (callback != &VehicleEV::evalByRandom
+        && std::find(candidates.begin(), candidates.end(), _globalRoute.goal()) == candidates.end())
+    {
+        candidates.push_back(_globalRoute.goal());
+    }
+
+    // 道路の確率条件と候補選択の乱数を分ける。経路のない候補は抽選しない。
+    // Sample road availability separately. Reject infeasible plans before scoring.
+    RandomNumberGenerator samples;
+    samples.setEngine(new auto(_rng.engine()));
+    auto& manager = AppMates::getRouterManager();
+    RouterBase* router = manager.assignRouter();
+    double bestCost = MAX_COST;
+    best.status = ChargingRouteTrial::Status::Unavailable;
+    for (const auto* cs : candidates)
+    {
+        const auto trial = _trialChargingRoute(router, samples, rear, front, cs);
+        CSCost costs(MAX_COST);
+        if (!trial.valid())
+        {
+            if (!best.valid())
+            {
+                best.status = trial.status;
+            }
+        }
+        else if (callback == &VehicleEV::evalByRandom || callback == &VehicleEV::evalByEuclid)
+        {
+            costs = (this->*callback)(router, rear, front, cs);
+        }
+        else
+        {
+            const auto strategy = callback == &VehicleEV::evalByCost ? CostStrategy::COST
+                : callback == &VehicleEV::evalBySumCost ? CostStrategy::SUM_COST
+                                                       : CostStrategy::WAITING_SUM_COST;
+            costs = _costWithCharging(strategy == CostStrategy::COST
+                ? trial.costToTarget : trial.route.cost(), cs, strategy);
+        }
         const double cost = costs.total();
         cout << "search CS"
             << " veh " << id() << " CS " << cs->id()
@@ -206,21 +338,21 @@ Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
             << " Wait " << costs.waiting
             << ") ChargeSeconds " << costs.chargeSeconds
             << " WaitCost " << costs.waitCost << endl;
-        if (bestCost > cost)
+        if (cost < bestCost)
         {
             bestCost = cost;
-            bestCS = cs;
+            best = trial;
         }
     }
-
-    // 経路選択器を返却
-    // Return path router
-    AppMates::getRouterManager().releaseRouter(router);
-
+    manager.releaseRouter(router);
+    if (!best.valid())
+    {
+        best.canKeepCurrent = _canKeepChargingRoute(rear, front);
+    }
     cout << "selected CS Veh: " << id()
-        << " CS: " << (bestCS ? bestCS->id() : "nullpt")
+        << " CS: " << (best.target ? best.target->id() : "nullpt")
         << " Cost: " << bestCost << endl;
-    return bestCS;
+    return best;
 }
 
 //======================================================================
@@ -236,7 +368,6 @@ void VehicleEV::_prepareRouter(RouterBase* router)
     {
         routerAStarHierarchy->setPreferredNetworkRank(_preferredNetworkRank);
     }
-    router->setRandomNumberGenerator(&_rng);
 }
 
 //======================================================================
@@ -282,35 +413,15 @@ VehicleEV::CSCost VehicleEV::_routeCost(
     RouterBase* router, const Intersection* rear, const Intersection* front,
     const Intersection* target, CostStrategy strategy)
 {
-    // COST は候補まで、合計費用は必須経由地を含めて目的地まで評価する。
-    // COST ends at the candidate. Sum strategies retain all mandatory stops.
-    auto gates = _globalRoute.gatesForChargingStop(front, target);
-    if (gates.size() < 2)
+    RandomNumberGenerator samples;
+    samples.setEngine(new auto(_rng.engine()));
+    const auto trial = _trialChargingRoute(router, samples, rear, front, target);
+    if (!trial.valid())
     {
         return CSCost(MAX_COST);
     }
-    if (strategy == CostStrategy::COST && target != _globalRoute.goal())
-    {
-        // 目前の候補でも探索器には起点と終点の両方を渡す。
-        // The router needs both endpoints even for the current approach.
-        const auto stop = std::find(gates.begin(), gates.end(), target);
-        if (stop == gates.end())
-        {
-            return CSCost(MAX_COST);
-        }
-        gates.erase(stop + 1, gates.end());
-        if (target == front)
-        {
-            gates.push_back(target);
-        }
-    }
-    _prepareRouter(router);
-    const Route route = router->search(rear, front, gates);
-    if (!route.isValid())
-    {
-        return CSCost(MAX_COST);
-    }
-    return _costWithCharging(route.cost(), target, strategy);
+    return _costWithCharging(strategy == CostStrategy::COST
+        ? trial.costToTarget : trial.route.cost(), target, strategy);
 }
 
 //======================================================================
