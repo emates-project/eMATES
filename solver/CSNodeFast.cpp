@@ -36,69 +36,17 @@ CSNodeFast::~CSNodeFast()
 }
 
 ////======================================================================
-void CSNodeFast::_assignEVIntoCharger()
+ChargerBase* CSNodeFast::_findCharger(VehicleEV* vehicle) const
 {
-    vector<VehicleEV*>::iterator itr = _waitingLine.begin();
-
-    for (int i = 0; i < _capacity; i++)
-    {
-
-        if (itr == _waitingLine.end())
-        {
-            break;
-        }
-
-        // 充電器に登録済か確認
-        auto itrCgr = find_if(_chargers.begin(), _chargers.end(),
-                [itr](ChargerFast* cgr){ return cgr->vehicle() == *itr;});
-
-        // 未登録の場合、空きを探して登録
-        if (itrCgr == _chargers.end())
-        {
-            auto itrNull = find_if(_chargers.begin(), _chargers.end(),
-                    [itr](ChargerFast* cgr){ return ! cgr->isFull();});
-            assert(itrNull != _chargers.end());
-            (*itrNull)->setVehicle(*itr);
-        }
-
-        (*itr)->setChargingInCS(true);
-        itr++;
-    }
-}
-
-////======================================================================
-void CSNodeFast::removeEV(VehicleEV* vehicle)
-{
-    // remove対象EVを限定
-    auto itr = find(_waitingLine.begin(), _waitingLine.end(), vehicle);
-    // 車両が見つからなければ終了
-    if (itr == _waitingLine.end())
-    {
-        return;
-    }
-
-    // 車両が見つかった場合
-    // 充電器内の当該車両削除
-    auto itrCgr = find_if(_chargers.begin(), _chargers.end(),
-            [vehicle](ChargerFast* cgr){ return cgr->vehicle() == vehicle;});
-    assert(itrCgr != _chargers.end());
-    (*itrCgr)->removeVehicle(*itr);
-
-    (*itr)->setWaiting(false);
-    _waitingLine.erase(itr);
-
-    _servedEV++;
-
-    // 削除直後にも充電すべきEVの指定
-    if (_waitingLine.size() != 0)
-    {
-        _assignEVIntoCharger();
-    }
+    const auto it = std::find_if(_chargers.begin(), _chargers.end(),
+        [vehicle](ChargerFast* port) { return port->vehicle() == vehicle; });
+    return it == _chargers.end() ? nullptr : *it;
 }
 
 ////======================================================================
 const vector<VehicleEV*> CSNodeFast::chargingVehicles() const
 {
+  std::lock_guard<std::mutex> lock(_stationMutex);
   vector<VehicleEV*> v{};
   for(ChargerFast* cgr : _chargers)
   {
@@ -122,6 +70,9 @@ ChargerBase* CSNodeFast::charger(int cgrId) const
 ////======================================================================
 void CSNodeFast::renewEstimatedWaitingTime()
 {
+    // 行動完了後、同じ時点の充電口と列から秒数だけを公開する。
+    // Between action phases, publish only seconds from one consistent set of ports and queue.
+    std::lock_guard<std::mutex> lock(_stationMutex);
     const auto ports = _chargers.size();
     if (ports == 0 || !std::isfinite(outPower()) || outPower() <= 0)
     {
@@ -144,7 +95,7 @@ void CSNodeFast::renewEstimatedWaitingTime()
         release.push_back(ev ? chargingTimeForRouting(ev) : 0.0);
     }
 
-    // _assignEVIntoCharger が列の先頭から口数分を割り当てる。
+    // 列の先頭から口数分は接続済み。残りの待機車を先着順に割り当てる。
     // Assign only the remaining FIFO waiters to the earliest available port.
     const std::greater<double> earliest;
     std::make_heap(release.begin(), release.end(), earliest);

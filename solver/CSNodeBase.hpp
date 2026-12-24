@@ -7,6 +7,7 @@
 
 #include "Charger.hpp"
 #include "ODNode.hpp"
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -61,7 +62,15 @@ public:
     void addEV(VehicleEV* vehicle);
 
     // 待機列から削除する
-    virtual void removeEV(VehicleEV* vehicle) = 0;
+    virtual void removeEV(VehicleEV* vehicle);
+
+    // 充電中を含む待機列のコピー。車両の生存期間を延長しない。
+    // Copy membership including charging vehicles, without extending their lifetime.
+    std::vector<VehicleEV*> waitingVehicles() const;
+
+    // 1刻み分を電池とCSの両方に反映し、目標に達したかを返す。
+    // Apply a charging step to both the battery and station, returning target status.
+    bool applyChargingStep(VehicleEV* vehicle);
 
     // 収容台数を設定する
     virtual void setCapacity(int capacity) = 0;
@@ -92,7 +101,8 @@ public:
     int servedEV() const;
 
     // 充電器を返す
-    // 基底クラスを返すため注意
+    // 並列行動中は充電器の割当を直接参照・変更しない。
+    // Inspect or change raw charger assignments only outside parallel actions.
     virtual ChargerBase* charger(int cgrId) const = 0;
 
     // 推定待ち時間 [s]。普通CSでは0。
@@ -107,9 +117,11 @@ public:
 
     // kW性能（定格）を返す -- Fastのみ
     // 充電器（リスト）を返す -- Fastのみ
-    // 待機台数を返す -- Fastのみ
-
 protected:
+    // 入退庫・割当・給電実績に共通のCS単位のロック。車線のロックとは独立。
+    // Serialize membership, assignment and delivery per station, independently of lane locks.
+    mutable std::mutex _stationMutex;
+
     // 行き止まりならば true、通り抜け可能なら false
     // CSNodeNormal はすべてfalse
     // CSNodeFast のうち、2方向の道路に流入出できるものはfalse
@@ -125,7 +137,7 @@ protected:
     long long _occupancy;
 
     // 充電電力量（瞬時）[Wsec]
-    double _instantaneousCharge;
+    double _instantaneousCharge {0.0};
 
     // 充電電力量（積算）[Wsec]
     double _integratedCharge;
@@ -147,9 +159,9 @@ protected:
 
     // --------------------------------------------------
 
-    // 充電器に車両を割り当てる
-    // addEV(), removeEV() 内部で用いる
-    virtual void _assignEVIntoCharger() = 0;
+    // ロック保持中に使用。nullptr は空き口、車両指定なら接続中の口を探す。
+    // Under the station lock, find a free port (nullptr) or the vehicle's current port.
+    virtual ChargerBase* _findCharger(VehicleEV* vehicle) const = 0;
 };
 
 

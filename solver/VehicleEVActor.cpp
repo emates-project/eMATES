@@ -400,16 +400,9 @@ void VehicleEVActor::charge()
         return;
     }
 
-    csNode->sumCharge(ev->chargingValue());
-    csNode->sumOccupancy();
-
-    double chargingValue = csNode->outPower() * 1000.0 * (AppMates::getTimeManager().unit() / 1000.0);
-    ev->setChargingValue(chargingValue);
-    ev->addBatteryRemain(chargingValue);
-
-    // SOCが0.8以上であれば出発する
-    // 急速充電で一般的にこれ以上の充電は無いため
-    if (ev->SOC() >= 0.8)
+    // 目標到達後の経路・車線処理はCSのロック外で行う。
+    // Release the station lock before route and lane processing at the target SOC.
+    if (csNode->applyChargingStep(ev))
     {
         if (ev->strictRouting() && typeid(*intersection) == typeid(CSNodeFast)
             && !_canLeaveIntersection())
@@ -417,7 +410,6 @@ void VehicleEVActor::charge()
             return;
         }
         ev->setRunningToCharge(false);
-        ev->setChargingInCS(false);
         // 削除対象EVを自身に限定
         csNode->removeEV(ev);
 

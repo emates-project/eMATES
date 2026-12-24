@@ -10,7 +10,9 @@
 
 #include <AmuConverter.hpp>
 #include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <string>
 
@@ -29,12 +31,14 @@ CSNodeBase::CSNodeBase(const std::string& id, const std::string& type, RoadMap* 
 ////======================================================================
 void CSNodeBase::sumOccupancy()
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     _occupancy += AppMates::getTimeManager().unit();
 }
 
 ////======================================================================
 long long CSNodeBase::occupancy() const
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     return _occupancy;
 }
 
@@ -42,18 +46,21 @@ long long CSNodeBase::occupancy() const
 ////======================================================================
 void CSNodeBase::sumCharge(double chargingValue)
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     _instantaneousCharge += chargingValue;
 }
 
 ////======================================================================
 void CSNodeBase::initCharge()
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     _instantaneousCharge = 0;
 }
 
 ////======================================================================
 double CSNodeBase::instantaneousCharge() const
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     return _instantaneousCharge;
 }
 
@@ -78,11 +85,96 @@ void CSNodeBase::initIntegrated()
 ////======================================================================
 void CSNodeBase::addEV(VehicleEV* vehicle)
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    if (!vehicle || std::find(_waitingLine.begin(), _waitingLine.end(), vehicle)
+                        != _waitingLine.end())
+    {
+        return;
+    }
+
+    // 先頭から収容台数までが充電中。接続済みの他車には触れない。
+    // Only the first capacity vehicles charge. Leave existing connections untouched.
+    const bool connect = _capacity > 0 && _waitingLine.size() < static_cast<std::size_t>(_capacity);
+    ChargerBase* port = connect ? _findCharger(nullptr) : nullptr;
+    if (connect && (!port || !port->setVehicle(vehicle)))
+    {
+        assert(false && "Missing free charging port");
+        return;
+    }
     _waitingLine.push_back(vehicle);
     vehicle->setWaiting(true);
+    if (connect)
+    {
+        vehicle->setChargingInCS(true);
+    }
+}
 
-    // 追加直後に充電すべきEVの指定
-    _assignEVIntoCharger();
+//======================================================================
+void CSNodeBase::removeEV(VehicleEV* vehicle)
+{
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    const auto it = std::find(_waitingLine.begin(), _waitingLine.end(), vehicle);
+    if (it == _waitingLine.end())
+    {
+        return;
+    }
+    const bool connected = it - _waitingLine.begin() < _capacity;
+    ChargerBase* port = connected ? _findCharger(vehicle) : nullptr;
+    if (connected && (!port || !port->removeVehicle(vehicle)))
+    {
+        assert(false && "Missing assigned charging port");
+        return;
+    }
+    _waitingLine.erase(it);
+    vehicle->setChargingInCS(false);
+    vehicle->setWaiting(false);
+    if (!connected)
+    {
+        // 未接続のまま列を離れた車両は処理台数に含めない。
+        // A vehicle leaving the queue before connection was not served.
+        return;
+    }
+    ++_servedEV;
+    if (_waitingLine.size() >= static_cast<std::size_t>(_capacity))
+    {
+        // 解放した口に先頭の待機車だけを割り当てる。
+        // Promote only the first waiter into the port that was just released.
+        VehicleEV* next = _waitingLine[_capacity - 1];
+        if (!port->setVehicle(next))
+        {
+            assert(false && "Cannot assign released charging port");
+            return;
+        }
+        next->setChargingInCS(true);
+    }
+}
+
+//======================================================================
+std::vector<VehicleEV*> CSNodeBase::waitingVehicles() const
+{
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    return _waitingLine;
+}
+
+//======================================================================
+bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
+{
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    if (!vehicle || vehicle->location()->intersection() != this || !vehicle->isChargingInCS())
+    {
+        return false;
+    }
+    // 今回の残量変化を記録する。SOC() が上限で残量を補正する場合もある。
+    // Record this step's battery gain, including any clipping performed by SOC().
+    const auto unitMs = AppMates::getTimeManager().unit();
+    const double before = vehicle->batteryRemain();
+    vehicle->addBatteryRemain(outPower() * 1000.0 * (unitMs / 1000.0));
+    const bool complete = vehicle->SOC() >= 0.8;
+    const double deliveredJ = vehicle->batteryRemain() - before;
+    vehicle->setChargingValue(deliveredJ);
+    _instantaneousCharge += deliveredJ;
+    _occupancy += unitMs;
+    return complete;
 }
 
 ////======================================================================
@@ -134,5 +226,6 @@ double CSNodeBase::chargingDurationSeconds(
 ////======================================================================
 int CSNodeBase::servedEV() const
 {
+    std::lock_guard<std::mutex> lock(_stationMutex);
     return _servedEV;
 }
