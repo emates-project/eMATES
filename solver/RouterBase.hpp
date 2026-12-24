@@ -23,6 +23,7 @@ class RoadMap;
 class RouteCacheContainer;
 class RouterManager;
 class RoutingLink;
+class Section;
 class RoutingRecorder;
 class VehicleGlobalRoute;
 
@@ -252,14 +253,21 @@ public:
     Route searchTrial(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
-        std::vector<double>& costs);
+        std::vector<double>& costs, double travelledMetres = 0);
 
     //==================================================================
 protected:
     Route _searchGates(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
-        std::vector<double>* trialCosts);
+        std::vector<double>* trialCosts, double travelledMetres = 0);
+
+    // 停止線までの単路費用と、交差点を通過するリンクの費用 [cost]。
+    // Section to the stop line and link through the junction [cost].
+    double _sectionCost(const Section* section, bool up) const;
+    double _linkCost(const RoutingLink* link) const;
+    bool _cachedLegCost(const Route& route, double& cost) const;
+    bool _improvesGoal(const NodeStatusBase* candidate, double& best);
 
     /**
      * @~japanese

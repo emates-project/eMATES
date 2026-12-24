@@ -32,6 +32,17 @@ class ChargingRoutesTest(unittest.TestCase):
         return {int(target): tuple(int(i) for i in path.split(",") if i)
                 for target, path in rows}
 
+    def test_cost_by_approach_and_cached_route(self):
+        # At 13, the prefix via 22 is cheaper until its long terminal
+        # section is added. The straight approach via 14 should win.
+        options = dict(duration_ms=5000, ev_capacity_kwh=50,
+                       vehicles=("1000,1,2,8-1,1,13",), injection="costs",
+                       branch=("21,100,160,0", "22,240,160,0"),
+                       write_cache=True, cache_probability=1)
+        cold = simulate(DRIVER, **options)
+        self.assertTrue(cold.cache)
+        simulate(DRIVER, cache_input=cold.cache, **options)
+
     def test_both_stations_and_direct_keep_waypoint(self):
         paths = self.trials("open")
         self.assertEqual(paths[12], DIRECT)
