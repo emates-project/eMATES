@@ -134,13 +134,10 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
          * The lowest-cost goal that has been reached is regarded as the
          * provisional goal.
          */
-        if (_isNodeIdIncluded(
-                presentNode->routingNode()->lowestNode(), _goalNodes))
+        if ((!goal || presentNode->cost() < goal->cost())
+            && _canAcceptGoal(presentNode->routingNode()))
         {
-            if (!goal || presentNode->cost() < goal->cost())
-            {
-                goal = presentNode;
-            }
+            goal = presentNode;
         }
 
         /*
