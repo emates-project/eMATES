@@ -213,25 +213,15 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
     *result_nextIntersection = nullptr;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * frontIntersectionがODノードの場合，それ以上前方の交差点は存在しない．
-     * nextIntersectionはnullptrのままでよい．
-     *
-     * In the case that frontIntersection is an OD node, there are no further
-     * intersections ahead. nextIntersection can be left as nullptr.
-     */
-    if (typeid(**result_frontIntersection) == typeid(ODNode)
-        || typeid(**result_frontIntersection) == typeid(CSNodeFast) // [EV]
-        || typeid(**result_frontIntersection) == typeid(CSNodeNormal)) // [EV]
+    // 終点・充電先では、その先の交差点を検索しない。
+    // A destination or a charging stop needs no exit on approach.
+    if (_vehicle->endsRoadLegAt(*result_frontIntersection))
     {
         *result_frontDirection = 0;
         return;
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // frontIntersectionがODノード以外の場合
-    // In the case that frontIntersection is not an OD node
-
     // 大域的経路に沿った正当なnextIntersection
     // Proper next intersection along the global route
     *result_nextIntersection
@@ -358,13 +348,11 @@ bool LocalLaneRouter::_decideGoalLanes(
     int frontDirection, vector<const Lane*>& result_goalLanes)
 {
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 目前がODノードである場合
-    // In the case that the front is an ODNode
-    if (typeid(*frontIntersection) == typeid(ODNode)
-        || typeid(*frontIntersection) == typeid(CSNodeFast) // [eAMTES]
-        || typeid(*frontIntersection) == typeid(CSNodeNormal)) // [EV]
+    // 終点・充電先への実際の進入方向を使う。
+    // Use the actual approach to the destination or charging stop.
+    if (_vehicle->endsRoadLegAt(frontIntersection))
     {
-        vector<const Lane*> lanes = frontIntersection->lanesFrom(0);
+        vector<const Lane*> lanes = frontIntersection->lanesFrom(section);
         result_goalLanes.swap(lanes);
         return !(result_goalLanes.empty());
     }
@@ -407,9 +395,7 @@ bool LocalLaneRouter::_decideGoalLanes(
             // Only one lane, so no lane-change needed
             break;
         }
-        else if (typeid(*nextIntersection) == typeid(ODNode)
-            || typeid(*nextIntersection) == typeid(CSNodeFast) // [eAMTES]
-            || typeid(*nextIntersection) == typeid(CSNodeNormal)) // [EV]
+        else if (_vehicle->endsRoadLegAt(nextIntersection))
         {
             // 次の単路部はないので探索できない
             // Cannot search because there is no next section
@@ -847,9 +833,7 @@ bool LocalLaneRouter::_getAltLocalRoute(
         if ((typeid(parent) == typeid(Section)
              && find(ways.begin(), ways.end(), nextLane->parent())
                  == ways.end())
-            || typeid(parent) == typeid(ODNode)
-            || typeid(parent) == typeid(CSNodeFast) // [eAMTES]
-            || typeid(parent) == typeid(CSNodeNormal)) // [EV]
+            || _vehicle->endsRoadLegAt(&parent))
         {
             break;
         }

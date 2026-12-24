@@ -6,15 +6,16 @@ Run from the repository root. Build the C++ unit tests explicitly. The simulatio
 
 ### 充電の一括試験 / Charging suite
 
-Python 3.7以上を用意し、リポジトリのルートから実行する。通常のビルドでは `BUILD_TESTING` は無効。以下の設定では推定値・費用・道路観測・同時入退庫・実績時刻の5試験を登録する。
+Python 3.7以上を用意し、リポジトリのルートから実行する。通常のビルドでは `BUILD_TESTING` は無効。以下の設定では推定値・費用・道路観測・急速CSの通過と到着・同時入退庫・実績時刻を検証する。
 
-Run from the repository root with Python 3.7 or later. `BUILD_TESTING` is off by default. This configuration registers five tests for estimates, costs, road observations, concurrent access and actual charging times.
+Run from the repository root with Python 3.7 or later. `BUILD_TESTING` is off by default. The suite checks estimates, costs, road observations, fast-station passage and arrival, concurrent access and actual charging times.
 
 ```sh
 cmake -S . -B build-tests -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 cmake --build build-tests -j4
 (cd build-tests && ctest -L charging --output-on-failure)
 python3 -B solver/test/charging_timeline.py build-tests/solver/charging-timeline-driver -v
+python3 -B solver/test/station_passage.py build-tests/solver/advmates-calc -v
 ```
 
 `charging-timeline` は50 kWhのEV 5台を8秒間隔で発生させ、交差点12の60 kWの2口を使う。初期不足量は順に1、0.75、0.25、0.5、0.75 kWh。走行中の消費を含め、各車の入庫ステップで行動前に確定した待ちと、到着残量から求めた給電秒数を保存する。経路探索時の予測は到着までの交通状態で変化するため、この試験での比較時点は入庫時とする。
@@ -30,6 +31,10 @@ Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms).
 独立したビルドで `BUILD_TESTING` を有効にする。Data3の交差点19で、充電なしの通過、通過型・行き止まり型の急速CSへの入庫、待機あり・なしを比較する。30秒の観測窓ごとに、上流単路の走行を残し、構内の待ち・給電が方向別の通過台数と旅行時間に入らないことを検証する。
 
 Enable `BUILD_TESTING` in a separate build. At node 19 on Data3, compare a through movement without a station with queued and unqueued visits to both through and dead-end fast stations. Check each 30 s window for approach traffic, directional counts and travel times. On-site waiting and service appear only in the trip's charging records.
+
+`station-passage` は通常車と非充電EVの往復をCSの有無で比較し、3感知器と実際の退場地点を照合する。19が目的地の場合と、厳密モードで唯一の進路を禁止した場合も確認する。`station-flow` は終点で充電する場合も検証する。
+
+`station-passage` compares ordinary vehicles and non-charging EVs in both directions with and without a station. It checks three detectors and the actual exit, including trips ending at 19 and a blocked sole movement in strict mode. `station-flow` also tests charging at the destination.
 
 ```sh
 cmake -S . -B build-tests -DPLATFORM=novis -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON

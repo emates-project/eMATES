@@ -143,6 +143,10 @@ public:
      */
     bool isAwayFromOriginNode() const;
 
+    // この車両が目的地または充電のために道路走行を終える地点か
+    // Does this vehicle stop here for arrival or charging?
+    bool endsRoadLegAt(const LaneBundle* bundle) const;
+
     /**
      * @~japanese
      * 次の交差点に流入する際の境界番号を戻す

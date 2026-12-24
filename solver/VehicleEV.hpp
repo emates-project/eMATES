@@ -94,7 +94,7 @@ public:
   }
 
   // 目的CSを返す
-  Intersection* targetCS()
+  Intersection* targetCS() const
   {
     return _targetCS;
   }

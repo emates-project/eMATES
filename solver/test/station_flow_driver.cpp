@@ -51,6 +51,12 @@ namespace
                         const auto* body = static_cast<const VehicleEVBodyProperty*>(ev->body());
                         ev->addBatteryRemain(0.2 * body->batteryCapacityWs() - ev->batteryRemain());
                         ev->setRunningToCharge(true);
+                        if (station && ev->globalRoute()->goal() == node)
+                        {
+                            // 終点での充電を指定し、選択戦略とは独立に終了を確認。
+                            // Request service at the goal independently of CS selection.
+                            ev->setTargetCS(node);
+                        }
                     }
                 }
                 // 観測窓の更新直前に台数、更新直後に旅行時間を読む。
