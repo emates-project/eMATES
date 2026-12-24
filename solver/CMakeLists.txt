@@ -384,6 +384,11 @@ add_library(${LIBMATES}
   ${MATES_COMMON_SRCS}
   )
 
+add_executable(routing-probability-test EXCLUDE_FROM_ALL
+  test/routing_probability.cpp
+  )
+target_link_libraries(routing-probability-test ${LIBMATES})
+
 SetPaths_set_matesgl()
 
 if(BUILD_MATES_SIM)

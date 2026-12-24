@@ -35,9 +35,9 @@ void RoutingProbability::addProbability(const RoutingProbability& prob)
         }
         // 同じキーが見つかった場合はより低い確率を適用する．
         // Apply lower probability if the same key found.
-        else if ((*itr).second < itr_p.second)
+        else if (itr_p.second < itr->second)
         {
-            _probabilities[(*itr).first] = itr_p.second;
+            itr->second = itr_p.second;
         }
     }
 }
