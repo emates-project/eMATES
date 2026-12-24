@@ -9,7 +9,8 @@
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
 #include <iostream>
-#include <set>
+#include <map>
+#include <vector>
 
 namespace
 {
@@ -33,7 +34,7 @@ namespace
             const auto* flow = node->linkFlowRecord(from);
             auto& clock = getTimeManager();
             const ulint window = getGVManager().getNumeric("INTERVAL_RENEW_LINK_FLOW") * 1000;
-            std::set<std::string> seen;
+            std::map<std::string, std::vector<const Intersection*>> itineraries;
             std::cout << "FLOW_TOPOLOGY " << (station ? int(station->deadend()) : -1) << '\n';
             while (clock.time() + clock.unit() < getGVManager().getMaxTime())
             {
@@ -46,8 +47,17 @@ namespace
                 for (auto* vehicle : getObjectManager().vehicles())
                 {
                     auto* ev = dynamic_cast<VehicleEV*>(vehicle);
-                    if (ev && seen.insert(ev->id()).second)
+                    if (!ev)
                     {
+                        continue;
+                    }
+                    // 選択・入庫・出庫を通じて必須ゲート列は不変。
+                    // Track mandatory gates across selection, entry and departure.
+                    const auto& gates = ev->globalRoute()->gates();
+                    const auto it = itineraries.find(ev->id());
+                    if (it == itineraries.end())
+                    {
+                        itineraries.emplace(ev->id(), gates);
                         const auto* body = static_cast<const VehicleEVBodyProperty*>(ev->body());
                         ev->addBatteryRemain(0.2 * body->batteryCapacityWs() - ev->batteryRemain());
                         ev->setRunningToCharge(true);
@@ -57,6 +67,11 @@ namespace
                             // Request service at the goal independently of CS selection.
                             ev->setTargetCS(node);
                         }
+                    }
+                    else if (it->second != gates)
+                    {
+                        std::cerr << "Mandatory gates changed for " << ev->id() << '\n';
+                        return false;
                     }
                 }
                 // 観測窓の更新直前に台数、更新直後に旅行時間を読む。

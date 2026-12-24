@@ -11,6 +11,62 @@ namespace
 {
     using namespace charging_test;
 
+    void chargingWaypoints(Checks& check)
+    {
+        using Gates = std::vector<const Intersection*>;
+        Intersection o("000001", "11", nullptr), d("000002", "11", nullptr);
+        Intersection x("000010", "1111", nullptr), y("000011", "1111", nullptr);
+        CSNodeFast a("000020", "1111", nullptr), b("000021", "1111", nullptr);
+        CSNodeFast w("000022", "1111", nullptr);
+        for (auto* node : {&o, &x, &y, &d})
+        {
+            node->setRDTable(nullptr);
+        }
+        w.setRDTable(nullptr);
+        a.setRDTable(nullptr);
+        b.setRDTable(nullptr);
+
+        VehicleGlobalRoute plan;
+        const Gates required {&o, &w, &d};
+        plan.setGates(required);
+        Route active;
+        active.addIntersections({&o, &x, &y, &w, &d}, 123);
+        plan.setRoute(active);
+        plan.setLastPassedIntersectionIndex(&o, &x);
+        const auto first = plan.gatesForChargingStop(&x, &a);
+        check.expect(first == Gates {&x, &a, &w, &d}, "insert A before W");
+        check.expect(plan.gatesForChargingStop(&y, &b) == Gates {&y, &b, &w, &d},
+                     "switch to B without A");
+        check.expect(plan.gatesForChargingStop(&y, &d) == Gates {&y, &w, &d},
+                     "direct choice retains W");
+        check.expect(plan.gatesForChargingStop(&y, nullptr) == Gates {&y, &w, &d},
+                     "cancel only the charging stop");
+        check.expect(plan.gatesForChargingStop(&x, &a) == first, "reselect A once");
+        check.expect(plan.gatesForChargingStop(&y, &w) == Gates {&y, &w, &d},
+                     "mandatory station serves both purposes");
+        check.expect(plan.gatesForChargingStop(&w, &a) == Gates {&w, &a, &d},
+                     "anchor serves W once");
+        check.expect(plan.gatesForChargingStop(&a, &a) == Gates {&a, &w, &d},
+                     "anchor serves A once");
+        check.expect(plan.gates() == required && plan.lastPassedGateIndex() == 0
+                         && plan.start() == &o && plan.goal() == &d
+                         && plan.lastPassedIntersectionIndex() == 1
+                         && plan.route().intersections() == active.intersections()
+                         && plan.route().cost() == 123,
+                     "proposals leave OD, progress and active route untouched");
+
+        plan.setLastPassedIntersectionIndex(&y, &w);
+        check.expect(plan.gatesForChargingStop(&y, &b) == Gates {&y, &b, &d},
+                     "do not reinsert visited W");
+        plan.setGates({&o, &w, &a, &w, &d});
+        plan.setLastPassedGateIndex(&a);
+        check.expect(plan.gatesForChargingStop(&y, &a) == Gates {&y, &w, &a, &w, &d},
+                     "early pass of A cannot consume W or reorder required visits");
+        plan.setLastPassedGateIndex(&w);
+        check.expect(plan.gatesForChargingStop(&y, nullptr) == Gates {&y, &a, &w, &d},
+                     "cancellation preserves mandatory A and repeated W");
+    }
+
     void perVehiclePower(Checks& check)
     {
         for (int places : {1, 100, 200})
@@ -460,6 +516,7 @@ int main()
     AppMates app(3600000);
     charging_test::initialize(app);
     charging_test::Checks check;
+    chargingWaypoints(check);
     perVehiclePower(check);
     commands(check);
     occupancy(check);

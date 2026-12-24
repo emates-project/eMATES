@@ -145,14 +145,18 @@ public:
         }
     }
 
-    /**
-     * @~japanese ゲート @p gates を設定する
-     * @~english  Set gates @p gates
-     */
-    void setGates(std::vector<const Intersection*>& gates)
+    // 必須ゲートと進捗は変更せず、次の交差点を起点に充電先の候補を組み込む。
+    // Propose gates without changing mandatory stops, progress or the active route.
+    // A null target or the destination cancels the optional stop.
+    std::vector<const Intersection*> gatesForChargingStop(
+        const Intersection* front, const Intersection* target) const;
+
+    // 新しい必須ゲート列は出発地から開始する。
+    // A new mandatory itinerary starts at the origin.
+    void setGates(const std::vector<const Intersection*>& gates)
     {
-        _gates.clear();
-        _gates.insert(_gates.end(), gates.begin(), gates.end());
+        _gates = gates;
+        _lastPassedGateIndex = 0;
     }
 
     /**

@@ -76,7 +76,7 @@ class StationFlowTest(unittest.TestCase):
         self.assertEqual(topology, 0)
         self.assertEqual(counts, [(0, 0)] * len(counts))
         trip, = trips
-        self.assertEqual(trip[14], "000019")
+        self.assertEqual(trip[13:15], ["000000", "000019"])
         self.assertEqual(trip[16], "000019")
         self.assertGreater(int(trip[11]), 0)
         self.assertLessEqual(int(trip[7]), int(trip[3]))
@@ -97,7 +97,7 @@ class StationFlowTest(unittest.TestCase):
                     self.assertEqual(any(int(row[10]) > 0 for row in trips), queued)
                     for row in trips:
                         entry, start, exit_ms = map(int, row[5:8])
-                        self.assertEqual(int(row[14]), 4 if deadend else 10)
+                        self.assertEqual(list(map(int, row[13:15])), [0, 4 if deadend else 10])
                         self.assertLess(exit_ms, int(row[3]))
                         self.assertLess(entry // 30000, exit_ms // 30000)
                         self.assertEqual(start - entry, int(row[10]))
