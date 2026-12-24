@@ -218,16 +218,17 @@ constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
  *
  * @note
  * [cost] は重みで決まる一般化費用の単位。距離の重みは [cost/m]、
- * 走行・充電時間の重みは各 [cost/s]。直進・左右折はリンクごとの
- * 有無に重み [cost] を掛ける。価格の重みは入力価格1単位当たりの費用。
+ * 走行時間は TIME、給電と評価対象の待ち時間は CS_TIME [cost/s] で換算する。
+ * 直進・左右折はリンクごとの有無に重み [cost] を掛ける。
+ * 価格の重みは入力価格1単位当たりの費用。
  *
  * @~english
  * Weight columns in vehicleRoutingParam.txt and units before weighting
  *
  * @note
  * [cost] denotes the generalized cost unit chosen by the weights.
- * Use [cost/m] for distance, [cost/s] for travel and charging times,
- * [cost] per movement flag and [cost] per unit of the supplied price.
+ * Use [cost/m] for distance, [cost] per movement flag and [cost] per price unit.
+ * TIME weights road travel. CS_TIME weights service and any included wait [cost/s].
  */
 enum class RoutingParamIndex : unsigned int
 {
@@ -236,7 +237,7 @@ enum class RoutingParamIndex : unsigned int
     STRAIGHT   = 2, // 直進 / straight [0/1]
     LEFT_TURN  = 3, // 左折 / left turn [0/1]
     RIGHT_TURN = 4, // 右折 / right turn [0/1]
-    CS_TIME    = 5, // 自車の充電時間 / own charging time [s]
+    CS_TIME    = 5, // 給電・待ち / service and applicable wait [s]
     CS_YEN     = 6  // 設定価格 / price [unit of ChargerBase::prices()]
 };
 

@@ -2,6 +2,7 @@
 #include "../CSNodeFast.hpp"
 #include "../CSNodeNormal.hpp"
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace
@@ -291,6 +292,98 @@ namespace
         checkWait(check, station, 60, "after promotion");
     }
 
+    void stationCosts(Checks& check)
+    {
+        using Strategy = EV::CostStrategy;
+        const EV::CSCost legacy = {123, 2, 3, 4};
+        check.near(legacy.total(), 132, "legacy callback");
+        const auto originalUnit = AppMates::getTimeManager().unit();
+        FastPorts ports;
+        ports.fill();
+        auto& station = ports.station;
+        station.charger(0)->prices()[0] = 100;
+        station.charger(1)->prices()[0] = 300;
+        Intersection goal("000002", "11", nullptr);
+        goal.setRDTable(nullptr);
+        EV car;
+        for (int ms : {100, 200, 1000})
+        {
+            AppMates::getTimeManager().setUnit(ms);
+            station.renewEstimatedWaitingTime();
+            car.prepare(station, 50, 39);
+            // A distinct road time weight catches a second conversion of seconds.
+            car.setRoutingParams({0, 7, 0, 0, 0, 1, 0});
+            const auto waiting = car.cost(123, station, Strategy::WAITING_SUM_COST);
+            check.near(waiting.waiting, 60, "raw wait (s)");
+            check.near(waiting.chargeSeconds, 60, "raw service (s)");
+            check.near(waiting.total(), 123 + 120, "one wait and one charge");
+            for (auto mode : {Strategy::COST, Strategy::SUM_COST})
+            {
+                const auto service = car.cost(123, station, mode);
+                check.near(service.waitCost, 0, "wait excluded");
+                check.near(service.total(), 123 + 60, "service only");
+            }
+
+            // 5 kWh at 60 kW, 20 JPY/min. Hold the passage penalty in the
+            // incoming route and compare a direct trip with one fixed penalty.
+            car.prepare(station, 50, 35);
+            car.setRoutingParams({0, 7, 0, 0, 0, 20.0 / 60, 2});
+            const double road = 123 + CS_ENTRY_PENALTY;
+            const auto sum = car.cost(road, station, Strategy::SUM_COST);
+            const auto via = car.cost(road, station, Strategy::WAITING_SUM_COST);
+            const auto direct = car.cost(633, goal, Strategy::WAITING_SUM_COST);
+            check.near(via.chargeSeconds, 300, "5 kWh service (s)");
+            check.near(via.waiting, 60, "unchanged wait (s)");
+            check.near(via.chargeTime, 100, "service cost");
+            check.near(via.waitCost, 20, "waiting cost");
+            check.near(via.yen, 400, "one weighted mean price");
+            check.near(sum.total(), road + 500, "sum without waiting");
+            check.near(via.total(), road + 520, "sum with waiting");
+            check.near(direct.total(), 633 + CS_ENTRY_PENALTY, "one direct penalty");
+            check.near(direct.waiting + direct.chargeSeconds, 0, "direct time");
+            check.near(direct.waitCost + direct.chargeTime + direct.yen, 0, "direct CS cost");
+            check.expect(sum.total() < direct.total() && direct.total() < via.total(),
+                         "candidate ordering");
+        }
+        AppMates::getTimeManager().setUnit(originalUnit);
+    }
+
+    void zeroWeightAndUnavailable(Checks& check)
+    {
+        using Strategy = EV::CostStrategy;
+        FastPorts ports;
+        ports.fill();
+        auto& station = ports.station;
+        station.renewEstimatedWaitingTime();
+        EV car;
+        car.prepare(station, 50, 39);
+        car.setRoutingParams({0, 1, 0, 0, 0, 0, 0});
+        const auto zero = car.cost(123, station, Strategy::WAITING_SUM_COST);
+        check.near(zero.total(), 123, "zero station weights");
+        check.near(zero.chargeSeconds, 60, "zero weight preserves service");
+        check.near(zero.waiting, 60, "zero weight preserves wait");
+
+        station.setOutPower(0);
+        station.renewEstimatedWaitingTime();
+        check.near(car.cost(123, station, Strategy::SUM_COST).total(), EV::MAX_COST,
+                   "unavailable service at zero weight");
+        car.prepare(station, 50, 40);
+        check.near(station.chargingTimeForRouting(&car), 0, "target already reached");
+        check.near(car.cost(123, station, Strategy::COST).total(), EV::MAX_COST,
+                   "disabled port at target");
+        car.prepare(station, 50, 39);
+        station.setOutPower(60);
+        // Service is back, but the last published wait is still unavailable.
+        check.near(car.cost(123, station, Strategy::WAITING_SUM_COST).total(),
+                   EV::MAX_COST, "unavailable wait at zero weight");
+        check.near(car.cost(123, station, Strategy::SUM_COST).total(), 123,
+                   "unused wait must not affect SUM_COST");
+        station.renewEstimatedWaitingTime();
+        station.charger(0)->prices()[0] = std::numeric_limits<double>::quiet_NaN();
+        check.near(car.cost(123, station, Strategy::COST).total(), EV::MAX_COST,
+                   "non-finite price");
+    }
+
     void fastPortControl(Checks& check)
     {
         FastPorts ports;
@@ -326,6 +419,8 @@ int main()
     fastWaiting(check);
     waitAvailability(check);
     publishedWait(check);
+    stationCosts(check);
+    zeroWeightAndUnavailable(check);
     fastPortControl(check);
     return check.failures == 0 ? 0 : 1;
 }

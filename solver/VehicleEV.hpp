@@ -189,13 +189,24 @@ public:
 public:
   // search CS ログの各項。[cost] は RoutingParamIndex の重みで決まる一般化費用。
   // Logged search CS terms. The routing weights define the unit [cost].
-  struct CSCost{
-    double route;      // 経路 / Route [cost], EUCLID [m], RANDOM [無次元 / dimensionless]
-    double chargeTime; // 自車の充電 / ChgTime [cost] = [s] × CS_TIME [cost/s]
-    double yen;        // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
-    double waiting;    // 重み付け前の待ち / Unweighted wait [s]
-    CSCost(double route_, double chargeTime_, double yen_, double waiting_) :
-        route(route_), chargeTime(chargeTime_), yen(yen_), waiting(waiting_){}
+  struct CSCost
+  {
+    explicit CSCost(double routeCost) : route(routeCost) {}
+
+    // 旧形式は待ちの重み1を前提とし、給電の生秒数を持たない。
+    // Legacy callbacks pass a unit-weight wait and no raw service time.
+    CSCost(double routeCost, double serviceCost, double priceCost, double waitSeconds)
+        : route(routeCost), chargeTime(serviceCost), yen(priceCost),
+          waitCost(waitSeconds), waiting(waitSeconds) {}
+
+    double route;             // 経路・固定加算 / Route [cost], EUCLID [m], RANDOM [0,1]
+    double chargeTime {0};    // 給電費用 / ChgTime [cost] = chargeSeconds × CS_TIME
+    double yen {0};           // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
+    double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_TIME
+    double chargeSeconds {0}; // 自車の給電 / Own service [s]
+    double waiting {0};       // 評価対象の待ち / Wait considered by the strategy [s]
+
+    double total() const;
   };
   // CS探索の戦略メソッドのポインタ型
   using CSSearchStrategyFnPtr =
@@ -234,8 +245,15 @@ protected:
   /// CS探索時の経路探索機準備
   void _prepareRouter(RouterBase* router);
 
-  // 直行・経由で共通の充電時間と料金を経路費用に加える
-  CSCost _costWithCharging(double routeCost, const Intersection* target);
+  enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
+
+  // 経路の範囲と待ち時間の採否を戦略ごとに決める。
+  // Choose the route extent and whether to include waiting by strategy.
+  CSCost _routeCost(RouterBase* router, const Intersection* rear,
+                    const Intersection* front, const Intersection* target,
+                    CostStrategy strategy);
+  CSCost _costWithCharging(double routeCost, const Intersection* target,
+                           CostStrategy strategy = CostStrategy::COST);
 
 public:
   //--------------------------------------------------

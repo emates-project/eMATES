@@ -159,6 +159,15 @@ double VehicleEV::regenerativeRate() const
 }
 
 //======================================================================
+double VehicleEV::CSCost::total() const
+{
+    // 秒数は加算せず、重み付け後の各項だけを1回ずつ加える。
+    // Sum only the weighted terms, once each. Keep raw seconds for reporting.
+    const double sum = route + chargeTime + yen + waitCost;
+    return route < MAX_COST && std::isfinite(sum) && sum < MAX_COST ? sum : MAX_COST;
+}
+
+//======================================================================
 Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
 {
     // 探索対象CSの集合
@@ -185,12 +194,8 @@ Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
     {
         // 各CSの評価値はコールバックで計算
         // この中でrouter->search()が呼ばれるため、routerの内部状態はリセットされる
-        CSCost costs = (this->*callback)(router, rear, front, cs);
-        // 充電時間・価格は重み付け済み。待ちを使う戦略では秒数を直接足す。
-        // ChgTime and Yen are weighted. Strategies using Wait add unweighted seconds.
-        constexpr double max_cost = MAX_COST; // リンカエラー発生防止 (g++ 13.3.0)
-        double cost = std::min(max_cost,
-                costs.route + costs.chargeTime + costs.yen + costs.waiting);
+        const CSCost costs = (this->*callback)(router, rear, front, cs);
+        const double cost = costs.total();
         cout << "search CS"
             << " veh " << id() << " CS " << cs->id()
             << " cost " << cost
@@ -198,7 +203,8 @@ Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
             << " ChgTime " << costs.chargeTime
             << " Yen " << costs.yen
             << " Wait " << costs.waiting
-            << ")" << endl;
+            << ") ChargeSeconds " << costs.chargeSeconds
+            << " WaitCost " << costs.waitCost << endl;
         if (bestCost > cost)
         {
             bestCost = cost;
@@ -236,105 +242,108 @@ void VehicleEV::_prepareRouter(RouterBase* router)
 VehicleEV::CSCost VehicleEV::evalByRandom(
         RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target)
 {
-    return {randomNumberGenerator()->uniform(), 0, 0, 0};
+    return CSCost(randomNumberGenerator()->uniform());
 }
 
 //======================================================================
 VehicleEV::CSCost VehicleEV::evalByEuclid(
         RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target)
 {
-    return {_location.position().distance(target->center()), 0, 0, 0};
+    return CSCost(_location.position().distance(target->center()));
 }
 
 //======================================================================
 VehicleEV::CSCost VehicleEV::evalByCost(
-        RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target)
+    RouterBase* router, const Intersection* rear, const Intersection* front,
+    const Intersection* target)
 {
-    // 現在地〜CSのGV
-    _prepareRouter(router);
-    Route route = router->search(rear, front, {front, target});
-    if (!route.isValid())
-    {
-        return {MAX_COST, 0, 0, 0};
-    }
-
-    return _costWithCharging(route.cost(), target);
-}
-
-//======================================================================
-VehicleEV::CSCost VehicleEV::_costWithCharging(
-        double routeCost, const Intersection* target)
-{
-    CSCost cost {routeCost, 0, 0, 0};
-    auto cs = dynamic_cast<const CSNodeBase*>(target);
-    if(cs)
-    {
-        // Reject unavailable charging before applying a possibly zero weight.
-        const double seconds = cs->chargingTimeForRouting(this);
-        if (!std::isfinite(seconds))
-        {
-            return {MAX_COST, 0, 0, 0};
-        }
-        cost.chargeTime = seconds * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
-        // 価格に重みだけを掛ける。電力量 [kWh] や充電時間 [s] による換算はない。
-        // Only the price weight applies here. No scaling by energy or duration.
-        cost.yen = cs->priceForRouting()
-            * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
-    }
-    else
-    {
-        // 非CSの目的地に直行する候補への固定加算 [cost]。
-        // Fixed penalty [cost] for a direct trip to a non-CS destination.
-        cost.route += CS_ENTRY_PENALTY;
-    }
-
-    return cost;
+    return _routeCost(router, rear, front, target, CostStrategy::COST);
 }
 
 //======================================================================
 VehicleEV::CSCost VehicleEV::evalBySumCost(
-        RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target)
+    RouterBase* router, const Intersection* rear, const Intersection* front,
+    const Intersection* target)
 {
-    const Intersection* destination = _globalRoute.goal();
-    if(destination == target)
-    {
-        // targetが目的地と同一なら、現在地〜CSのGVとする
-        return evalByCost(router, rear, front, target);
-    }
-
-    // 現在地〜CS〜目的地のGV
-    _prepareRouter(router);
-    Route route = router->search(rear, front, {front, target, destination});
-    if (!route.isValid())
-    {
-        return {MAX_COST, 0, 0, 0};
-    }
-
-    return _costWithCharging(route.cost(), target);
+    return _routeCost(router, rear, front, target, CostStrategy::SUM_COST);
 }
 
 //======================================================================
 VehicleEV::CSCost VehicleEV::evalByWaitingTimeSumCost(
-        RouterBase* router, const Intersection* rear, const Intersection* front, const Intersection* target)
+    RouterBase* router, const Intersection* rear, const Intersection* front,
+    const Intersection* target)
 {
-    // 現在地〜CS〜目的地のGV
-    CSCost cost = evalBySumCost(router, rear, front, target);
-    if (cost.route >= MAX_COST)
+    return _routeCost(router, rear, front, target, CostStrategy::WAITING_SUM_COST);
+}
+
+//======================================================================
+VehicleEV::CSCost VehicleEV::_routeCost(
+    RouterBase* router, const Intersection* rear, const Intersection* front,
+    const Intersection* target, CostStrategy strategy)
+{
+    // COST は候補まで。経由の場合だけ、その先の目的地を1回追加する。
+    // COST ends at the candidate. Append the destination only for a detour.
+    const bool via = strategy != CostStrategy::COST && target != _globalRoute.goal();
+    _prepareRouter(router);
+    const Route route = via
+        ? router->search(rear, front, {front, target, _globalRoute.goal()})
+        : router->search(rear, front, {front, target});
+    if (!route.isValid())
     {
-        return cost;
+        return CSCost(MAX_COST);
+    }
+    return _costWithCharging(route.cost(), target, strategy);
+}
+
+//======================================================================
+VehicleEV::CSCost VehicleEV::_costWithCharging(
+    double routeCost, const Intersection* target, CostStrategy strategy)
+{
+    if (!std::isfinite(routeCost) || routeCost >= MAX_COST)
+    {
+        return CSCost(MAX_COST);
     }
 
-    // 急速CSの待ち [s]。TIME と CS_TIME の重みは適用しない。
-    // Fast-CS wait [s]. Neither TIME nor CS_TIME is applied.
-    auto cs = dynamic_cast<const CSNodeBase*>(target);
-    if(cs)
+    const auto* cs = dynamic_cast<const CSNodeBase*>(target);
+    if (!cs)
+    {
+        // 非CSへの直行は既存の固定加算 [cost] のみ。普通CS終点は充電を評価する。
+        // Keep the fixed penalty for a direct non-CS trip. A normal CS can serve the EV.
+        return CSCost(routeCost + CS_ENTRY_PENALTY);
+    }
+
+    // 目標到達済みでも休止中の施設では給電できない。
+    // A zero duration at the target does not imply an available port.
+    if (cs->capacity() <= 0 || !std::isfinite(cs->outPower()) || cs->outPower() <= 0)
+    {
+        return CSCost(MAX_COST);
+    }
+
+    // 待ち時間は評価する戦略だけが読み、重み付け前に利用可否を確認する。
+    // Only the waiting strategy reads the wait. Check it before weighting.
+    CSCost cost(routeCost);
+    cost.chargeSeconds = cs->chargingTimeForRouting(this);
+    if (strategy == CostStrategy::WAITING_SUM_COST)
     {
         cost.waiting = cs->estimatedWaitingTime();
-        if (!std::isfinite(cost.waiting))
-        {
-            return {MAX_COST, 0, 0, 0};
-        }
+    }
+    if (!std::isfinite(cost.chargeSeconds) || !std::isfinite(cost.waiting))
+    {
+        return CSCost(MAX_COST);
     }
 
+    // 走行時間は経路費用に含まれる。構内の2項は共通の重み [cost/s] で換算する。
+    // Road time is already in routeCost. Both station times use CS_TIME [cost/s].
+    const double timeWeight = _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
+    cost.chargeTime = cost.chargeSeconds * timeWeight;
+    cost.waitCost = cost.waiting * timeWeight;
+    // 価格は設定元の単位のまま1回だけ評価する。
+    // Apply the price weight once, without multiplying by energy or time.
+    cost.yen = cs->priceForRouting() * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
+    if (!std::isfinite(cost.chargeTime) || !std::isfinite(cost.waitCost)
+        || !std::isfinite(cost.yen))
+    {
+        return CSCost(MAX_COST);
+    }
     return cost;
 }

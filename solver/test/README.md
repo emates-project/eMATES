@@ -108,7 +108,8 @@ cmake --build build --target advmates-calc charging-test strict-routing-driver -
 OMP_NUM_THREADS=1 build/solver/charging-test
 python3 -B solver/test/normal_charging.py build/solver/advmates-calc -v
 python3 -B solver/test/fast_charging.py build/solver/advmates-calc -v
-python3 -B solver/test/strict_routing.py build/solver/advmates-calc -v StrictRoutingTest.test_published_station_wait
+python3 -B solver/test/strict_routing.py build/solver/advmates-calc -v \
+  StrictRoutingTest.test_published_station_wait StrictRoutingTest.test_station_time_weights
 ```
 
 普通CSの定格と制御指令は1台あたりのkWで、収容台数は同時に充電できる台数を表す。指令がなければ定格を使い、指令があれば定格以下に制限する。目標80%までの予測は秒で返す。目標達成済みは0秒、未達で給電できない場合は正の無限大となる。費用を計算する戦略は重みを掛ける前に給電不能の候補を外す。普通CSが目的地なら、給電できなくても通常の到着処理を行う。
@@ -149,3 +150,23 @@ Use `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` t
 `fast_charging.py` はData3の16と10の間に急速CS 19を追加する。0→4、シード107、COST戦略で最初の選択を調べる。60 kWの空き口があるとき、充電時間の重みが0・1なら19、6なら直行となる。出力0なら重み0でも直行する。ログの `ChgTime` は重みを掛けた後の値である。
 
 `fast_charging.py` inserts fast station 19 between 16 and 10 on Data3. Check the first COST decision from 0 to 4 with seed 107. With a free 60 kW port, weights of 0 and 1 select station 19 and a weight of 6 selects the direct trip. At zero power even a zero weight selects the direct trip. The logged `ChgTime` includes the weight.
+
+### CS選択の費用内訳 / Station choice costs
+
+`vehicleRoutingParam.txt` の7列は従来どおり。道路走行時間の重みは2列目の `TIME`、給電と待ちの重みは6列目の `CS_TIME` [cost/s]、価格の重みは7列目の `CS_YEN`。有効な設定行がない場合、既定の2組はともに `CS_TIME=0` なので、待ち時間を観測しても順位には影響しない。待ちと給電を1秒当たり1として評価する例は `0,1,0,0,0,1,0`。
+
+The seven columns in `vehicleRoutingParam.txt` are unchanged. Column 2 (`TIME`) weights road time, column 6 (`CS_TIME`, cost/s) weights charging and waiting, and column 7 (`CS_YEN`) weights the supplied price. Without a valid row both defaults have `CS_TIME=0`, so an observed wait has no effect on ranking. Use `0,1,0,0,0,1,0` for unit weights on travel, charging and waiting.
+
+| 戦略 / Strategy | 道路経路 / Road route | 給電・価格 / Service and price | 待ち / Wait |
+| --- | --- | --- | --- |
+| `COST` | 候補まで / To candidate | ✓ | — |
+| `SUM_COST` | 候補経由で目的地まで / Via candidate to destination | ✓ | — |
+| `WAITING_SUM_COST` | 候補経由で目的地まで / Via candidate to destination | ✓ | ✓ |
+
+利用可能な候補のログでは `cost = Route + ChgTime + Yen + WaitCost`。重み付け前の秒数は `ChargeSeconds` と `Wait` に残す。待ちを読まない戦略の `Wait` は0。非CSへの直行は既存の固定加算を `Route` に含み、充電関連項は0。目的地で普通充電を評価する場合は給電と価格を含む。
+
+For available candidates the log reports `cost = Route + ChgTime + Yen + WaitCost`. The raw seconds are `ChargeSeconds` and `Wait`. Strategies that skip waiting report zero for `Wait`. A direct trip to a non-CS destination retains the fixed penalty in `Route` with zero charging terms. A normal charging destination includes service and price.
+
+`stationCosts` は100・200・1,000 ms刻みで費用と順位を照合する。待ち60秒、給電300秒、時間価値20円/分なら、給電100円と待ち20円になる。`test_station_time_weights` は4台の走行試験で各戦略の換算式と選択先を100・200 ms刻みで比較する。
+
+`stationCosts` checks scores and ranking at 100, 200 and 1,000 ms. At JPY 20/min, 60 s of waiting and 300 s of service cost JPY 20 and JPY 100 respectively. `test_station_time_weights` checks each strategy’s conversion and selected candidate in the four-EV simulation at 100 and 200 ms.

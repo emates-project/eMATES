@@ -3,6 +3,7 @@
 import re
 import sys
 import unittest
+from collections import namedtuple
 from pathlib import Path
 
 from routing_fixture import DETOUR, DIRECT, RoutingTestCase, simulate
@@ -11,6 +12,7 @@ from routing_fixture import DETOUR, DIRECT, RoutingTestCase, simulate
 STRICT = ("FLAG_STRICT_ROUTING=true",)
 TURNS = ("1,10,11,-,2-1", "1,10,21,-,2-1")
 SECTIONS = ("10,11,-,2-1", "10,21,-,2-1")
+StationCost = namedtuple("StationCost", "total route charge price wait seconds wait_cost")
 
 
 def strict(exe, **options):
@@ -144,23 +146,61 @@ class StrictRoutingTest(RoutingTestCase):
         self.assertEqual((event["from"], event["via"], event["to"]),
                          ("000010", "000011", "000012"))
 
+    def station_costs(self, strategy, weight=None, threads=1, step_ms=100):
+        injection = {100: "charge_wait", 200: "charge_wait_200ms"}[step_ms]
+        result = simulate(
+            DRIVER, injection=injection, threads=threads, duration_ms=125000,
+            vehicles=tuple(f"{t},1,2,8-1,0" for t in (1000, 31000, 61000, 91000)),
+            stations=("12,2,60",), ev_capacity_kwh=50,
+            routing_params=() if weight is None else (f"0,1,0,0,0,{weight},0",),
+            init=STRICT + ("RECEIVE_WAITING_INFO_RATE=0",
+                           f"CS_SEARCH_STRATEGY_ORDINAL={strategy}"),
+        )
+        matches = re.findall(
+            r"search CS veh 000003 CS (\d+) cost (\S+) \(Route (\S+) ChgTime (\S+)"
+            r" Yen (\S+) Wait ([^)]+)\) ChargeSeconds (\S+) WaitCost (\S+)", result.log)
+        self.assertCountEqual([row[0] for row in matches], ["000012", "000002"], result.log)
+        costs = {}
+        for node, *values in matches:
+            cost = StationCost(*map(float, values))
+            # The log prints six significant digits including a fixed 10,000 penalty.
+            self.assertAlmostEqual(cost.total, cost.route + cost.charge + cost.price
+                                   + cost.wait_cost, delta=0.11)
+            if node == "000002":
+                self.assertEqual(cost, StationCost(cost.route, cost.route, 0, 0, 0, 0, 0))
+            costs[node] = cost
+        selected, = re.findall(r"selected CS Veh: 000003 CS: (\d+)", result.log)
+        self.assertEqual(costs[selected].total, min(c.total for c in costs.values()))
+        return costs["000012"], selected
+
     def test_published_station_wait(self):
+        # Both built-in routing profiles have CS_TIME=0. Preserve the raw
+        # observation, even when the station time contributes no cost.
         waits = []
         for threads in (1, 2):
-            result = simulate(
-                DRIVER, injection="charge_wait", threads=threads, duration_ms=125000,
-                vehicles=tuple(f"{t},1,2,8-1,0" for t in (1000, 31000, 61000, 91000)),
-                stations=("12,2,60",), ev_capacity_kwh=50,
-                init=STRICT + ("RECEIVE_WAITING_INFO_RATE=0",
-                               "CS_SEARCH_STRATEGY_ORDINAL=WAITING_SUM_COST"),
-            )
-            matches = re.findall(r"search CS veh 000003 CS 000012 .* Wait ([^)]+)", result.log)
-            self.assertEqual(len(matches), 1, result.log)
-            waits.append(float(matches[0]))
-            # Around 25 s left on the shorter job plus the queued EV's
-            # 60 s of service and energy consumed on the way to the station.
-            self.assertAlmostEqual(waits[-1], 86, delta=2)
+            cost, _ = self.station_costs("WAITING_SUM_COST", threads=threads)
+            self.assertEqual((cost.total, cost.charge, cost.wait_cost), (cost.route, 0, 0))
+            self.assertAlmostEqual(cost.seconds, 61, delta=2)
+            self.assertAlmostEqual(cost.wait, 86, delta=2)
+            waits.append(cost.wait)
         self.assertEqual(waits[0], waits[1])
+
+    def test_station_time_weights(self):
+        weight = 20 / 60
+        for strategy in ("COST", "SUM_COST", "WAITING_SUM_COST"):
+            with self.subTest(strategy=strategy):
+                choices = []
+                for ms in (100, 200):
+                    cost, selected = self.station_costs(strategy, weight, step_ms=ms)
+                    choices.append(selected)
+                    self.assertAlmostEqual(cost.seconds, 61, delta=2)
+                    self.assertAlmostEqual(cost.charge, cost.seconds * weight, delta=0.001)
+                    if strategy == "WAITING_SUM_COST":
+                        self.assertAlmostEqual(cost.wait, 86, delta=2)
+                    else:
+                        self.assertEqual(cost.wait, 0)
+                    self.assertAlmostEqual(cost.wait_cost, cost.wait * weight, delta=0.001)
+                self.assertEqual(choices[0], choices[1])
 
     def test_moving_vehicle(self):
         for kind, capacity in (("2-1", None), ("8-1", 40)):

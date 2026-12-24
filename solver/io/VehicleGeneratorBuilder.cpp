@@ -517,11 +517,11 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
     /*
      * RoutingParamIndex の順に7列の重みを単位変換せずに読み込む。
      * 距離 [m]、走行時間 [s]、直進・左折・右折 [各0/1]、
-     * 自車の充電時間 [s]、CS価格 [設定元の単位] に対する係数。
+     * 給電と評価対象の待ち時間 [s]、CS価格 [設定元の単位] に対する係数。
      *
      * Read seven weights in RoutingParamIndex order without conversion.
      * They apply to distance [m], travel time [s], straight/left/right
-     * flags [0/1 each], charging time [s] and price [as supplied].
+     * flags [0/1 each], service and applicable wait [s], price [as supplied].
      */
     GVManager&    gv    = AppMates::getGVManager();
     string        fname = gv.getString("VEHICLE_ROUTE_PARAM_FILE");
@@ -579,6 +579,8 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 有効なパラメータが1つもない場合はデフォルト値を用いる
+    // 既定では給電・待ち・価格の重みはすべて0。
+    // Both defaults give zero weight to service, wait and price.
     // Use default values ​​if no valid parameters are available
     if (_generator->routingParams().size() == 0)
     {
