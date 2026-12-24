@@ -336,6 +336,13 @@ void VehicleActor::_runIntersection2Section()
     assert(0 <= from && from < _location->intersection()->numNexts());
     assert(0 <= to && to < _location->intersection()->numNexts());
 
+    if (auto* observation = _vehicle->routeObservation())
+    {
+        observation->enteredSection(
+            _location->prevIntersection(), _location->intersection(),
+            _location->section(), *_body->type());
+    }
+
     // リンク旅行時間の記録
     // Record link travel time
     _location->intersection()

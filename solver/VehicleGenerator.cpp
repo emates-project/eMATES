@@ -797,7 +797,7 @@ Vehicle* VehicleGenerator::_createVehicle(
     // Set way-points
     vector<const Intersection*> gates;
     _convertGateIds2Gates(gateIds, gates, start, goal);
-    const_cast<VehicleGlobalRoute*>(tmpVehicle->globalRoute())->setGates(gates);
+    tmpVehicle->setInitialGates(gates);
 
     return tmpVehicle;
 }

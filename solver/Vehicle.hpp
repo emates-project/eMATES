@@ -12,6 +12,7 @@
 #include "LocalLaneRouter.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "RelativeDirection.hpp"
+#include "RouteObservation.hpp"
 #include "ObjectInLane.hpp"
 #include "VehicleGlobalRoute.hpp"
 #include "VehicleActor.hpp"
@@ -272,6 +273,7 @@ protected:
      * Not have a Router, get it when needed.
      */
     VehicleGlobalRoute _globalRoute;
+    std::unique_ptr<RouteObservation> _routeObservation;
 
     /**
      * @~japanese 車線単位の局所的経路オブジェクト
@@ -383,6 +385,13 @@ public:
     const VehicleGlobalRoute* globalRoute() const
     {
         return &_globalRoute;
+    }
+
+    void setInitialGates(std::vector<const Intersection*>& gates);
+
+    RouteObservation* routeObservation()
+    {
+        return _routeObservation.get();
     }
 
     const VehicleLocalRoute* localRoute() const

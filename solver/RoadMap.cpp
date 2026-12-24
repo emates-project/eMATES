@@ -302,6 +302,7 @@ void RoadMap::deleteStrandedAgents()
         agents.erase(itr);
 
         // ここでObjectManagerから消去される
+        VehicleTripWriter::writeRouteObservation(strandedAgent, nullptr);
         AppMates::getObjectManager().deleteVehicle(strandedAgent);
     }
     _strandedAgents.clear();

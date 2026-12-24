@@ -167,6 +167,7 @@ void ODNode::deleteAgent()
                     writer.writeVehicleTrip(vehicle);
                 }
             }
+            VehicleTripWriter::writeRouteObservation(vehicle, this);
             AppMates::getObjectManager().deleteVehicle(vehicle);
         }
         itr_l.second->clearAgents();

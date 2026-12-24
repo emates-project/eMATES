@@ -209,6 +209,7 @@ set(MATES_COMMON_SRCS
   RelativeDirectionTable.cpp
   RoadMap.cpp
   Route.cpp
+  RouteObservation.cpp
   RouteCache.cpp
   RouteCacheContainer.cpp
   RouteKeyBase.cpp

@@ -77,6 +77,10 @@ void VehicleEVActor::act()
     /// @todo 充電切れ判定のタイミングは再考の余地あり
     if (ev->batteryRemain() <= 0)
     {
+        if (auto* observation = ev->routeObservation())
+        {
+            observation->batteryDepleted();
+        }
         const_cast<RoadMap*>(_location->roadMap())->addStrandedAgent(ev);
         return;
     }
@@ -465,6 +469,13 @@ void VehicleEVActor::_runIntersection2Section()
     int to = _location->intersection()->direction(_location->section());
     assert(0<=from && from<_location->intersection()->numNexts());
     assert(0<=to && to<_location->intersection()->numNexts());
+
+    if (auto* observation = _vehicle->routeObservation())
+    {
+        observation->enteredSection(
+            _location->prevIntersection(), _location->intersection(),
+            _location->section(), *_body->type());
+    }
 
     // リンク旅行時間の記録
     // Record link travel time

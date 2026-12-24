@@ -144,6 +144,17 @@ void Vehicle::postact()
 }
 
 //==============================================================================
+void Vehicle::setInitialGates(vector<const Intersection*>& gates)
+{
+    _globalRoute.setGates(gates);
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
+    {
+        // Preserve the request before rerouting or inserting a charging stop.
+        _routeObservation.reset(new RouteObservation(gates));
+    }
+}
+
+//==============================================================================
 bool Vehicle::addToSection(
     RoadMap* roadMap, Section* section, const Lane* lane, double distance)
 {
@@ -159,6 +170,12 @@ bool Vehicle::addToSection(
     _location.setSectionInflowTime(AppMates::getTimeManager().time());
 
     _location.setLane(lane);
+
+    if (_routeObservation)
+    {
+        _routeObservation->enteredSection(
+            nullptr, _location.prevIntersection(), section, *_body->type());
+    }
 
 #ifdef GENERATE_VEHICLE_VELOCITY_ZERO
     _behavior.setVelocity(0);
@@ -307,6 +324,10 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
 
         // 経路選択に失敗した場合は新しい目的地を設定
         // Set new destination if routing fails
+        if (_routeObservation)
+        {
+            _routeObservation->failedSearch(rear, _globalRoute.goal());
+        }
         _setNewGoal();
     }
     return _globalRoute.route().isValid();
@@ -352,6 +373,10 @@ void Vehicle::_setNewGoal()
     }
 
     cout << "vehicle: " << _id << ", set new goal: " << newGoal->id() << endl;
+    if (_routeObservation)
+    {
+        _routeObservation->changedGoal(_globalRoute.goal(), newGoal);
+    }
 
     vector<const Intersection*> gates;
     gates.clear();
