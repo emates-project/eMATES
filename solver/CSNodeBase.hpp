@@ -83,7 +83,9 @@ public:
     // Pure calculation for a single port, including trials with a different target.
     static double chargingDurationSeconds(
         double capacityJ, double startJ, double targetJ, double powerKW);
-    // 充電料金返す -- 経路選択用
+
+    // 現在枠の価格。単位は設定元に依存する。
+    // Current-slot price in the units supplied to ChargerBase::prices().
     virtual double priceForRouting() const = 0;
 
     // 捌け台数を返す
@@ -93,7 +95,8 @@ public:
     // 基底クラスを返すため注意
     virtual ChargerBase* charger(int cgrId) const = 0;
 
-    // 推定待ち時間を返す
+    // 推定待ち時間 [ステップ]。普通CSでは0。
+    // Estimated wait [simulation steps], zero at a normal station.
     virtual double estimatedWaitingTime() const
     {
         return 0;

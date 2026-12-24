@@ -228,7 +228,8 @@ private:
      */
     bool _isValid;
 
-    // [EV] 経路のコスト
+    // 重み付きリンク費用と通過ペナルティの合計 [cost]。CS選択の追加項は別計算。
+    // Weighted link costs plus passage penalties [cost], before CS choice terms.
     double _cost;
 
     //==================================================================

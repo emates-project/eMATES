@@ -186,7 +186,8 @@ Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
         // 各CSの評価値はコールバックで計算
         // この中でrouter->search()が呼ばれるため、routerの内部状態はリセットされる
         CSCost costs = (this->*callback)(router, rear, front, cs);
-        // 合計コスト
+        // 充電時間・価格は重み付け済み。待ちを使う戦略ではステップ数を直接足す。
+        // ChgTime and Yen are weighted. Strategies using Wait add raw steps here.
         constexpr double max_cost = MAX_COST; // リンカエラー発生防止 (g++ 13.3.0)
         double cost = std::min(max_cost,
                 costs.route + costs.chargeTime + costs.yen + costs.waiting);
@@ -275,12 +276,15 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
             return {MAX_COST, 0, 0, 0};
         }
         cost.chargeTime = seconds * _routingParams[toUnderlying(RoutingParamIndex::CS_TIME)];
+        // 価格に重みだけを掛ける。電力量 [kWh] や充電時間 [s] による換算はない。
+        // Only the price weight applies here. No scaling by energy or duration.
         cost.yen = cs->priceForRouting()
             * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
     }
     else
     {
-        // CS進入ペナルティを加算
+        // 非CSの目的地に直行する候補への固定加算 [cost]。
+        // Fixed penalty [cost] for a direct trip to a non-CS destination.
         cost.route += CS_ENTRY_PENALTY;
     }
 
@@ -320,7 +324,8 @@ VehicleEV::CSCost VehicleEV::evalByWaitingTimeSumCost(
         return cost;
     }
 
-    // CS待ち時間
+    // 急速CSの待ち [ステップ]。TIME と CS_TIME の重みは適用しない。
+    // Fast-CS wait [steps]. Neither TIME nor CS_TIME is applied.
     auto cs = dynamic_cast<const CSNodeBase*>(target);
     if(cs)
     {

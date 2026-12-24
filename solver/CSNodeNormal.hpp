@@ -30,7 +30,7 @@ public:
     // 1台あたりの出力上限 [kW]。0 は停止。
     void setOutPower(double outPower) override;
 
-    // 充電料金返す -- 経路選択用
+    // 現在枠の価格 / Current price, prices()[0] [as supplied]
     double priceForRouting() const override;
 
     // --------------------------------------------------

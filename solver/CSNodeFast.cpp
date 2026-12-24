@@ -143,7 +143,10 @@ void CSNodeFast::renewEstimatedWaitingTime()
             = static_cast<const VehicleEVBodyProperty*>(ev->body())
             ->batteryCapacityWs(); // [Ws]
         double requiredPowerWs = (0.8 - ev->SOC()) * batteryCapacityWs; // [Ws]
-        double outPowerWs = (_outPower * 1000) * (AppMates::getTimeManager().unit() / 1000.0); // [Ws]
+        // 1口の出力 [W] × 刻み [s/step] で1ステップの給電量を求める。
+        // Per-port energy [J/step] = power [W] × step duration [s/step].
+        double outPowerWs = (_outPower * 1000) * (AppMates::getTimeManager().unit() / 1000.0); // [J/step]
+        // 待ち時間 / Wait [steps] = [J] / [J/step]
         _estimatedWaitingTime += requiredPowerWs / outPowerWs;
     }
 }

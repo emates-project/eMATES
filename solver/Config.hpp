@@ -210,32 +210,34 @@ constexpr unsigned int NUM_MAX_SPLIT = 20;
  * @~japanese 経路探索パラメータの数
  * @~english  Number of parameters for routing
  */
- // [EV] CS出力・CS充電料金分。
 constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
 
 /**
  * @~japanese
- * 経路探索用選好パラメータのインデックス
+ * vehicleRoutingParam.txt の重みの列順と、重み付け前の入力単位
  *
  * @note
- * 順に，旅行距離，予想旅行時間，直進回数，左折回数，右折回数を表す
+ * [cost] は重みで決まる一般化費用の単位。距離の重みは [cost/m]、
+ * 走行・充電時間の重みは各 [cost/s]。直進・左右折はリンクごとの
+ * 有無に重み [cost] を掛ける。価格の重みは入力価格1単位当たりの費用。
  *
  * @~english
- * Index for routing preferences
+ * Weight columns in vehicleRoutingParam.txt and units before weighting
  *
  * @note
- * Trip distance, expected trip time, number of straight driving,
- * number of left turn, and number of right turn, in order.
+ * [cost] denotes the generalized cost unit chosen by the weights.
+ * Use [cost/m] for distance, [cost/s] for travel and charging times,
+ * [cost] per movement flag and [cost] per unit of the supplied price.
  */
 enum class RoutingParamIndex : unsigned int
 {
-    DISTANCE   = 0,
-    TIME       = 1,
-    STRAIGHT   = 2,
-    LEFT_TURN  = 3,
-    RIGHT_TURN = 4,
-    CS_TIME    = 5, // [EV] CS充電時間
-    CS_YEN     = 6  // [EV] CS充電料金
+    DISTANCE   = 0, // 走行距離 / travel distance [m]
+    TIME       = 1, // 予想走行時間 / expected travel time [s]
+    STRAIGHT   = 2, // 直進 / straight [0/1]
+    LEFT_TURN  = 3, // 左折 / left turn [0/1]
+    RIGHT_TURN = 4, // 右折 / right turn [0/1]
+    CS_TIME    = 5, // 自車の充電時間 / own charging time [s]
+    CS_YEN     = 6  // 設定価格 / price [unit of ChargerBase::prices()]
 };
 
 /**
@@ -244,7 +246,8 @@ enum class RoutingParamIndex : unsigned int
  */
 constexpr unsigned int VEHICLE_PASS_TIME_INTERSECTION = 10;
 
-// [EV] CS進入時の経路コストのペナルティ
+// 急速CSのリンクと非CS直行候補に加える固定ペナルティ [cost]。
+// Fixed penalty [cost] for a fast-CS link or a direct non-CS destination.
 constexpr double CS_ENTRY_PENALTY = 1e4;
 
 ///@}

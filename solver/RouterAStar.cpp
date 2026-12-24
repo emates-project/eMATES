@@ -249,6 +249,8 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
 //======================================================================
 double RouterAStar::_calcCost(NodeStatus* presentNode, const RoutingLink* link)
 {
+    // 累積費用 g [cost] に各項の重み付き和と固定ペナルティ [cost] を加える。
+    // Add the weighted link inputs and fixed CS penalty to g [cost].
     double cost = presentNode->cost();
     for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
     {
@@ -274,13 +276,10 @@ double RouterAStar::_calcEstimatedCost(
     double estimatedCost  = fixedCost;
     double distanceToGoal = _minDistToGoals(nextNode->routingNode());
 
-    // 距離のヒューリスティクスh(n) [m] を加算
-    // Add distance heuristics h(n) [m]
+    // 距離項 / Distance term [m] × [cost/m] = [cost]
     estimatedCost += distanceToGoal * _weights[0];
 
-    // 時間のヒューリスティクスh(n) [s] を加算
-    // Add time heuristics h(n) [s]
-    //   180 [km/h] = 3000 [m/min] = 50 [m/s]
+    // 時間項 / Time term [m] × [cost/s] × 0.06 [s/m] = [cost] (60 km/h)
     estimatedCost += distanceToGoal * _weights[1] * 6.0 / 100;
 
     // 他のヒューリスティクスは0
