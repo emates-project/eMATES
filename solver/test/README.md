@@ -269,9 +269,24 @@ Use `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` t
 | `SUM_COST` | 候補経由で目的地まで / Via candidate to destination | ✓ | — |
 | `WAITING_SUM_COST` | 候補経由で目的地まで / Via candidate to destination | ✓ | ✓ |
 
-利用可能な候補のログでは `cost = Route + ChgTime + Yen + WaitCost`。重み付け前の秒数は `ChargeSeconds` と `Wait` に残す。待ちを読まない戦略の `Wait` は0。非CSへの直行は既存の固定加算を `Route` に含み、充電関連項は0。目的地で普通充電を評価する場合は給電と価格を含む。
+費用を比較する3戦略では `cost = Route + ChgTime + Yen + WaitCost`、`Route = Road + PassCost`。重み付け前の秒数は `ChargeSeconds` と `Wait` に残す。待ちを評価しない場合の `Wait` は0。各項の費用単位は経路の重みに従う。
 
-For available candidates the log reports `cost = Route + ChgTime + Yen + WaitCost`. The raw seconds are `ChargeSeconds` and `Wait`. Strategies that skip waiting report zero for `Wait`. A direct trip to a non-CS destination retains the fixed penalty in `Route` with zero charging terms. A normal charging destination includes service and price.
+For the three cost strategies, `cost = Route + ChgTime + Yen + WaitCost` and `Route = Road + PassCost`. Raw durations are `ChargeSeconds` and `Wait` in seconds. Strategies that skip waiting report zero for `Wait`. Cost units follow the routing weights.
+
+| 事象 / Event | 計上位置 / Boundary | PassCount | PassCost [cost] | 充電関連項 / Service terms |
+| --- | --- | ---: | ---: | --- |
+| 通常の目的地へ直行 / Ordinary destination | 到着 / Arrival | 0 | 0 | なし / None |
+| 選択した急速CSで充電 / Selected fast stop | 入庫と直後の出発 / Visit and departure | 0 | 0 | 給電・価格・対象時の待ちを1回 / Service, price and applicable wait once |
+| 充電せず急速CSを通過 / Unserved fast station | その交差点を出る移動 / Outgoing movement | 1 | 10000 | なし / None |
+| 普通・急速CSが充電先兼終点 / Charging destination | 到着 / Arrival | 0 | 0 | 給電・価格・対象時の待ちを1回 / Service, price and applicable wait once |
+
+表は各事象の増分。直行でも途中で急速CSを通過すれば加算する。`COST` は候補への到着まで、合計費用の2戦略は終点までの通過を数える。階層の切替、単なるゲート分割では加算しない。非充電通過の固定費用は時間や料金への換算を行わない。
+
+Each row is an increment. A direct trip can still cross a fast station. `COST` counts passes up to arrival at the candidate. The two sum strategies continue to the destination. Rank changes and leg splits add nothing. The fixed pass cost is independent of service, wait and price weights.
+
+`station-boundaries` はData3で3戦略と4種類の終点を検査する。`charging-routes` は経路を固定し、急速CSが0・1・2箇所の場合について、一括探索、経由地での分割、充電指定、キャッシュ再読込を照合する。
+
+`station-boundaries` checks three strategies and four destination cases on Data3. `charging-routes` fixes the physical path with zero, one or two fast stations and compares one leg, split legs, a service stop and a cache reload.
 
 `stationCosts` は100・200・1,000 ms刻みで費用と順位を照合する。6列目と8列目をともに20/60円毎秒とすると、給電300秒は100円、待ち60秒は20円になる。`test_station_time_weights` は4台の走行試験で各戦略の換算式と選択先を100・200 ms刻みで比較する。`test_legacy_and_explicit_wait_weights` は7列と8列の待ち費用を比較し、`test_wait_weight_preserves_legacy_cache` は8列目を変えても既存経路を再利用できることを検証する。
 

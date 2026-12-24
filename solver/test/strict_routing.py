@@ -132,7 +132,8 @@ class StrictRoutingTest(RoutingTestCase):
         self.assertEqual(blocked.events[-1]["to"], "")
 
     def test_charging_station_exit(self):
-        options = dict(vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=40,
+        # The driver requests service at 11 after the vehicle reaches 10→11.
+        options = dict(vehicles=("1000,1,2,8-1,1,11",), ev_capacity_kwh=40,
                        stations=("11,1,150",), duration_ms=420000)
         allowed = strict(DRIVER, injection="charge", **options)
         self.assertIn("STRICT_DRIVER_CHARGING", allowed.log)
@@ -153,7 +154,10 @@ class StrictRoutingTest(RoutingTestCase):
             settings += ("RECEIVE_WAITING_INFO_RATE=0", f"CS_SEARCH_STRATEGY_ORDINAL={strategy}")
         result = simulate(
             DRIVER, injection=injection, threads=threads, duration_ms=125000,
-            vehicles=tuple(f"{t},1,2,8-1,0" for t in (1000, 31000, 61000, 91000)),
+            # The first three EVs create the queue at 12. Only the fourth
+            # should be free to avoid the station via the other branch.
+            vehicles=tuple(f"{t},1,2,8-1,1,12" for t in (1000, 31000, 61000))
+                     + ("91000,1,2,8-1,0",),
             stations=("12,2,60",), ev_capacity_kwh=50,
             routing_params=routing_params, init=settings,
         )
@@ -164,7 +168,7 @@ class StrictRoutingTest(RoutingTestCase):
         costs = {}
         for node, *values in matches:
             cost = StationCost(*map(float, values))
-            # The log prints six significant digits including a fixed 10,000 penalty.
+            # Allow for rounding each component to six significant digits.
             self.assertAlmostEqual(cost.total, cost.route + cost.charge + cost.price
                                    + cost.wait_cost, delta=0.11)
             if node == "000002":

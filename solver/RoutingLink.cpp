@@ -50,8 +50,8 @@ RoutingLink::RoutingLink(
         _costs[i] = 0.0;
     }
 
-    // [EV] CS経由コスト
-    // CSNodeNormalはCS探索以外でも探索されることを考慮してコストを足さない。
+    // 急速CSの物理的な通過。選択した充電先の免除は探索時に行う。
+    // A fast-station movement. The router exempts a selected charging visit.
     if (inter && (typeid(*inter) == typeid(CSNodeFast)))
     {
         _csCost = CS_ENTRY_PENALTY;
@@ -157,8 +157,12 @@ void RoutingLink::_setPropertyOfHigherRank()
 {
     // 下位のリンクの属性を集約する
     // Aggregate properties of lower-rank links
+    // 交差点を直接持つ上位リンクも、下位の合計だけを採用する。
+    // Replace any constructor charge even when this upper link has a junction.
+    _csCost = 0;
     for (auto itr : _lowerLinks)
     {
+        _csCost += itr->csCost();
         _length += itr->length();
         _includesStraightDriving |= itr->includesStraightDriving();
         _includesLeftTurn |= itr->includesLeftTurn();

@@ -1,4 +1,5 @@
 #include "../AppCalc.hpp"
+#include "../CSNodeFast.hpp"
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
@@ -95,11 +96,25 @@ namespace
             return length;
         }
 
-        bool checkCosts(VehicleEV& ev, const Path& expected)
+        bool checkCosts(VehicleEV& ev, const Path& expected, bool passages)
         {
-            const double total = metres(expected, 6);
+            // Only crossings strictly before the gate incur a passage cost.
+            // Arrival at a gate has not traversed that intersection yet.
+            const auto costTo = [&](size_t gate, const Intersection* service) {
+                double cost = metres(expected, gate);
+                for (size_t i = 1; i < gate; ++i)
+                {
+                    if (expected[i] != service && dynamic_cast<const CSNodeFast*>(expected[i]))
+                    {
+                        cost += CS_ENTRY_PENALTY;
+                    }
+                }
+                return cost;
+            };
+            const double total = costTo(6, nullptr);
             const auto& active = ev.globalRoute()->route();
-            if (active.intersections() != expected || std::abs(active.cost() - total) > 1e-6)
+            if (active.intersections() != expected || !std::isfinite(active.cost())
+                || std::abs(active.cost() - total) > 1e-6)
             {
                 std::cerr << "OD cost " << active.cost() << " expected " << total << '\n';
                 return false;
@@ -115,23 +130,66 @@ namespace
             for (auto* router : routers)
             {
                 router->initialize(getRouterManager().routingNetwork(0));
-                router->setWeights(weights);
-                router->setVehicleType(ev.body()->type());
-                router->setRandomNumberGenerator(&rng);
-                hierarchy.setPreferredNetworkRank(1);
-                std::vector<double> costs;
-                const auto route = router->searchTrial(
-                    expected[0], expected[1], {expected[1], expected[5], expected[6]},
-                    costs, offset);
-                if (!route.isValid() || route.intersections() != expected || costs.size() != 3
-                    || std::abs(costs[0] - (metres(expected, 1) - offset)) > 1e-6
-                    || std::abs(costs[1] - (metres(expected, 5) - offset)) > 1e-6
-                    || std::abs(costs[2] - (total - offset)) > 1e-6
-                    || route.cost() != costs[2])
+                router->setInUseOn();
+                const auto check = [&](const std::vector<size_t>& indices,
+                                       const Intersection* service) {
+                    Path gates;
+                    for (const auto i : indices)
+                    {
+                        gates.push_back(expected[i]);
+                    }
+                    router->setWeights(weights);
+                    router->setVehicleType(ev.body()->type());
+                    router->setRandomNumberGenerator(&rng);
+                    if (router == &hierarchy)
+                    {
+                        hierarchy.setPreferredNetworkRank(1);
+                    }
+                    std::vector<double> costs;
+                    std::vector<unsigned int> counts;
+                    const auto route = router->searchTrial(
+                        expected[0], expected[1], gates, costs, offset, service, &counts);
+                    if (!route.isValid() || route.intersections() != expected
+                        || costs.size() != gates.size() || counts.size() != gates.size()
+                        || route.cost() != costs.back())
+                    {
+                        return false;
+                    }
+                    for (size_t i = 0; i < indices.size(); ++i)
+                    {
+                        const double want = costTo(indices[i], service) - offset;
+                        const double road = metres(expected, indices[i]) - offset;
+                        if (!std::isfinite(costs[i]) || std::abs(costs[i] - want) > 1e-6
+                            || std::abs(costs[i] - counts[i] * CS_ENTRY_PENALTY - road) > 1e-6)
+                        {
+                            std::cerr << "Gate " << gates[i]->id() << " cost " << costs[i]
+                                      << " expected " << want << '\n';
+                            return false;
+                        }
+                    }
+                    return true;
+                };
+                if (!check({1, 5, 6}, nullptr))
                 {
-                    std::cerr << "Trial cost " << route.cost() << " expected " << total - offset << '\n';
                     return false;
                 }
+                if (passages)
+                {
+                    // Compare an unsplit route, a mandatory stop at 12, and actual
+                    // service at 12. Only service removes that one passage penalty.
+                    if (!check({1, 6}, nullptr) || !check({1, 3, 5, 6}, nullptr)
+                        || (dynamic_cast<const CSNodeFast*>(expected[2])
+                            && !check({1, 2, 5, 6}, expected[2]))
+                        || (dynamic_cast<const CSNodeFast*>(expected[3])
+                            && !check({1, 3, 5, 6}, expected[3])))
+                    {
+                        return false;
+                    }
+                }
+            }
+            if (passages)
+            {
+                std::cout << "CS_PASSAGES " << _simulator->roadMap()->csNodesFast().size() << '\n';
             }
             return true;
         }
@@ -146,10 +204,11 @@ namespace
             auto* waypoint = map->intersection("000013");
             auto* goal = map->intersection("000002");
             const bool noDirect = mode == "no_direct";
-            if (mode == "costs")
+            if (mode == "costs" || mode == "passages")
             {
                 return checkCosts(ev, {rear, front, map->intersection("000011"), a,
-                                       map->intersection("000014"), waypoint, goal});
+                                       map->intersection("000014"), waypoint, goal},
+                                  mode == "passages");
             }
             if (noDirect)
             {
@@ -247,8 +306,7 @@ namespace
                         const double offset = ev.location()->distanceFromInflowBorder();
                         if (path.size() != 7 || path[3] != a
                             || std::abs(trial.costToTarget - (metres(path, 3) - offset)) > 1e-6
-                            || std::abs(trial.route.cost() - (metres(path, 6) - offset
-                                                             + CS_ENTRY_PENALTY)) > 1e-6)
+                            || std::abs(trial.route.cost() - (metres(path, 6) - offset)) > 1e-6)
                         {
                             std::cerr << "Station costs " << trial.costToTarget << ' '
                                       << trial.route.cost() << '\n';

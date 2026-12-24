@@ -20,7 +20,8 @@ def first_choice(time_weight, power_kw=60):
         shutil.copytree(DATA / "signals", case / "signals")
         for name, changes in (
             ("network.txt", {10: "10,21,19", 16: "16,212121,19,18,3", 19: "19,1111,16,10"}),
-            ("mapPosition.txt", {10: "10,100,-300,0", 19: "19,100,-200,0"}),
+            # The extra distance to 4 outweighs 1,800 s at weight 1, but not at 6.
+            ("mapPosition.txt", {4: "4,3000,0,0", 10: "10,100,-300,0", 19: "19,100,-200,0"}),
         ):
             rows = {int(row.split(",")[0]): row for row in
                     (DATA / name).read_text().splitlines() if row.strip()}

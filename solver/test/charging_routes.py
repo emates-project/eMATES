@@ -43,6 +43,21 @@ class ChargingRoutesTest(unittest.TestCase):
         self.assertTrue(cold.cache)
         simulate(DRIVER, cache_input=cold.cache, **options)
 
+    def test_station_passages_and_service_on_the_same_path(self):
+        # Close the other branch so the penalty cannot change the physical path.
+        # Count ordinary passages at 11 and 12, then explicitly charge at 12.
+        for stations in ((), ("12,2,60",), ("11,2,60", "12,2,60")):
+            with self.subTest(stations=stations):
+                options = dict(duration_ms=5000, ev_capacity_kwh=50, stations=stations,
+                               vehicles=("1000,1,2,8-1,1,13",), injection="passages",
+                               sections=("10,21,-,8-1",), write_cache=True,
+                               cache_probability=1)
+                cold = simulate(DRIVER, **options)
+                self.assertTrue(cold.cache)
+                warm = simulate(DRIVER, cache_input=cold.cache, **options)
+                for run in (cold, warm):
+                    self.assertIn(f"CS_PASSAGES {len(stations)}", run.log)
+
     def test_both_stations_and_direct_keep_waypoint(self):
         paths = self.trials("open")
         self.assertEqual(paths[12], DIRECT)

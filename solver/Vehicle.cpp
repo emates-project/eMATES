@@ -357,21 +357,31 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
         // Intersections to be passed
         vector<const Intersection*> gates;
         const auto* ev = dynamic_cast<const VehicleEV*>(this);
-        if (i == 0 && ev && ev->targetCS())
+        const auto* stop = i == 0 && ev ? ev->targetCS() : nullptr;
+        if (stop)
         {
             // 再探索に充電先を合成する。代替目的地には引き継がない。
             // Apply the stop to this reroute, never to a fallback destination.
-            gates = _globalRoute.gatesForChargingStop(front, ev->targetCS());
+            gates = _globalRoute.gatesForChargingStop(front, stop);
         }
         else
         {
             _globalRoute.getGatesToPass(gates);
         }
 
-        // 経路選択結果を_globalRouteに設定
-        // Set routing result to _globalRoute
-        Route route = router->search(rear, front, gates);
-        _globalRoute.setRoute(route);
+        if (stop && stop != _globalRoute.goal())
+        {
+            // 充電後の出発は通常の通過と同一キャッシュキーを使えない。
+            // A service departure cannot share the ordinary through-route key.
+            vector<double> costs;
+            const double travelled = _location.section() == rear->nextSection(front)
+                ? _location.distanceFromInflowBorder() : 0;
+            _globalRoute.setRoute(router->searchTrial(rear, front, gates, costs, travelled, stop));
+        }
+        else
+        {
+            _globalRoute.setRoute(router->search(rear, front, gates));
+        }
 
         // 経路選択器を返却
         // Return path router
