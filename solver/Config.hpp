@@ -207,8 +207,8 @@ constexpr unsigned int NUM_MAX_SPLIT = 20;
 ///@{
 
 /**
- * @~japanese 経路探索パラメータの数
- * @~english  Number of parameters for routing
+ * @~japanese 道路経路探索とキャッシュで共有する先頭7列
+ * @~english  Seven leading weights shared by road routing and the route cache
  */
 constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
 
@@ -218,16 +218,17 @@ constexpr unsigned int VEHICLE_ROUTING_PARAMETER_SIZE = 7;
  *
  * @note
  * [cost] は重みで決まる一般化費用の単位。距離の重みは [cost/m]、
- * 走行・充電時間の重みは各 [cost/s]。直進・左右折はリンクごとの
- * 有無に重み [cost] を掛ける。価格の重みは入力価格1単位当たりの費用。
+ * 走行、給電、待ちにはそれぞれ TIME、CS_TIME、CS_WAIT_TIME [cost/s] を使う。
+ * 直進・左右折はリンクごとの有無に重み [cost] を掛ける。
+ * 価格の重みは入力価格1単位当たりの費用。
  *
  * @~english
  * Weight columns in vehicleRoutingParam.txt and units before weighting
  *
  * @note
  * [cost] denotes the generalized cost unit chosen by the weights.
- * Use [cost/m] for distance, [cost/s] for travel and charging times,
- * [cost] per movement flag and [cost] per unit of the supplied price.
+ * Use [cost/m] for distance, [cost] per movement flag and [cost] per price unit.
+ * TIME, CS_TIME and CS_WAIT_TIME weight travel, service and waiting [cost/s].
  */
 enum class RoutingParamIndex : unsigned int
 {
@@ -236,9 +237,15 @@ enum class RoutingParamIndex : unsigned int
     STRAIGHT   = 2, // 直進 / straight [0/1]
     LEFT_TURN  = 3, // 左折 / left turn [0/1]
     RIGHT_TURN = 4, // 右折 / right turn [0/1]
-    CS_TIME    = 5, // 自車の充電時間 / own charging time [s]
-    CS_YEN     = 6  // 設定価格 / price [unit of ChargerBase::prices()]
+    CS_TIME    = 5, // 給電 / charging service [s]
+    CS_YEN     = 6, // 設定価格 / price [unit of ChargerBase::prices()]
+    CS_WAIT_TIME = VEHICLE_ROUTING_PARAMETER_SIZE // 構内待ち / queue wait [s]
 };
+
+// 8列目はCS選択専用。省略時は従来どおり待ち秒数をそのまま加算する。
+// Column 8 is station-only. Omission preserves the legacy unit cost per second.
+constexpr unsigned int VEHICLE_ROUTING_PROFILE_SIZE = VEHICLE_ROUTING_PARAMETER_SIZE + 1;
+constexpr double DEFAULT_CS_WAIT_TIME_WEIGHT = 1.0;
 
 /**
  * @~japanese リンク旅行時間算出用の車両数

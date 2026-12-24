@@ -25,8 +25,9 @@ namespace
     public:
         bool prepareScenario(const std::string& mode)
         {
-            if (mode == "charge_wait")
+            if (mode == "charge_wait" || mode == "charge_wait_200ms")
             {
+                getTimeManager().setUnit(mode == "charge_wait" ? 100 : 200);
                 return prepareChargingWait();
             }
             auto* map = _simulator->roadMap();

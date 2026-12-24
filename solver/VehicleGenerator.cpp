@@ -37,6 +37,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 
 using namespace std;
 using namespace amu::converter;
@@ -48,6 +49,46 @@ using namespace amu::converter;
  * stochastically
  */
 // #define GENERATE_VEHICLE_EQUAL_INTERVAL
+
+//==============================================================================
+vector<double> VehicleGenerator::parseRoutingParam(const vector<string>& tokens)
+{
+    if (tokens.size() != VEHICLE_ROUTING_PARAMETER_SIZE
+        && tokens.size() != VEHICLE_ROUTING_PROFILE_SIZE)
+    {
+        return {};
+    }
+    vector<double> weights;
+    weights.reserve(VEHICLE_ROUTING_PROFILE_SIZE);
+    for (const auto& token : tokens)
+    {
+        size_t end;
+        double value;
+        try
+        {
+            value = stod(token, &end);
+        }
+        catch (const invalid_argument&)
+        {
+            return {};
+        }
+        catch (const out_of_range&)
+        {
+            return {};
+        }
+        if (end != token.size() || !isfinite(value))
+        {
+            return {};
+        }
+        weights.push_back(value);
+    }
+    if (weights.size() == VEHICLE_ROUTING_PROFILE_SIZE
+        && weights[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)] < 0)
+    {
+        return {};
+    }
+    return weights;
+}
 
 //==============================================================================
 VehicleGenerator::VehicleGenerator(RoadMap* roadMap)

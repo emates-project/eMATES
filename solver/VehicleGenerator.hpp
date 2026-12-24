@@ -7,6 +7,7 @@
  */
 #ifndef __VEHICLE_GENERATOR_HPP__
 #define __VEHICLE_GENERATOR_HPP__
+#include "Config.hpp"
 #include "GeneratingTable.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "VehicleType.hpp"
@@ -581,14 +582,20 @@ protected:
      */
     ///@{
 public:
+    // 設定ファイルと手動発生用。無効な行には空のベクトルを返す。
+    // File and manual input share this parser. Invalid rows return an empty vector.
+    static std::vector<double> parseRoutingParam(const std::vector<std::string>& tokens);
+
     /**
      * @~japanese 経路探索パラメータを追加する
      * @~english  Add routing parameters
      */
     void addRoutingParam(std::vector<double> param)
     {
-        assert(param.size() == VEHICLE_ROUTING_PARAMETER_SIZE);
-        _routingParams.emplace_back(param);
+        assert(param.size() == VEHICLE_ROUTING_PARAMETER_SIZE
+               || param.size() == VEHICLE_ROUTING_PROFILE_SIZE);
+        param.resize(VEHICLE_ROUTING_PROFILE_SIZE, DEFAULT_CS_WAIT_TIME_WEIGHT);
+        _routingParams.emplace_back(std::move(param));
     }
 
     /**

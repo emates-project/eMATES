@@ -37,6 +37,15 @@ namespace charging_test
     // Keep the station alive until all its vehicles have been destroyed.
     struct EV : VehicleEV
     {
+        using VehicleEV::CostStrategy;
+        using VehicleEV::MAX_COST;
+
+        // Keep the road contribution fixed when testing station terms.
+        CSCost cost(double road, const Intersection& target, CostStrategy strategy)
+        {
+            return _costWithCharging(road, &target, strategy);
+        }
+
         void prepare(CSNodeBase& station, double capacityKWh, double energyKWh)
         {
             _body->setType(VehicleType(VehicleCategory::EV, 1));

@@ -323,7 +323,7 @@ protected:
      * @~japanese 経路探索パラメータ
      * @~english  Routing parameters
      */
-    double _routingParams[VEHICLE_ROUTING_PARAMETER_SIZE];
+    double _routingParams[VEHICLE_ROUTING_PROFILE_SIZE] {};
 
     /**
      * @~japanese 選好するネットワークのランク
@@ -444,13 +444,7 @@ public:
         return &_rng;
     }
 
-    void setRoutingParams(const std::vector<double>& params)
-    {
-        for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
-        {
-            _routingParams[i] = params[i];
-        }
-    }
+    void setRoutingParams(const std::vector<double>& params);
 
     void setPreferredNetworkRank(int networkRank)
     {

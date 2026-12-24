@@ -515,13 +515,13 @@ void VehicleGeneratorBuilder::_setUpRandomGeneratingTable()
 void VehicleGeneratorBuilder::_readVehicleRoutingParams()
 {
     /*
-     * RoutingParamIndex の順に7列の重みを単位変換せずに読み込む。
+     * RoutingParamIndex の順に7列または8列の重みを単位変換せずに読み込む。
      * 距離 [m]、走行時間 [s]、直進・左折・右折 [各0/1]、
-     * 自車の充電時間 [s]、CS価格 [設定元の単位] に対する係数。
+     * 給電 [s]、CS価格 [設定元の単位]、任意の待ち時間 [s] に対する係数。
      *
-     * Read seven weights in RoutingParamIndex order without conversion.
+     * Read seven or eight weights in RoutingParamIndex order without conversion.
      * They apply to distance [m], travel time [s], straight/left/right
-     * flags [0/1 each], charging time [s] and price [as supplied].
+     * flags [0/1 each], service [s], price [as supplied] and optional wait [s].
      */
     GVManager&    gv    = AppMates::getGVManager();
     string        fname = gv.getString("VEHICLE_ROUTE_PARAM_FILE");
@@ -552,7 +552,8 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
-        if (tokens.size() != VEHICLE_ROUTING_PARAMETER_SIZE)
+        auto param = VehicleGenerator::parseRoutingParam(tokens);
+        if (param.empty())
         {
             cerr << "WARNING: invalid routing parameter file format - "
                  << line << endl;
@@ -562,12 +563,6 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 正常な行の処理
         // Valid line handling
-        vector<double> param;
-        param.resize(VEHICLE_ROUTING_PARAMETER_SIZE);
-        for (unsigned int i = 0; i < tokens.size(); i++)
-        {
-            param[i] = stod(tokens[i]);
-        }
         _generator->addRoutingParam(param);
     }
     if (fin)
@@ -579,6 +574,8 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 有効なパラメータが1つもない場合はデフォルト値を用いる
+    // 既定の2組とも7列入力と同じく待ちの重みは1、給電と価格は0。
+    // Both seven-column defaults weight waiting at 1 and service and price at 0.
     // Use default values ​​if no valid parameters are available
     if (_generator->routingParams().size() == 0)
     {
