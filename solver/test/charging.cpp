@@ -2,6 +2,7 @@
 #include "../CSNodeFast.hpp"
 #include "../CSNodeNormal.hpp"
 #include <array>
+#include <vector>
 
 namespace
 {
@@ -176,6 +177,120 @@ namespace
         check.near(car.batteryRemain(), 10 * joulesPerKWh, "trial changed battery");
     }
 
+    void checkWait(Checks& check, CSNodeFast& station, double expected, const char* label)
+    {
+        const auto line = station.waitingVehicles();
+        const auto assigned = station.chargingVehicles();
+        std::vector<double> energies;
+        for (auto* ev : line)
+        {
+            energies.push_back(ev->batteryRemain());
+        }
+        station.renewEstimatedWaitingTime();
+        check.near(station.estimatedWaitingTime(), expected, label);
+        check.expect(station.waitingVehicles() == line, "prediction changed FIFO order");
+        check.expect(station.chargingVehicles() == assigned, "prediction reassigned a port");
+        for (std::size_t i = 0; i < line.size(); ++i)
+        {
+            check.near(line[i]->batteryRemain(), energies[i], "prediction changed battery");
+        }
+    }
+
+    void fastWaiting(Checks& check)
+    {
+        const auto originalUnit = AppMates::getTimeManager().unit();
+        for (int ms : {100, 200, 1000})
+        {
+            AppMates::getTimeManager().setUnit(ms);
+            CSNodeFast single("000019", "1111", nullptr);
+            configure(single, 1, 60);
+            EV car;
+            car.prepare(single, 50, 39);
+            single.addEV(&car);
+            checkWait(check, single, 60, "one port (s)");
+            for (bool reverse : {false, true})
+            {
+                FastPorts ports;
+                auto& station = ports.station;
+                ports.fill(reverse);
+                checkWait(check, station, 60, reverse ? "1,9 (s)" : "9,1 (s)");
+                ports.enqueue();
+                checkWait(check, station, 120, "one queued (s)");
+                station.setOutPower(30);
+                checkWait(check, station, 240, "half power (s)");
+                station.setOutPower(60);
+                // The 8 kWh job occupies the faster port until 600 s.
+                // The following 2 kWh job must switch to the port free at 540 s.
+                EV large, small;
+                ports.enqueue(large, 8);
+                checkWait(check, station, 540, "earliest port changed (s)");
+                ports.enqueue(small, 2);
+                checkWait(check, station, 600, "FIFO across ports (s)");
+            }
+        }
+        AppMates::getTimeManager().setUnit(originalUnit);
+    }
+
+    void waitAvailability(Checks& check)
+    {
+        auto unavailable = [&](CSNodeFast& station) {
+            station.renewEstimatedWaitingTime();
+            const double wait = station.estimatedWaitingTime();
+            check.expect(std::isinf(wait) && wait > 0, "unavailable wait");
+        };
+        CSNodeFast closed("000019", "1111", nullptr);
+        configure(closed, 0, 60);
+        unavailable(closed);
+
+        FastPorts ports;
+        auto& station = ports.station;
+        checkWait(check, station, 0, "empty");
+        station.setOutPower(0);
+        unavailable(station);
+        station.setOutPower(60);
+        ports.enqueue(ports.first, 9);
+        checkWait(check, station, 0, "one free port");
+        ports.enqueue(ports.second, 1);
+        station.setOutPower(0);
+        unavailable(station);
+        station.setOutPower(60);
+        checkWait(check, station, 60, "resumed");
+        ports.second.addBatteryRemain(12 * joulesPerKWh);
+        checkWait(check, station, 0, "over target");
+        ports.enqueue();
+        checkWait(check, station, 60, "waiter takes completed port");
+    }
+
+    void publishedWait(Checks& check)
+    {
+        FastPorts ports;
+        auto& station = ports.station;
+        ports.fill();
+        checkWait(check, station, 60, "before actions");
+
+        // During parallel actions, routing reads only the preceding refresh.
+        double observed = -1;
+#pragma omp parallel sections num_threads(2)
+        {
+#pragma omp section
+            {
+                ports.second.addBatteryRemain(0.5 * joulesPerKWh);
+                ports.enqueue();
+            }
+#pragma omp section
+            {
+                observed = station.estimatedWaitingTime();
+            }
+        }
+        check.near(observed, 60, "parallel reader");
+        check.near(station.estimatedWaitingTime(), 60, "unchanged until refresh");
+        checkWait(check, station, 90, "updated energy and queue");
+        ports.second.setChargingInCS(false);
+        station.removeEV(&ports.second);
+        check.expect(ports.waiter.isChargingInCS(), "waiter not promoted");
+        checkWait(check, station, 60, "after promotion");
+    }
+
     void fastPortControl(Checks& check)
     {
         FastPorts ports;
@@ -208,6 +323,9 @@ int main()
     singleFastPort(check);
     fastService(check);
     explicitTargets(check);
+    fastWaiting(check);
+    waitAvailability(check);
+    publishedWait(check);
     fastPortControl(check);
     return check.failures == 0 ? 0 : 1;
 }

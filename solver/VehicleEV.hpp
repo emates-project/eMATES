@@ -193,7 +193,7 @@ public:
     double route;      // 経路 / Route [cost], EUCLID [m], RANDOM [無次元 / dimensionless]
     double chargeTime; // 自車の充電 / ChgTime [cost] = [s] × CS_TIME [cost/s]
     double yen;        // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
-    double waiting;    // 未換算の待ち / Wait [simulation steps]
+    double waiting;    // 重み付け前の待ち / Unweighted wait [s]
     CSCost(double route_, double chargeTime_, double yen_, double waiting_) :
         route(route_), chargeTime(chargeTime_), yen(yen_), waiting(waiting_){}
   };

@@ -32,7 +32,8 @@ public:
     // 全口の現在枠の平均価格 / Mean of prices()[0] over ports [as supplied]
     double priceForRouting() const override;
 
-    // 推定待ち時間 / Estimated wait [simulation steps]
+    // 新規到着車の推定待ち時間 [s]。給電不能なら正の無限大。
+    // Estimated wait [s] for a new arrival, +infinity if unavailable.
     double estimatedWaitingTime() const override
     {
         return _estimatedWaitingTime;
@@ -55,7 +56,8 @@ public:
     // Router.cpp入れ替え後に，makeが必要
     std::vector<VehicleEV*> waitingVehicles() const {return _waitingLine;}
 
-    // 推定待ち時間の更新
+    // 車両行動の並列処理に入る前に更新する。
+    // Refresh in the serial phase before parallel vehicle actions.
     void renewEstimatedWaitingTime() override;
 
 protected:
@@ -66,7 +68,7 @@ protected:
     // 急速充電器
     std::vector<ChargerFast*> _chargers{};
 
-    // 推定待ち時間 / Estimated wait [simulation steps]
+    // 当該ステップで共有する予測値 / Published wait for this step [s]
     double _estimatedWaitingTime {0};
 
     // --------------------------------------------------

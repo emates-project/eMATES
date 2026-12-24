@@ -104,10 +104,11 @@ For one vehicle expected to finish normally, inherit from `RoutingTestCase` and 
 ## 充電 / Charging
 
 ```sh
-cmake --build build --target advmates-calc charging-test -j4
+cmake --build build --target advmates-calc charging-test strict-routing-driver -j4
 OMP_NUM_THREADS=1 build/solver/charging-test
 python3 -B solver/test/normal_charging.py build/solver/advmates-calc -v
 python3 -B solver/test/fast_charging.py build/solver/advmates-calc -v
+python3 -B solver/test/strict_routing.py build/solver/advmates-calc -v StrictRoutingTest.test_published_station_wait
 ```
 
 普通CSの定格と制御指令は1台あたりのkWで、収容台数は同時に充電できる台数を表す。指令がなければ定格を使い、指令があれば定格以下に制限する。目標80%までの予測は秒で返す。目標達成済みは0秒、未達で給電できない場合は正の無限大となる。費用を計算する戦略は重みを掛ける前に給電不能の候補を外す。普通CSが目的地なら、給電できなくても通常の到着処理を行う。
@@ -121,6 +122,21 @@ Use `configure` in `charging_fixture.hpp` for either station type. Pass capacity
 `FastPorts::fill(reverse)` で2台の順序を変え、`enqueue()` で待機車を1台追加できる。自車が1 kWhまたは9 kWhを必要とする場合、空き・満車・待機車ありのいずれも給電は60秒または540秒となる。100・200・1,000 msの時間刻みで検査し、待ち時間は別に扱う。経路探索では現在の残量を充電開始時の残量と仮定する。
 
 Use `FastPorts::fill(reverse)` to change the order of the two jobs and `enqueue()` to add a waiter. Requesters needing 1 or 9 kWh require 60 or 540 seconds of service with idle ports, full ports or a queue. Tests cover 100, 200 and 1,000 ms steps and keep waiting time separate. Routing uses current energy as the estimate at service start.
+
+急速CSの待ちは、現時点の列の末尾に加わった車が給電を開始するまでの秒数。各口が空くまでの時間を求め、待機中の車だけを先着順に最も早く空く口へ仮に割り当てる。出力一定、切替時間ゼロとし、走行中の列の変化は予測しない。空きがあれば0秒、充電口がない場合や全口停止時は正の無限大とする。
+
+The fast-station wait is the time in seconds until a new arrival at the back of the current queue can start charging. Assign each waiter in FIFO order to the earliest available port in the prediction. Assume constant power, zero changeover time and no forecast of queue changes during travel. A free port gives zero seconds. No ports or disabled power gives positive infinity.
+
+| 2口各60 kW、充電中の残り9・1 kWh / Two 60 kW ports, 9 and 1 kWh left | 待ち [s] / Wait [s] |
+| --- | ---: |
+| 待機なし / No waiters | 60 |
+| 待機1 kWh / Queued 1 kWh | 120 |
+| 待機1、8 kWh / Queued 1, 8 kWh | 540 |
+| 待機1、8、2 kWh / Queued 1, 8, 2 kWh | 600 |
+
+`publishedWait` は並列行動中に残量と列が変化しても更新前の60秒を読み、次の更新で90秒となることを確認する。`test_published_station_wait` では試験用ドライバが30秒おきに発生する50 kWhのEV 4台の残量をステップ間で設定する。先行3台の充電先を12に固定し、4台目が `WAITING_SUM_COST` で参照する `Wait` [s] を1・2スレッドで比較する。
+
+`publishedWait` checks that readers see 60 s during parallel actions and 90 s after refreshing both energy and queue state. In `test_published_station_wait`, the driver sets the energy of four 50 kWh EVs between steps, with arrivals at the origin 30 s apart. Direct the first three to station 12 and compare the fourth EV's `WAITING_SUM_COST` log term `Wait` [s] with one and two threads.
 
 `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` で、車両を変更せず目標を比較できる。60 kWで10 kWhから15・40・15 kWhへの試算は順に300・1,800・300秒となる。
 
