@@ -253,10 +253,6 @@ constexpr double DEFAULT_CS_WAIT_TIME_WEIGHT = 1.0;
  */
 constexpr unsigned int VEHICLE_PASS_TIME_INTERSECTION = 10;
 
-// 急速CSを充電せずに通過する場合の固定費用 [cost/回]。
-// Fixed cost per traversal of a fast station without service [cost/pass].
-constexpr double CS_ENTRY_PENALTY = 1e4;
-
 ///@}
 
 //======================================================================

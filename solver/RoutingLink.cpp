@@ -52,9 +52,9 @@ RoutingLink::RoutingLink(
 
     // 急速CSの物理的な通過。選択した充電先の免除は探索時に行う。
     // A fast-station movement. The router exempts a selected charging visit.
-    if (inter && (typeid(*inter) == typeid(CSNodeFast)))
+    if (const auto* station = dynamic_cast<const CSNodeFast*>(inter))
     {
-        _csCost = CS_ENTRY_PENALTY;
+        _stations.push_back(station);
     }
 }
 
@@ -157,12 +157,13 @@ void RoutingLink::_setPropertyOfHigherRank()
 {
     // 下位のリンクの属性を集約する
     // Aggregate properties of lower-rank links
-    // 交差点を直接持つ上位リンクも、下位の合計だけを採用する。
-    // Replace any constructor charge even when this upper link has a junction.
-    _csCost = 0;
+    // 交差点を直接持つ上位リンクも、下位の訪問列だけを採用する。
+    // Replace the constructor entry even when this upper link has a junction.
+    _stations.clear();
     for (auto itr : _lowerLinks)
     {
-        _csCost += itr->csCost();
+        const auto& stops = itr->stations();
+        _stations.insert(_stations.end(), stops.begin(), stops.end());
         _length += itr->length();
         _includesStraightDriving |= itr->includesStraightDriving();
         _includesLeftTurn |= itr->includesLeftTurn();

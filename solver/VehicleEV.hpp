@@ -199,7 +199,7 @@ public:
         : route(routeCost), chargeTime(serviceCost), yen(priceCost),
           waitCost(waitSeconds), waiting(waitSeconds) {}
 
-    double route;             // 経路・固定加算 / Route [cost], EUCLID [m], RANDOM [0,1]
+    double route;             // 経路・通過費用 / Route [cost], EUCLID [m], RANDOM [0,1]
     double chargeTime {0};    // 給電費用 / ChgTime [cost] = chargeSeconds × CS_TIME
     double yen {0};           // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
     double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_WAIT_TIME
@@ -207,7 +207,8 @@ public:
     double waiting {0};       // 評価対象の待ち / Wait considered by the strategy [s]
     unsigned int passCount {0}; // 非充電通過 / Fast-station passes without service
 
-    double passCost() const { return passCount * CS_ENTRY_PENALTY; }
+    double passage {0}; // 通過施設ごとの重み付き費用の合計 / Sum over unserved stations [cost]
+    double passCost() const { return passage; }
     double roadCost() const { return route - passCost(); }
 
     double total() const;
@@ -235,6 +236,8 @@ public:
     double costToTarget {0}; // 候補までの累積経路費用 / Prefix [cost]
     unsigned int passesToTarget {0};
     unsigned int passesToGoal {0};
+    double passCostToTarget {0};
+    double passCostToGoal {0};
 
     ChargingRouteTrial() { route.setIsValid(false); }
     bool valid() const { return status == Status::Valid; }

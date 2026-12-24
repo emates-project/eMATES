@@ -25,6 +25,10 @@
 #include "GVManager.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <typeinfo>
 #include <vector>
 #include <cassert>
 
@@ -52,6 +56,25 @@ RouterBase::~RouterBase()
     {
         delete _recorder;
     }
+}
+
+//======================================================================
+string RouterBase::cacheHeader(const RoadMap& roadMap) const
+{
+    // 経路を値付けし直すだけでは、条件変更後の安い迂回路を見落とす。
+    // Repricing alone would miss a cheaper alternative after a policy change.
+    ostringstream out;
+    out << typeid(*this).name();
+    auto stations = roadMap.csNodesFast();
+    sort(stations.begin(), stations.end(),
+         [](const CSNodeBase* a, const CSNodeBase* b) { return a->id() < b->id(); });
+    out << setprecision(numeric_limits<double>::max_digits10);
+    for (const auto* station : stations)
+    {
+        out << "|cs:" << station->id() << ':' << station->allowsPassage()
+            << ':' << station->passageMetres() << ':' << station->passageSeconds();
+    }
+    return out.str();
 }
 
 //======================================================================
@@ -152,6 +175,38 @@ double RouterBase::_sectionCost(const Section* section, bool up) const
 }
 
 //======================================================================
+size_t RouterBase::_firstPass(const RoutingLink* link) const
+{
+    // 充電後の最初の実移動だけを免除。階層切替リンクには施設がない。
+    // Exempt just the service departure. Rank transitions have no stations.
+    return _leavingChargingStop && !link->stations().empty()
+        && link->beginNode()->lowestNode() == _startNode ? 1 : 0;
+}
+
+//======================================================================
+bool RouterBase::_permitsPassage(const RoutingLink* link) const
+{
+    const auto& stations = link->stations();
+    for (size_t i = _firstPass(link); i < stations.size(); ++i)
+    {
+        if (!stations[i]->allowsPassage())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+//======================================================================
+double RouterBase::_passageCost(const CSNodeFast* station) const
+{
+    // 走行距離・走行時間の重みを使う。実際の走行記録には加えない。
+    // Use road weights. These preferences do not change simulated odometry or time.
+    return station->passageMetres() * _weights[static_cast<int>(RoutingParamIndex::DISTANCE)]
+        + station->passageSeconds() * _weights[static_cast<int>(RoutingParamIndex::TIME)];
+}
+
+//======================================================================
 double RouterBase::_linkCost(const RoutingLink* link) const
 {
     double cost = 0;
@@ -162,15 +217,12 @@ double RouterBase::_linkCost(const RoutingLink* link) const
             cost += _weights[i] * link->cost(i);
         }
     }
-    double passage = link->csCost();
-    // 階層切替は0。集約リンク内の後続のCSには通過費用を残す。
-    // Vertical links cost zero. Preserve later stations on an aggregate link.
-    if (_leavingChargingStop && passage >= CS_ENTRY_PENALTY
-        && link->beginNode()->lowestNode() == _startNode)
+    const auto& stations = link->stations();
+    for (size_t i = _firstPass(link); i < stations.size(); ++i)
     {
-        passage -= CS_ENTRY_PENALTY;
+        cost += _passageCost(stations[i]);
     }
-    return cost + passage;
+    return cost;
 }
 
 //======================================================================
@@ -214,7 +266,7 @@ bool RouterBase::_cachedLegCost(const Route& route, double& cost) const
         const auto* next = AppMates::getRouterManager().routingNetwork(0)
             ->convertS2N(section, section->isUp(path[i - 1], path[i]));
         const auto* link = next ? node->outLink(next) : nullptr;
-        if (!link)
+        if (!link || !_permitsPassage(link))
         {
             return false;
         }
@@ -236,20 +288,25 @@ Route RouterBase::search(
 Route RouterBase::searchTrial(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates, vector<double>& costs, double travelledMetres,
-    const Intersection* chargingStop, vector<unsigned int>* passes)
+    const Intersection* chargingStop, vector<unsigned int>* passes, vector<double>* passCosts)
 {
     costs.clear();
     if (passes)
     {
         passes->clear();
     }
-    return _searchGates(from, next, gates, &costs, travelledMetres, chargingStop, passes);
+    if (passCosts)
+    {
+        passCosts->clear();
+    }
+    return _searchGates(from, next, gates, &costs, travelledMetres, chargingStop, passes, passCosts);
 }
 
 Route RouterBase::_searchGates(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates, vector<double>* trialCosts,
-    double travelledMetres, const Intersection* chargingStop, vector<unsigned int>* passes)
+    double travelledMetres, const Intersection* chargingStop, vector<unsigned int>* passes,
+    vector<double>* passCosts)
 {
     /*
      * 最初の探索で用いる startNode は from から next への Section
@@ -281,11 +338,30 @@ Route RouterBase::_searchGates(
     auto service = chargingStop && !gates.empty() && chargingStop != gates.back()
         ? find(gates.begin(), gates.end(), chargingStop) : gates.end();
     unsigned int passCount = 0;
-
-    // gatesによって複数回の探索に分割される
-    // Divided int multiple searches by gates
-    for (int i = 0; i < static_cast<int>(gates.size()) - 1; i++)
-    {
+    double passage = 0;
+    auto failedRoute = [&]() {
+        // 失敗時は部分経路と各ゲートまでの内訳を破棄する。
+        // Do not return partial paths or gate breakdowns after a failed leg.
+        route.clearIntersections();
+        route.addIntersection(from);
+        route.addIntersection(gates.back(), DBL_MAX);
+        route.setIsValid(false);
+        if (trialCosts)
+        {
+            trialCosts->clear();
+        }
+        if (passes)
+        {
+            passes->clear();
+        }
+        if (passCosts)
+        {
+            passCosts->clear();
+        }
+        _resetStatus();
+        return route;
+    };
+    auto recordGate = [&]() {
         if (trialCosts)
         {
             trialCosts->push_back(route.cost());
@@ -294,6 +370,17 @@ Route RouterBase::_searchGates(
         {
             passes->push_back(passCount);
         }
+        if (passCosts)
+        {
+            passCosts->push_back(passage);
+        }
+    };
+
+    // gatesによって複数回の探索に分割される
+    // Divided int multiple searches by gates
+    for (int i = 0; i < static_cast<int>(gates.size()) - 1; i++)
+    {
+        recordGate();
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 探索の始点に至る交差点
         // Intersection leading to the start of the routing
@@ -304,19 +391,20 @@ Route RouterBase::_searchGates(
         // Start intersection of the routing
         const Intersection* startIntersection
             = _getStartIntersection(i, next, route, gates);
-        _leavingChargingStop = gates.begin() + i == service
-            && dynamic_cast<const CSNodeFast*>(startIntersection);
+        const auto* station = gates.begin() + i == service
+            ? dynamic_cast<const CSNodeFast*>(startIntersection) : nullptr;
+        _leavingChargingStop = station != nullptr;
 
-        // [EV] 非通過型CSでの方向転換処理
-        // 高速化のため、最初にtypeidで弾く
-        // NOTE 将来的に、通過型CSでは、方向転換あり・なしの両方を探索したい
-        if (typeid(*startIntersection) == typeid(CSNodeFast))
+        // 行き止まり型の反転は実際に充電する場合だけ。
+        // The synthetic approach for a turnaround applies only to a service visit.
+        if (station && station->deadend() && gates[i + 1] != station)
         {
-            const CSNodeFast* cs = static_cast<const CSNodeFast*>(startIntersection);
-            if (cs->deadend())
+            const auto* reverse = station->nextAnother(leadIntersection);
+            if (!reverse || !station->hasValidPath(reverse, leadIntersection))
             {
-                leadIntersection = startIntersection->nextAnother(leadIntersection);
+                return failedRoute();
             }
+            leadIntersection = reverse;
         }
 
         // 探索の終点
@@ -389,31 +477,7 @@ Route RouterBase::_searchGates(
                      << (node->permitsPassing(*_vehicleType)
                              ? " (probability)" : " (restriction)") << endl;
             }
-            /*
-             * ひとまず手前の交差点とゴールを代入しておく．もちろん
-             * このような経路は存在しない．
-             *
-             * Substitute the intersection "from" and one of goal
-             * intersections for now. Of course such a route does not
-             * exist.
-             */
-            route.clearIntersections();
-            route.addIntersection(from);
-            route.addIntersection(*(gates.rbegin()), DBL_MAX); // [EV] cost追加
-            route.setIsValid(false);
-            if (trialCosts)
-            {
-                trialCosts->clear();
-            }
-            if (passes)
-            {
-                passes->clear();
-            }
-
-            // 属性を元に戻す
-            // Reset internal state
-            _resetStatus();
-            return route;
+            return failedRoute();
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -428,15 +492,16 @@ Route RouterBase::_searchGates(
         {
             ++service; // 同一地点の連続ゲート / Consecutive gates at one visit.
         }
-        if (passes)
+        if (passes || passCosts)
         {
             // 末尾は到着のみ。通過は次の実移動がある交差点で数える。
             // A pass requires an outgoing movement, so exclude the terminal node.
             for (size_t j = _leavingChargingStop ? 1 : 0; j + 1 < intersections.size(); ++j)
             {
-                if (dynamic_cast<const CSNodeFast*>(intersections[j]))
+                if (const auto* station = dynamic_cast<const CSNodeFast*>(intersections[j]))
                 {
                     ++passCount;
+                    passage += _passageCost(station);
                 }
             }
         }
@@ -459,14 +524,7 @@ Route RouterBase::_searchGates(
         }
     }
 
-    if (trialCosts)
-    {
-        trialCosts->push_back(route.cost());
-    }
-    if (passes)
-    {
-        passes->push_back(passCount);
-    }
+    recordGate();
     // 属性を元に戻す
     // Reset internal state
     _resetStatus();
@@ -604,7 +662,9 @@ vector<const Intersection*> RouterBase::_cacheableApproaches() const
 bool RouterBase::_passesTraversalChecks(
     const RoutingNode* node, const RoutingLink* link) const
 {
-    if (!node->permitsPassing(*_vehicleType)
+    // 禁止された通過には費用計算も確率抽選も行わない。
+    // Reject prohibited passages before scoring or drawing a traversal probability.
+    if (!_permitsPassage(link) || !node->permitsPassing(*_vehicleType)
         || !link->permitsPassing(*_vehicleType))
     {
         return false;

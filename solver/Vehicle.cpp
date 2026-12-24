@@ -413,7 +413,10 @@ void Vehicle::stopRouting(
     const Intersection* from, const Intersection* via,
     const Intersection* to, const char* reason)
 {
-    assert(_strictRouting);
+    // 構内の通過禁止は通常モードでも緩和しない。
+    // A station passage ban remains binding outside strict routing.
+    assert(_strictRouting || (via && dynamic_cast<const CSNodeFast*>(via)
+                              && !static_cast<const CSNodeFast*>(via)->allowsPassage()));
     if (_routingFailed)
     {
         return;
@@ -427,7 +430,7 @@ void Vehicle::stopRouting(
     }
 #pragma omp critical(out_critical)
     {
-        cerr << "ERROR: strict routing stopped: vehicle=" << _id
+        cerr << "ERROR: " << (_strictRouting ? "strict " : "") << "routing stopped: vehicle=" << _id
              << " type=" << *_body->type() << " goal=" << _globalRoute.goal()->id()
              << " reason=" << reason << " from=" << (from ? from->id() : "-")
              << " via=" << (via ? via->id() : "-") << " to=" << (to ? to->id() : "-")

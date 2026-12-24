@@ -35,6 +35,28 @@ public:
         return _deadend;
     }
 
+    // 通過規則は充電利用時の折り返しを決める道路形状とは独立。
+    // Passage rules do not change the turnaround used by a charging vehicle.
+    enum class PassagePolicy { Auto, Allow, Forbid };
+
+    void setPassagePolicy(PassagePolicy policy, double metres, double seconds)
+    {
+        _passagePolicy = policy;
+        _passageMetres = metres;
+        _passageSeconds = seconds;
+    }
+
+    bool allowsPassage() const
+    {
+        return _passagePolicy == PassagePolicy::Allow
+            || (_passagePolicy == PassagePolicy::Auto && !deadend());
+    }
+
+    // 充電しない通過1回の追加距離 [m] と追加時間 [s]。重み付け前の値。
+    // Unweighted extra metres and seconds per non-charging traversal.
+    double passageMetres() const { return _passageMetres; }
+    double passageSeconds() const { return _passageSeconds; }
+
     // 占有時間を加算する
     void sumOccupancy();
     // 占有時間を返す
@@ -122,10 +144,13 @@ protected:
     // Serialize membership, assignment and delivery per station, independently of lane locks.
     mutable std::mutex _stationMutex;
 
-    // 行き止まりならば true、通り抜け可能なら false
+    // 道路形状が行き止まり型なら true
     // CSNodeNormal はすべてfalse
     // CSNodeFast のうち、2方向の道路に流入出できるものはfalse
     bool _deadend {false};
+    PassagePolicy _passagePolicy {PassagePolicy::Auto};
+    double _passageMetres {0};
+    double _passageSeconds {0};
 
     // CSの収容台数
     int _capacity {0};
