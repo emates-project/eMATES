@@ -14,8 +14,114 @@ namespace
     template <class Router>
     struct Probe : Router
     {
+        using Router::_beginLeg;
+        using Router::_canAcceptGoal;
         using Router::_canExpandHorizontally;
+        using Router::_goalNodes;
+        using Router::_passesTraversalChecks;
+        using Router::_resetStatus;
+        using Router::_search;
+        using Router::_startNode;
     };
+
+    template <class Router>
+    int checkApproaches(const char* name, RoutingNode& start, RoutingNode& end,
+                        const RoutingLink& link, RoutingNode& upperStart)
+    {
+        // Start and goal coincide. With no outgoing edges the queue must
+        // drain for either outcome, without any unrelated traversal draws.
+        RoutingNetwork network;
+        auto* only = new RoutingNode(start.section(), true);
+        only->setLowestNode(only);
+        only->setProperty();
+        network.addNode(only);
+        RandomNumberGenerator rng;
+        rng.reset();
+        Probe<Router> router;
+        router.initialize(&network);
+        router.setInUseOn();
+        int failures = 0;
+        auto expect = [&](bool ok, const char* what) {
+            if (!ok)
+            {
+                std::cerr << name << ": " << what << '\n';
+                ++failures;
+            }
+        };
+        const auto car = VehicleCategory::PASSENGER;
+        for (unsigned int model : {1u, 0u, 3u, 4u, 2u})
+        {
+            const VehicleType type(car, model);
+            router.setVehicleType(&type);
+            router.setRandomNumberGenerator(&rng);
+            router._startNode = only;
+            router._goalNodes = {only};
+            std::vector<RoutingNode*> path;
+            const auto before = rng.numCalled();
+            const double cost = router._search(path);
+            const bool allowed = model != 1 && model != 3;
+            expect(allowed ? path.size() == 1 && path.back() == only && cost == 0
+                           : path.empty() && cost == DBL_MAX, "terminal access");
+            expect(rng.numCalled() == before, "deterministic goal drew a number");
+            router._resetStatus();
+        }
+
+        // The aggregate includes a section with p=0.25 after the waypoint.
+        RoutingNode next(end.section(), false);
+        RoutingLink onward(nullptr, &end, &next);
+        RoutingLink aggregate(nullptr, &upperStart, &next);
+        aggregate.setRank(1);
+        aggregate.addLowerLink(&link);
+        aggregate.addLowerNode(&end);
+        aggregate.addLowerLink(&onward);
+        aggregate.setProperty();
+        const VehicleType type(car, 5);
+        bool accepted = false, rejected = false, stricter = false;
+        for (unsigned int seed = 1; seed <= 32; ++seed)
+        {
+            router.setVehicleType(&type);
+            router.setRandomNumberGenerator(&rng);
+            rng.engine().seed(seed);
+            const double draw = rng.uniform();
+            rng.engine().seed(seed);
+            const auto before = rng.numCalled();
+            router._goalNodes = {&start};
+            expect(!router._canAcceptGoal(&end), "non-goal accepted");
+            expect(rng.numCalled() == before, "non-goal drew a number");
+            const bool pass = draw <= 0.5;
+            expect(router._canAcceptGoal(&upperStart) == pass, "upper goal");
+            expect(router._canAcceptGoal(&start) == pass, "repeated goal");
+            expect(router._passesTraversalChecks(&start, &link) == pass,
+                   "outgoing link on first leg");
+            if (pass)
+            {
+                accepted = true;
+                stricter |= draw > 0.25;
+                router._startNode = &start;
+                router._beginLeg(&start);
+                expect(router._passesTraversalChecks(&start, &link), "waypoint");
+                expect(router._passesTraversalChecks(&upperStart, &aggregate)
+                           == (draw <= 0.25), "stricter outgoing probability");
+            }
+            else
+            {
+                rejected = true;
+            }
+            expect(rng.numCalled() == before + 1, "expected one approach draw");
+            // A later visit or a changed starting direction cannot use this draw.
+            router._startNode = &end;
+            router._beginLeg(&start);
+            router._canAcceptGoal(&start);
+            expect(rng.numCalled() == before + 2, "stale draw on a later visit");
+            router._startNode = &start;
+            router._beginLeg(nullptr);
+            router._canAcceptGoal(&start);
+            expect(rng.numCalled() == before + 3, "stale draw after a cached leg");
+            router._resetStatus();
+        }
+        expect(accepted && rejected && stricter, "incomplete sampling coverage");
+        return failures;
+    }
 
     template <class Router>
     int checkRouter(const char* name, RoutingNode& start, RoutingNode& end,
@@ -77,7 +183,7 @@ namespace
         check(upperStart, upperLink, {car, 2}, false, 0);
         check(upperStart, upperLink, {car, 3}, false, 1);
         check(upperStart, upperLink, {car, 4}, true, 1);
-        return failures;
+        return failures + checkApproaches<Router>(name, start, end, link, upperStart);
     }
 }
 
@@ -128,8 +234,11 @@ int main()
     ab.addRoutingProbability(true, {car, 3}, 0.0);
     ab.addRoutingProbability(true, {car, 4}, 1.0);
     ab.addRoutingProbability(true, {car, 5}, 0.5);
+    bc.addRoutingProbability(true, {car, 5}, 0.25);
 
     RoutingNode start(&ab, true), end(&bc, true);
+    start.setLowestNode(&start);
+    end.setLowestNode(&end);
     start.setProperty();
     end.setProperty();
     RoutingLink link(&b, &start, &end);
@@ -137,6 +246,8 @@ int main()
     link.setProperty();
 
     RoutingNode upperStart(&ab, true), upperEnd(&bc, true);
+    upperStart.setLowestNode(&start);
+    upperEnd.setLowestNode(&end);
     upperStart.setNetworkRank(1);
     upperEnd.setNetworkRank(1);
     upperStart.setProperty();

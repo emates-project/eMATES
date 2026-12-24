@@ -300,6 +300,18 @@ protected:
         int gateIndex);
 
     /**
+     * @~japanese 前区間で採用した進入単路が今回の始点なら抽選を引き継ぐ．
+     * @~english  Keep only the selected approach if it starts this leg.
+     */
+    void _beginLeg(const RoutingNode* previousApproach);
+
+    /**
+     * @~japanese 到達したゴール候補の進入方向・車種・探索確率を判定する．
+     * @~english  Check membership, access and probability on reaching a goal.
+     */
+    bool _canAcceptGoal(const RoutingNode* node);
+
+    /**
      * @~japanese 水平展開の始点単路とリンクの通行規制・探索確率を判定する．
      * @~english  Check access and sampling for the source section and horizontal link.
      */
@@ -377,6 +389,18 @@ protected:
      */
     std::vector<const RoutingNode*> _goalNodes;
 
+private:
+    // 進入単路の棄却と中間確率の抽選を階層間で共有する．
+    // Share rejections and intermediate draws across network ranks.
+    struct Approach
+    {
+        const RoutingNode* node;
+        double             draw;
+        bool               accepted;
+    };
+    std::vector<Approach> _approaches;
+
+protected:
     /**
      * @~japanese コスト計算用の重み
      * @~english  Weight for calculating cost

@@ -152,6 +152,7 @@ Route RouterBase::search(
      */
     Route route;
     route.addIntersection(from);
+    const RoutingNode* previousApproach = nullptr;
 
     // gatesによって複数回の探索に分割される
     // Divided int multiple searches by gates
@@ -188,6 +189,7 @@ Route RouterBase::search(
         // Determine start node and route cache container
         _findStartNode(leadIntersection, startIntersection);
         assert(_startNode);
+        _beginLeg(previousApproach);
         RouteCacheContainer* routeCacheContainer
             = const_cast<Intersection*>(leadIntersection)
                   ->routeCacheContainer();
@@ -206,6 +208,7 @@ Route RouterBase::search(
             // No need to routing if any route caches are available
             if (isCacheFound)
             {
+                previousApproach = nullptr;
                 route.addIntersections(cachedRoute.intersections(), cachedRoute.cost()); // [EV] cost追加
                 continue;
             }
@@ -228,6 +231,19 @@ Route RouterBase::search(
             cerr << "search route(from:" << gates[i]->id()
                  << ", to:" << gates[i + 1]->id() << ") failed."
                  << endl;
+            for (const auto& approach : _approaches)
+            {
+                if (approach.accepted)
+                {
+                    continue;
+                }
+                const auto* node = approach.node;
+                cerr << "  rejected approach "
+                     << node->section()->intersection(!node->isUp())->id()
+                     << "->" << goalIntersection->id() << " type=" << *_vehicleType
+                     << (node->permitsPassing(*_vehicleType)
+                             ? " (probability)" : " (restriction)") << endl;
+            }
             /*
              * ひとまず手前の交差点とゴールを代入しておく．もちろん
              * このような経路は存在しない．
@@ -251,6 +267,7 @@ Route RouterBase::search(
         // routeに結果を格納する
         // Store the routing result in "route"
         route.setIsValid(true);
+        previousApproach = results.back();
         const vector<const Intersection*> intersections
             = _convertNodesToIntersections(results);
         route.addIntersections(intersections, gateCost); // [EV] cost追加
@@ -328,6 +345,47 @@ const Intersection* RouterBase::_getStartIntersection(
 }
 
 //======================================================================
+void RouterBase::_beginLeg(const RoutingNode* previousApproach)
+{
+    // 非通過型CSで進入方向が変わる場合も引き継がない．
+    // A dead-end charging station can change the starting direction.
+    _approaches.erase(
+        remove_if(_approaches.begin(), _approaches.end(), [&](const Approach& a) {
+            return a.node != previousApproach || a.node != _startNode;
+        }),
+        _approaches.end());
+}
+
+//======================================================================
+bool RouterBase::_canAcceptGoal(const RoutingNode* node)
+{
+    const auto* approach = node->lowestNode();
+    if (!_isNodeIdIncluded(approach, _goalNodes))
+    {
+        return false;
+    }
+    for (const auto& checked : _approaches)
+    {
+        if (checked.node == approach)
+        {
+            return checked.accepted;
+        }
+    }
+
+    const bool allowed = approach->permitsPassing(*_vehicleType);
+    const double probability = approach->probability(*_vehicleType);
+    if (allowed && probability >= 1.0)
+    {
+        return true;
+    }
+    const bool sample = allowed && probability > 0.0;
+    const double draw = sample ? _rng->uniform() : 0.0;
+    const bool accepted = sample && draw <= probability;
+    _approaches.push_back({approach, draw, accepted});
+    return accepted;
+}
+
+//======================================================================
 bool RouterBase::_passesTraversalChecks(
     const RoutingNode* node, const RoutingLink* link) const
 {
@@ -339,6 +397,16 @@ bool RouterBase::_passesTraversalChecks(
 
     const double probability = min(
         node->probability(*_vehicleType), link->probability(*_vehicleType));
+
+    // 同じ進入単路で再抽選せず，転向を含む最小確率を同じ乱数で判定する．
+    // Check the turn against the same draw used for the approach.
+    for (const auto& checked : _approaches)
+    {
+        if (checked.node == node->lowestNode())
+        {
+            return checked.accepted && probability > 0.0 && checked.draw <= probability;
+        }
+    }
 
     // 最下層では結果が確定している場合に乱数消費を増やさない．
     // At rank zero, only a non-deterministic choice needs a new draw.
@@ -491,6 +559,7 @@ void RouterBase::_saveCache(
 //======================================================================
 void RouterBase::_resetStatus()
 {
+    _approaches.clear();
     _weights[0] = 1;
     for (unsigned int i = 1; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
     {
