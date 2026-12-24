@@ -302,6 +302,10 @@ Each row is an increment. A direct trip can still cross a fast station. `COST` c
 
 `station-boundaries` checks three strategies and four destination cases on Data3. `charging-routes` fixes the physical path with zero, one or two fast stations and compares one leg, split legs, a service stop and a cache reload.
 
+`routing-ranks` では11・12・14に最大3施設を置く。15の支線を片側1車線と2車線に切り替え、ランク2での再集約と直接・集約リンクの混在をそれぞれ検査する。非充電で3施設を通る場合、距離・時間の加算分は117 m・148 s相当で、重み2・3なら追加費用は678。終点到着と指定した充電訪問には加算しない。
+
+`routing-ranks` places up to three stations at 11, 12 and 14. Varying the spur at 15 between one and two lanes per direction exercises nested aggregation and mixed direct and aggregate links at rank 2. Passing all three without charging adds the equivalents of 117 m and 148 s, or 678 cost units at weights 2 and 3. Arrivals and nominated charging visits are exempt.
+
 `stationCosts` は100・200・1,000 ms刻みで費用と順位を照合する。6列目と8列目をともに20/60円毎秒とすると、給電300秒は100円、待ち60秒は20円になる。`test_station_time_weights` は4台の走行試験で各戦略の換算式と選択先を100・200 ms刻みで比較する。`test_legacy_and_explicit_wait_weights` は7列と8列の待ち費用を比較し、`test_wait_weight_preserves_legacy_cache` は8列目を変えても既存経路を再利用できることを検証する。
 
 `stationCosts` checks scores and ranking at 100, 200 and 1,000 ms. Setting both columns 6 and 8 to 20/60 JPY/s gives JPY 100 for 300 s of service and JPY 20 for 60 s of waiting. `test_station_time_weights` checks each strategy’s conversion and selected candidate in the four-EV simulation at 100 and 200 ms. `test_legacy_and_explicit_wait_weights` compares seven- and eight-column costs. `test_wait_weight_preserves_legacy_cache` checks reuse of an existing route across wait weights.
