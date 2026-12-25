@@ -16,6 +16,10 @@ Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failur
 
 `ev-wltc` checks precedence, mixed types, explicit zero, invalid rows and a 200 W cycle. `charging-routes` brackets the energy required for two sections and a junction by ±1 J using the driving load.
 
+#255 の試験は `ctest -R '^(ev-energy|ev-wltc|charging-routes)$' --output-on-failure` でまとめて実行できる。基礎200 Wと冷暖房0/800/1,800 W、停止中の内訳、CS内の対象外ステップ、合計指定との等価性、任意のCSV出力を検査する。
+
+Run the three tests above for #255 to check a 200 W baseline with 0/800/1,800 W HVAC, the stopped subset, excluded station steps, equivalence with combined power and optional CSV output.
+
 ビルド先で `ctest -R '^ev-wltc$' --output-on-failure` を実行する。#253 の合成EV（1,780 kg、60 kWh、初期SoC 80%）で日本向けWLTC相当の市街地・郊外・高速道路を平坦な車線で1周する。1秒ごとの車速を線形補間し、実際の走行処理で得た電池差と独立にSI単位で計算した値を各ステップで照合する。2 kWの互換条件で総合電費は100 msで181.156 Wh/km、200 msで182.104 Wh/km。どちらの補機積算も820.556 Wh。電池側の回帰試験であり、再充電時の交流電費や認証航続距離は合否に用いない。
 
 Run `ctest -R '^ev-wltc$' --output-on-failure` in the build directory. The synthetic EV in #253 (1,780 kg, 60 kWh, initially 80% charged) follows one flat Japanese WLTC-style Low, Medium and High cycle. The test linearly interpolates one-second speeds and checks the production actor against an independent SI calculation at each step. At the 2 kW compatibility setting the battery uses 181.156 Wh/km at 100 ms and 182.104 Wh/km at 200 ms, including 820.556 Wh of auxiliaries in either case. The test excludes AC recharging and certified range.

@@ -108,6 +108,39 @@ namespace
         }
     };
 
+    void checkAuxiliaryLoads(Checks& check)
+    {
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        for (double hvacW : {0.0, 800.0, 1800.0})
+        {
+            DrivingEV car;
+            car.prepare(station, 50, 25);
+            ev_energy::AuxiliaryPower load;
+            load.baseW = 200;
+            load.hvacW = hvacW;
+            load.split = true;
+            car.setAuxiliaryPower(load);
+            const double expected = (200 + hvacW) * 10;
+            for (double speed : {0.0, 10.0})
+            {
+                car.motion(speed, 0);
+                const auto before = car.auxiliaryEnergy();
+                const double start = car.batteryRemain();
+                // Isolate auxiliaries with zero wheel work for 10 s at 100 ms.
+                for (int i = 0; i < 100; ++i) car.applyDrivingEnergy(0);
+                const auto& after = car.auxiliaryEnergy();
+                check.near(start - car.batteryRemain(), expected, "10 s load");
+                check.near(after.baseJ - before.baseJ, 2000, "base load");
+                check.near(after.hvacJ - before.hvacJ, hvacW * 10, "HVAC");
+                check.near(after.stoppedBaseJ + after.stoppedHvacJ, expected, "stopped subset");
+            }
+            car.setAccessoryPowerW(600);
+            check.expect(!car.hasSplitAuxiliary(), "combined load replaces split");
+            check.near(car.accessory(), 60, "no residual HVAC in combined mode");
+        }
+    }
+
     void checkDriving(Checks& check)
     {
         CSNodeFast station("000019", "1111", nullptr);
@@ -173,5 +206,6 @@ int main()
     checkRouteBudget(check);
     checkBounds(check);
     checkDriving(check);
+    checkAuxiliaryLoads(check);
     return check.failures != 0;
 }

@@ -10,13 +10,78 @@ from routing_fixture import DETOUR, DIRECT, simulate
 
 class ChargingRoutesTest(unittest.TestCase):
     def test_auxiliary_route_budget(self):
+        demand = {}
         for rows, watts in (((), 2000), (("default,600",), 600),
                             (("default,600", "8-1,200"), 200),
-                            (("8-1,0", "default,600"), 0)):
+                            (("8-1,0", "default,600"), 0),
+                            (("8-1,1000",), 1000), (("8-1,200,0",), 200),
+                            (("8-1,200,800",), 1000),
+                            (("8-1,200,1800",), 2000)):
             with self.subTest(rows=rows):
                 result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
                                   auxiliary=rows, injection=f"aux-{watts}")
-                self.assertIn(f"AUX_ROUTE watts={watts}", result.log)
+                match = re.search(rf"AUX_ROUTE watts={watts} demand_j=(\S+)", result.log)
+                self.assertIsNotNone(match)
+                value = float(match.group(1))
+                if watts in demand:
+                    self.assertEqual(value, demand[watts])
+                demand[watts] = value
+
+    def test_auxiliary_output(self):
+        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=50)
+        legacy = simulate(DRIVER, **options)
+        self.assertIsNone(legacy.auxiliary)
+        trip, = legacy.trips
+        self.assertIsNotNone(trip.end_ms)
+        # One uninterrupted road trip, no station time. The exit step removes
+        # the vehicle before it can consume another step of auxiliary energy.
+        elapsed_ms = trip.end_ms - int(legacy.trip_bytes.split(b",")[2])
+        for rows, mode, base, hvac in (((), "combined", 2000, 0),
+                                      (("8-1,200,1800",), "split", 200, 1800)):
+            with self.subTest(mode=mode):
+                result = simulate(DRIVER, **options, auxiliary=rows,
+                                  init=("FLAG_OUTPUT_EV_AUXILIARY=true",))
+                self.assertEqual(result.trip_bytes, legacy.trip_bytes)
+                self.assertIsNone(result.observations)
+                row, = result.auxiliary
+                self.assertEqual(list(row), [
+                    "vehicle_id", "vehicle_type", "recorded_ms", "mode", "base_J",
+                    "hvac_J", "total_J", "stopped_base_J", "stopped_hvac_J"])
+                self.assertEqual((row["vehicle_id"], row["vehicle_type"], row["mode"]),
+                                 (trip.vehicle, "8-1", mode))
+                self.assertEqual(int(row["recorded_ms"]), trip.end_ms)
+                self.assertEqual(float(row["base_J"]), elapsed_ms * base / 1000)
+                self.assertEqual(float(row["hvac_J"]), elapsed_ms * hvac / 1000)
+                self.assertEqual(float(row["total_J"]), elapsed_ms * (base + hvac) / 1000)
+                stopped = float(row["stopped_base_J"])
+                self.assertTrue(0 <= stopped <= float(row["base_J"]))
+                self.assertEqual(float(row["stopped_hvac_J"]) * base, stopped * hvac)
+
+    def test_active_ev_auxiliary_with_route_observations(self):
+        result = simulate(DRIVER, injection="output", duration_ms=20000, ev_capacity_kwh=50,
+                          vehicles=("1000,1,2,8-1,0", "16000,1,2,2-1,0"),
+                          auxiliary=("8-1,200,800",), init=("FLAG_OUTPUT_EV_AUXILIARY=true",),
+                          observe=True, trip_output=False)
+        self.assertIsNone(result.trip_bytes)
+        by_type = {r["vehicle_type"]: r for r in result.observations}
+        self.assertEqual(set(by_type), {"2-1", "8-1"})
+        self.assertEqual(by_type["8-1"]["status"], "unfinished")
+        row, = result.auxiliary
+        for field in ("vehicle_id", "vehicle_type", "recorded_ms"):
+            self.assertEqual(row[field], by_type["8-1"][field])
+        self.assertEqual(row["mode"], "split")
+        base = float(row["base_J"])
+        self.assertGreater(base, 0)
+        self.assertEqual(float(row["hvac_J"]), 4 * base)
+        self.assertEqual(float(row["total_J"]), 5 * base)
+
+    def test_auxiliary_output_conflict(self):
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                          auxiliary=("default,200,800",), expected_exit=1,
+                          init=("FLAG_OUTPUT_EV_AUXILIARY=true",
+                                "EV_AUXILIARY_FILE=evAuxiliary.txt",
+                                "RESULT_EV_AUXILIARY_FILE=evAuxiliary.txt"))
+        self.assertIn("distinct file from EV_AUXILIARY_FILE", result.log)
 
     def test_invalid_auxiliary_file(self):
         result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,

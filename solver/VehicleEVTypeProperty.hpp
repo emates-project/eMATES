@@ -5,7 +5,7 @@
 #ifndef __VEHICLE_EV_TYPE_PROPERTY_HPP__
 #define __VEHICLE_EV_TYPE_PROPERTY_HPP__
 
-#include "Config.hpp"
+#include "VehicleEVAuxiliary.hpp"
 #include "VehicleTypeProperty.hpp"
 
 // EV用の車種属性 [EV]
@@ -20,7 +20,7 @@ private:
     const double _finalGearRatio;
 
 public:
-    double accessoryPowerW = DEFAULT_EV_AUXILIARY_W;
+    ev_energy::AuxiliaryPower auxiliaryPower;
 
     VehicleEVTypeProperty(
         // VehicleTypeと共通

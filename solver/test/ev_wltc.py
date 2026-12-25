@@ -49,7 +49,7 @@ class Replay(unittest.TestCase):
             self.assertEqual(sum(round(v * 10) for v in phase), total)
             start = end
 
-    def replay(self, ms, settings=None, watts=2000, other=2000):
+    def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
@@ -59,11 +59,13 @@ class Replay(unittest.TestCase):
                            env=dict(os.environ, OMP_NUM_THREADS="1"), check=True, timeout=20)
             loads = (path / "loads.txt").read_text().split()
             self.assertEqual(list(map(float, loads)), [watts, other])
+            components = (path / "components.txt").read_text().split()
             lines = (path / "steps.txt").read_text().splitlines()
 
         per_second = 1000 // ms
         self.assertEqual(len(lines), 1477 * per_second)
         distance = auxiliary = net = phase_use = 0.0
+        stopped_steps = 0
         initial = 48 * 3600000
         phase = 0
         for step, line in enumerate(lines, 1):
@@ -81,6 +83,7 @@ class Replay(unittest.TestCase):
             self.assertEqual((rejected, unmet), (0, 0), step)
             self.assertAlmostEqual(-change, use, delta=1e-5, msg=step)
             auxiliary += aux
+            stopped_steps += abs(target) < 1e-8
             net += use
             self.assertAlmostEqual(remaining, initial - net, delta=0.001, msg=step)
             phase_use -= change
@@ -95,6 +98,14 @@ class Replay(unittest.TestCase):
         self.assertEqual(phase, 3)
         self.assertAlmostEqual(metres, 15012.139, delta=0.01)
         self.assertAlmostEqual(auxiliary / 3600, watts * 1477 / 3600, delta=0.001)
+        split, base_j, hvac_j, stopped_base, stopped_hvac = map(float, components)
+        self.assertEqual(split, hvac is not None)
+        hvac_w = hvac or 0
+        self.assertAlmostEqual(base_j + hvac_j, auxiliary, delta=1e-5)
+        self.assertAlmostEqual(hvac_j, hvac_w * 1477, delta=1e-5)
+        stopped_s = stopped_steps * ms / 1000
+        self.assertAlmostEqual(stopped_base, (watts - hvac_w) * stopped_s, delta=1e-5)
+        self.assertAlmostEqual(stopped_hvac, hvac_w * stopped_s, delta=1e-5)
         return (initial - remaining) / 3600 / (metres / 1000)
 
     def test_compatibility(self):
@@ -114,18 +125,29 @@ class Replay(unittest.TestCase):
         self.replay(100, "8-2,0\n", 2000, 0)
         self.replay(100, "default,0\n8-2,350.5\n", 0, 350.5)
 
+    def test_split_loads(self):
+        for ms in (100, 200):
+            combined = self.replay(ms, "8-1,2000\n")
+            split = self.replay(ms, "default,200,1800\n8-2,0\n", other=0, hvac=1800)
+            self.assertEqual(combined, split)
+        self.replay(100, "default,500\n8-1,200,0\n", 200, 500, hvac=0)
+        self.replay(100, "8-1, 200, 800\ndefault,0,150\n", 1000, 150, hvac=800)
+        self.replay(100, "default,200,800\n8-1,100\n", 100, 1000)
+
     def test_invalid_loads(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
             for row in ("8-3,1", "2-1,1", "8-1x,1", "8-1,-1", "8-1,nan", "8-1,inf",
-                        "8-1,1e999", "8-1,1W", "8-1,1 2", "8-1,", "8-1,2,", "default,1"):
+                        "8-1,1e999", "8-1,1W", "8-1,1 2", "8-1,", "8-1,2,", "default,1",
+                        "8-1,100,-1", "8-1,0,nan", "8-1,1e308,1e308", "8-1,0,1,2",
+                        "8-1,,200", "default,200,800", "8-1,200,800\n8-1,1000"):
                 with self.subTest(row=row):
                     (path / "evAuxiliary.txt").write_text("# comment\ndefault,0\n" + row)
                     run = subprocess.run([str(DRIVER), "100"], cwd=tmp, input="0", text=True,
                                          stderr=subprocess.PIPE, timeout=10)
                     self.assertEqual(run.returncode, 1)
-                    self.assertIn("evAuxiliary.txt:3:", run.stderr)
+                    self.assertIn(f"evAuxiliary.txt:{len(row.splitlines()) + 2}:", run.stderr)
 
 
 if __name__ == "__main__":

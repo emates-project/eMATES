@@ -39,6 +39,28 @@ namespace
             _decision.setDecidedAccel((kmh / 3600.0 - velocity()) / ms);
             act();
         }
+
+        void checkStation(Track& track, CSNodeFast& station, charging_test::Checks& check)
+        {
+            const auto before = auxiliaryEnergy();
+            const double initial = batteryRemain();
+            _location.setIntersection(&station);
+            setWaiting(true);
+            act();
+            track.renewAgentOrder();
+            check.near(batteryRemain(), initial, "queue");
+            setWaiting(false);
+            setChargingInCS(true);
+            act();
+            track.renewAgentOrder();
+            check.near(batteryRemain(), initial, "connection");
+            act();
+            track.renewAgentOrder();
+            check.near(batteryRemain() - initial, 60.0 * AppMates::getTimeManager().unit(),
+                       "charging without driving auxiliaries");
+            check.near(auxiliaryEnergy().baseJ, before.baseJ, "station base load");
+            check.near(auxiliaryEnergy().hvacJ, before.hvacJ, "station HVAC");
+        }
     };
 }
 
@@ -58,6 +80,8 @@ int main(int argc, char** argv)
     clock.setUnit(ms);
     charging_test::TypeGenerator generator;
     Track track;
+    CSNodeFast station("000019", "1111", nullptr);
+    charging_test::configure(station, 1, 60);
     ReplayEV car;
     generator._setVehicleBodyAttributes(&car, VehicleType(VehicleCategory::EV, 1));
     car.start(track);
@@ -86,5 +110,11 @@ int main(int argc, char** argv)
         previous = next;
     }
     log.close();
-    return std::cin.eof() && log ? 0 : 1;
+    const auto& energy = car.auxiliaryEnergy();
+    std::ofstream("components.txt") << std::setprecision(16) << car.hasSplitAuxiliary()
+        << ' ' << energy.baseJ << ' ' << energy.hvacJ << ' ' << energy.stoppedBaseJ
+        << ' ' << energy.stoppedHvacJ << '\n';
+    charging_test::Checks check;
+    car.checkStation(track, station, check);
+    return std::cin.eof() && log && !check.failures ? 0 : 1;
 }

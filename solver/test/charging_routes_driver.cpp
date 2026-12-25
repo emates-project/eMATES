@@ -41,6 +41,10 @@ namespace
     public:
         bool prepare(const std::string& mode)
         {
+            if (mode == "output")
+            {
+                return true; // Run the unmodified batch for CSV comparisons.
+            }
             if (mode.compare(0, 4, "aux-") == 0)
             {
                 return checkAuxiliary(std::stoi(mode.substr(4)));
@@ -105,14 +109,18 @@ namespace
             }
             // Bracket the full forecast to one joule with the driving result.
             const double demandJ = stepJ * metres(path, 2) / (0.01 * ms);
-            for (int margin : {-1, 1})
+            const auto actual = ev.auxiliaryEnergy();
+            for (int margin : {-1, 1, 1})
             {
                 ev.addBatteryRemain(demandJ + margin - ev.batteryRemain());
                 const double before = ev.batteryRemain();
                 const Section* failed = nullptr;
                 const auto status = ev._checkRouteEnergy(route, 0, path.back(), {}, failed);
+                const auto& energy = ev.auxiliaryEnergy();
                 if (status != (margin < 0 ? Status::BatteryInfeasible : Status::Valid)
-                    || ev.batteryRemain() != before)
+                    || ev.batteryRemain() != before || energy.baseJ != actual.baseJ
+                    || energy.hvacJ != actual.hvacJ || energy.stoppedBaseJ != actual.stoppedBaseJ
+                    || energy.stoppedHvacJ != actual.stoppedHvacJ)
                 {
                     return false;
                 }
