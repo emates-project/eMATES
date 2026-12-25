@@ -46,13 +46,8 @@ void RouteCacheReader::readRouteCache(RoadMap* roadMap)
     amu::msg::status(cout, ss.str());
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 1行目に記述された経路探索器のタイプを読み整合性をチェックする
-     *   入力情報は経路探索器のタイプに依存するため
-     *
-     * Check route searcher consistency by reading line 1.
-     *   Because input data depends on the route searcher type.
-     */
+    // 第1行で探索器と道路網を照合し、旧形式は1件も登録しない。
+    // Check both router and network before registering any entries.
     RouterManager& rm     = AppMates::getRouterManager();
     RouterBase*    router = rm.assignRouter();
 
@@ -63,22 +58,16 @@ void RouteCacheReader::readRouteCache(RoadMap* roadMap)
     getAdjustString(&str);
     if (str != router->cacheHeader(*roadMap))
     {
-        amu::msg::warn("route cache is invalid for current router or CS passage policy.");
+        amu::msg::warn("route cache is invalid for the current format, router, "
+                       "road network or CS passage policy. Ignoring this file.");
         fin.close();
         rm.releaseRouter(router);
         return;
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 2行目以降の処理
-     *   行の解釈は経路探索器に依存するため，実質的な処理は
-     *   RouterBase::generateRouteComponent()に任せる
-     *
-     * Processing from the second line onwards
-     *   Line interpretation is dependent on route searcher, so actual
-     *   processing is left to RouterBase::generateRouteComponent()
-     */
+    // 2行目以降は探索器に応じたキー形式で読み込む。
+    // Parse subsequent rows using the router's key format.
     int numFinishedLines = 1;
     while (fin.good())
     {
