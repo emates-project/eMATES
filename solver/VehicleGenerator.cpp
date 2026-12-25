@@ -877,6 +877,7 @@ void VehicleGenerator::_setVehicleBodyAttributes(
             coeffRollingFriction,
             mechanicalLoss,
             finalGearRatio);
+        bodyEV->setUsableBatteryCapacityWs(vtpEV->usableBatteryCapacityWs);
 
         VehicleEV* ev = static_cast<VehicleEV*>(vehicle);
         ev->setAuxiliaryPower(vtpEV->auxiliaryPower);

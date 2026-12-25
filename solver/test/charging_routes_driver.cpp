@@ -47,7 +47,11 @@ namespace
             }
             if (mode.compare(0, 4, "aux-") == 0)
             {
-                return checkAuxiliary(std::stoi(mode.substr(4)));
+                return checkRouteBudget(std::stoi(mode.substr(4)), false);
+            }
+            if (mode == "usable")
+            {
+                return checkRouteBudget(2000, true);
             }
             if (mode == "cache" || mode == "cache-via")
             {
@@ -78,7 +82,7 @@ namespace
         }
 
     private:
-        bool checkAuxiliary(int watts)
+        bool checkRouteBudget(int watts, bool checkUsable)
         {
             charging_test::TypeGenerator generator;
             struct Probe : VehicleEV
@@ -99,6 +103,23 @@ namespace
             Route route;
             route.addIntersections(path);
             const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
+            double reserveJ = 0;
+            if (checkUsable)
+            {
+                constexpr double usableJ = 54 * charging_test::joulesPerKWh;
+                if (body.nominalBatteryCapacityWs() != 60 * charging_test::joulesPerKWh
+                    || body.batteryCapacityWs() != usableJ
+                    || !(ev.initialSOC() > 0 && ev.initialSOC() <= 1)
+                    || std::abs(ev.batteryRemain() - ev.initialSOC() * usableJ) > 1e-6
+                    || std::abs(ev.SOC() - ev.initialSOC()) > 1e-12)
+                {
+                    std::cerr << "Unexpected generated EV capacity or initial SoC\n";
+                    return false;
+                }
+                // Reserve 10% of the usable 54 kWh once. The unavailable
+                // 6 kWh is already excluded before applying the route policy.
+                reserveJ = 5.4 * charging_test::joulesPerKWh;
+            }
             const double ms = getTimeManager().unit();
             const double workJ = ev_energy::wheelWork(body, 0.01, 0, 0, ms).totalJ();
             const double stepJ = -ev.applyDrivingEnergy(workJ).deltaJ;
@@ -112,7 +133,7 @@ namespace
             const auto actual = ev.auxiliaryEnergy();
             for (int margin : {-1, 1, 1})
             {
-                ev.addBatteryRemain(demandJ + margin - ev.batteryRemain());
+                ev.addBatteryRemain(demandJ + reserveJ + margin - ev.batteryRemain());
                 const double before = ev.batteryRemain();
                 const Section* failed = nullptr;
                 const auto status = ev._checkRouteEnergy(route, 0, path.back(), {}, failed);

@@ -49,24 +49,31 @@ class Replay(unittest.TestCase):
             self.assertEqual(sum(round(v * 10) for v in phase), total)
             start = end
 
-    def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None):
+    def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None, *,
+               battery=None, usable=60, other_usable=60):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
             if settings is not None:
                 (path / "evAuxiliary.txt").write_text(settings)
+            if battery is not None:
+                (path / "evBattery.txt").write_text(battery)
             subprocess.run([str(DRIVER), str(ms)], cwd=tmp, input=TRACE, text=True,
                            env=dict(os.environ, OMP_NUM_THREADS="1"), check=True, timeout=20)
             loads = (path / "loads.txt").read_text().split()
             self.assertEqual(list(map(float, loads)), [watts, other])
             components = (path / "components.txt").read_text().split()
+            capacities = list(map(float, (path / "capacity.txt").read_text().split()))
             lines = (path / "steps.txt").read_text().splitlines()
 
         per_second = 1000 // ms
         self.assertEqual(len(lines), 1477 * per_second)
         distance = auxiliary = net = phase_use = 0.0
         stopped_steps = 0
-        initial = 48 * 3600000
+        self.assertEqual(capacities[:4], [kwh * 3600000 for kwh in (60, usable, 60, other_usable)])
+        initial, initial_soc, final_soc = capacities[4:]
+        self.assertAlmostEqual(initial, 0.8 * usable * 3600000, delta=1e-6)
+        self.assertAlmostEqual(initial_soc, 0.8)
         phase = 0
         for step, line in enumerate(lines, 1):
             time, kmh, metres, aux, change, rejected, unmet, remaining = map(float, line.split())
@@ -96,6 +103,9 @@ class Replay(unittest.TestCase):
                 phase += 1
 
         self.assertEqual(phase, 3)
+        self.assertAlmostEqual(final_soc, 0.8 - net / (usable * 3600000), delta=1e-10)
+        if usable < 60:
+            self.assertLess(final_soc, 0.8 - net / (60 * 3600000))
         self.assertAlmostEqual(metres, 15012.139, delta=0.01)
         self.assertAlmostEqual(auxiliary / 3600, watts * 1477 / 3600, delta=0.001)
         split, base_j, hvac_j, stopped_base, stopped_hvac = map(float, components)
@@ -113,6 +123,14 @@ class Replay(unittest.TestCase):
         for ms, expected in ((100, 181.156), (200, 182.104)):
             with self.subTest(ms=ms):
                 self.assertAlmostEqual(self.replay(ms), expected, delta=0.01)
+
+    def test_usable_capacity(self):
+        for ms in (100, 200):
+            with self.subTest(ms=ms):
+                baseline = self.replay(ms)
+                reduced = self.replay(ms, battery="8-1, 54 # usable kWh\n", usable=54)
+                self.assertAlmostEqual(reduced, baseline, delta=1e-8)
+        self.replay(100, battery="8-2,49.5\n8-1,60\n", other_usable=49.5)
 
     def test_configured_loads(self):
         for ms in (100, 200):
@@ -134,20 +152,38 @@ class Replay(unittest.TestCase):
         self.replay(100, "8-1, 200, 800\ndefault,0,150\n", 1000, 150, hvac=800)
         self.replay(100, "default,200,800\n8-1,100\n", 100, 1000)
 
-    def test_invalid_loads(self):
+    def check_invalid(self, filename, content, diagnostic):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
-            for row in ("8-3,1", "2-1,1", "8-1x,1", "8-1,-1", "8-1,nan", "8-1,inf",
-                        "8-1,1e999", "8-1,1W", "8-1,1 2", "8-1,", "8-1,2,", "default,1",
-                        "8-1,100,-1", "8-1,0,nan", "8-1,1e308,1e308", "8-1,0,1,2",
-                        "8-1,,200", "default,200,800", "8-1,200,800\n8-1,1000"):
-                with self.subTest(row=row):
-                    (path / "evAuxiliary.txt").write_text("# comment\ndefault,0\n" + row)
-                    run = subprocess.run([str(DRIVER), "100"], cwd=tmp, input="0", text=True,
-                                         stderr=subprocess.PIPE, timeout=10)
-                    self.assertEqual(run.returncode, 1)
-                    self.assertIn(f"evAuxiliary.txt:{len(row.splitlines()) + 2}:", run.stderr)
+            (path / filename).write_text(content)
+            run = subprocess.run([str(DRIVER), "100"], cwd=tmp, input="0", text=True,
+                                 stderr=subprocess.PIPE, timeout=10)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn(diagnostic, run.stderr)
+
+    def test_invalid_loads(self):
+        for row in ("8-3,1", "2-1,1", "8-1x,1", "8-1,-1", "8-1,nan", "8-1,inf",
+                    "8-1,1e999", "8-1,1W", "8-1,1 2", "8-1,", "8-1,2,", "default,1",
+                    "8-1,100,-1", "8-1,0,nan", "8-1,1e308,1e308", "8-1,0,1,2",
+                    "8-1,,200", "default,200,800", "8-1,200,800\n8-1,1000"):
+            with self.subTest(row=row):
+                self.check_invalid("evAuxiliary.txt", "# comment\ndefault,0\n" + row,
+                                   f"evAuxiliary.txt:{len(row.splitlines()) + 2}:")
+
+    def test_invalid_usable_capacity(self):
+        for row in ("8-3,54", "2-1,54", "8-1x,54", "default,54", "8-1,0", "8-1,-1",
+                    "8-1,nan", "8-1,inf", "8-1,1e999", "8-1,60.01", "8-1,54kWh",
+                    "8-1,", "8-1,54,1", "8-1,54\n8-1,53"):
+            with self.subTest(row=row):
+                self.check_invalid("evBattery.txt", "# comment\n\n" + row,
+                                   f"evBattery.txt:{len(row.splitlines()) + 2}:")
+
+    def test_invalid_nominal_capacity(self):
+        for value in ("0", "-1", "nan", "inf", "1e999", "1e308", "60kWh", "5 4", ""):
+            with self.subTest(value=value):
+                family = FAMILY.replace(",60,", f",{value},", 1)
+                self.check_invalid("vehicleFamily.txt", family, "vehicleFamily.txt")
 
 
 if __name__ == "__main__":

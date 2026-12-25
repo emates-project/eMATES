@@ -12,7 +12,7 @@
 struct VehicleEVTypeProperty : public VehicleTypeProperty
 {
 private:
-    const double _batteryCapacityWs;
+    const double _nominalBatteryCapacityWs;
     const double _frontalProjectedArea;
     const double _coeffDrag;
     const double _coeffRollingFriction;
@@ -20,6 +20,7 @@ private:
     const double _finalGearRatio;
 
 public:
+    double usableBatteryCapacityWs;
     ev_energy::AuxiliaryPower auxiliaryPower;
 
     VehicleEVTypeProperty(
@@ -42,15 +43,18 @@ public:
             maxAcceleration, maxDeceleration,
             bodyColorR, bodyColorG, bodyColorB),
         // VehicleEV用
-        _batteryCapacityWs(batteryCapacityWs),
+        _nominalBatteryCapacityWs(batteryCapacityWs),
         _frontalProjectedArea(frontalProjectedArea),
         _coeffDrag(coeffDrag),
         _coeffRollingFriction(coeffRollingFriction),
         _mechanicalLoss(mechanicalLoss),
-        _finalGearRatio(finalGearRatio) {};
+        _finalGearRatio(finalGearRatio),
+        usableBatteryCapacityWs(batteryCapacityWs) {};
     ~VehicleEVTypeProperty() = default;
 
 public:
+    double nominalBatteryCapacityWs() const { return _nominalBatteryCapacityWs; }
+
     void getEVspec(
         double* pBodyWeight,
         double* pBatteryCapacityWs,
@@ -61,7 +65,7 @@ public:
         double* pFinalGearRatio) const
     {
         *pBodyWeight = _bodyWeight;
-        *pBatteryCapacityWs = _batteryCapacityWs;
+        *pBatteryCapacityWs = _nominalBatteryCapacityWs;
         *pFrontalProjectedArea = _frontalProjectedArea;
         *pCoeffDrag = _coeffDrag;
         *pCoeffRollingFriction = _coeffRollingFriction;

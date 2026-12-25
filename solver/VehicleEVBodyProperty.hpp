@@ -18,8 +18,9 @@ public:
 private:
     /// 重量[kg]（車体重量+乗員重量）
     double _bodyWeight {};
-    /// 電池容量[Wsec]
-    double _batteryCapacityWs {};
+    /// 公称容量とSoC 0〜100%の利用可能容量 [J = Ws]
+    double _nominalBatteryCapacityWs {};
+    double _usableBatteryCapacityWs {};
     /// 全面投影面積[m2]
     double _frontalProjectedArea {};
     /// 空気抵抗係数 Cd
@@ -37,9 +38,29 @@ public:
       return _bodyWeight;
     }
 
-    double batteryCapacityWs() const
+    double nominalBatteryCapacityWs() const
     {
-      return _batteryCapacityWs;
+      return _nominalBatteryCapacityWs;
+    }
+
+    // All operational bounds and SoC fractions use the usable window.
+    double batteryCapacityWs() const { return _usableBatteryCapacityWs; }
+
+    double energyAtSOC(double fraction) const
+    {
+      return fraction * _usableBatteryCapacityWs;
+    }
+
+    double socForEnergy(double energyJ) const
+    {
+      return _usableBatteryCapacityWs > 0 ? energyJ / _usableBatteryCapacityWs : 0.0;
+    }
+
+    bool setUsableBatteryCapacityWs(double usableJ)
+    {
+      if (!(usableJ > 0 && usableJ <= _nominalBatteryCapacityWs)) return false;
+      _usableBatteryCapacityWs = usableJ;
+      return true;
     }
 
     double frontalProjectedArea() const
@@ -77,7 +98,7 @@ public:
         double finalGearRatio)
     {
       _bodyWeight = bodyWeight;
-      _batteryCapacityWs = batteryCapacityWs;
+      _nominalBatteryCapacityWs = _usableBatteryCapacityWs = batteryCapacityWs;
       _frontalProjectedArea = frontalProjectedArea;
       _coeffDrag = coeffDrag;
       _coeffRollingFriction = coeffRollingFriction;

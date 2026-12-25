@@ -54,11 +54,14 @@ namespace charging_test
             return _costWithCharging(road, &target, strategy);
         }
 
-        void prepare(CSNodeBase& station, double capacityKWh, double energyKWh)
+        void prepare(CSNodeBase& station, double capacityKWh, double energyKWh,
+                     double usableKWh = 0)
         {
             _body->setType(VehicleType(VehicleCategory::EV, 1));
-            static_cast<VehicleEVBodyProperty*>(_body.get())->setEVspec(
+            auto* body = static_cast<VehicleEVBodyProperty*>(_body.get());
+            body->setEVspec(
                 1500, capacityKWh * joulesPerKWh, 2.2, 0.3, 0.01, 0.9, 8.0);
+            if (usableKWh > 0) body->setUsableBatteryCapacityWs(usableKWh * joulesPerKWh);
             _location.setIntersection(&station);
             addBatteryRemain(energyKWh * joulesPerKWh - batteryRemain());
         }

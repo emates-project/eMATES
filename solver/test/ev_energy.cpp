@@ -63,6 +63,50 @@ namespace
                      "unknown demand is not zero");
     }
 
+    void checkUsableCapacity(Checks& check)
+    {
+        constexpr double k = joulesPerKWh;
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        EV car;
+        car.prepare(station, 60, 43.2, 54);
+        const auto& body = *static_cast<const VehicleEVBodyProperty*>(car.body());
+        check.near(body.nominalBatteryCapacityWs(), 60 * k, "nominal energy");
+        check.near(body.batteryCapacityWs(), 54 * k, "usable window");
+        check.near(car.SOC(), 0.8, "usable SoC");
+        check.near(body.energyAtSOC(0.1), 5.4 * k, "usable reserve");
+        const auto regen = car.addBatteryRemain(11 * k);
+        check.near(regen.deltaJ, 10.8 * k, "usable headroom");
+        check.near(regen.rejectedJ, 0.2 * k, "regeneration beyond usable window");
+        check.near(car.SOC(), 1, "full usable window");
+        const auto draw = car.addBatteryRemain(-55 * k);
+        check.near(draw.unmetJ, k, "nominal buffer is inaccessible");
+        check.near(car.SOC(), 0, "empty usable window");
+
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.unit();
+        for (int ms : {100, 200})
+        {
+            clock.setUnit(ms);
+            car.prepare(station, 60, 10.8, 54);
+            car.setChargingInCS(true);
+            const double predicted = station.chargingTimeForRouting(&car);
+            check.near(predicted, 1944, "forecast 20-80% at 60 kW");
+            int elapsed = 0;
+            bool done = false;
+            while (!done && elapsed < 1945000)
+            {
+                done = station.applyChargingStep(&car);
+                elapsed += ms;
+            }
+            check.expect(done && std::abs(elapsed - predicted * 1000) <= ms,
+                         "usable charge duration within one step");
+            check.near(car.batteryRemain() - 10.8 * k, 32.4 * k, "usable charge gain");
+            check.near(car.SOC(), 0.8, "usable charging target");
+        }
+        clock.setUnit(original);
+    }
+
     void checkBounds(Checks& check)
     {
         CSNodeFast station("000019", "1111", nullptr);
@@ -205,6 +249,7 @@ int main()
     checkWork(check);
     checkRouteBudget(check);
     checkBounds(check);
+    checkUsableCapacity(check);
     checkDriving(check);
     checkAuxiliaryLoads(check);
     return check.failures != 0;

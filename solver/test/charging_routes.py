@@ -27,6 +27,24 @@ class ChargingRoutesTest(unittest.TestCase):
                     self.assertEqual(value, demand[watts])
                 demand[watts] = value
 
+    def test_usable_capacity_route_reserve(self):
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=60,
+                          battery=("8-1,54",), init=("EV_ROUTING_RESERVE_SOC=0.1",),
+                          injection="usable")
+        self.assertIn("AUX_ROUTE watts=2000", result.log)
+
+    def test_usable_capacity_trip_output(self):
+        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",))
+        configured = simulate(DRIVER, ev_capacity_kwh=60, battery=("8-1,54",), **options)
+        legacy = simulate(DRIVER, ev_capacity_kwh=54, **options)
+        full = simulate(DRIVER, ev_capacity_kwh=60, **options)
+        trip, = configured.trips
+        self.assertIsNotNone(trip.end_ms)
+        self.assertEqual(configured.trip_bytes, legacy.trip_bytes)
+        # The same journey consumes a larger fraction of 54 kWh than of 60 kWh.
+        self.assertLess(float(configured.trip_bytes.split(b",")[17]),
+                        float(full.trip_bytes.split(b",")[17]))
+
     def test_auxiliary_output(self):
         options = dict(injection="output", vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=50)
         legacy = simulate(DRIVER, **options)

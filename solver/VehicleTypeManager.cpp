@@ -73,9 +73,9 @@ bool VehicleTypeManager::prepareVehicleType()
     // 車両情報をファイルから読み込む
     // Read vehicle type setting from file
     VehicleTypeBuilder builder;
-    builder.buildVehicleTypes(this);
+    if (!builder.buildVehicleTypes(this)) return false;
     return !AppMates::getGVManager().getFlag("FLAG_GEN_EV")
-        || builder.readEVAuxiliary(*this);
+        || builder.readEVSettings(*this);
 }
 
 //======================================================================

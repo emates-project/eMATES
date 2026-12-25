@@ -191,11 +191,11 @@ double CSNodeBase::outPower() const
 //======================================================================
 double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
 {
-    const double capacityJ
-        = static_cast<const VehicleEVBodyProperty*>(ev->body())->batteryCapacityWs();
+    const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev->body());
     // Use current energy until an arrival forecast is available.
     return chargingDurationSeconds(
-        capacityJ, ev->batteryRemain(), 0.8 * capacityJ, capacity() > 0 ? outPower() : 0.0);
+        body.batteryCapacityWs(), ev->batteryRemain(), body.energyAtSOC(0.8),
+        capacity() > 0 ? outPower() : 0.0);
 }
 
 //======================================================================

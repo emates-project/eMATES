@@ -26,7 +26,19 @@ using namespace std;
 using namespace amu::string_operator;
 
 //======================================================================
-void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
+namespace
+{
+    bool readCapacityJ(istream& row, double& capacityJ)
+    {
+        double kWh;
+        if (!(row >> kWh) || !(row >> ws).eof()) return false;
+        capacityJ = kWh * 3600000.0;
+        return isfinite(capacityJ) && capacityJ > 0;
+    }
+}
+
+//======================================================================
+bool VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
 {
     GVManager& gv    = AppMates::getGVManager();
     string     fname = gv.getString("VEHICLE_FAMILY_FILE");
@@ -40,18 +52,20 @@ void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
     {
         ss << "not found";
         amu::msg::status(cout, ss.str());
-        return;
+        return true;
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    string line;
+    unsigned int number = 0;
+    while (getline(fin, line))
     {
-        string         line;
+        ++number;
+        // Keep embedded whitespace in numeric fields so "5 4" cannot become 54 kWh.
+        getSubstantialString(&line, '#');
+        if (line.find_first_not_of(" \t\r\n\f\v") == string::npos) continue;
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        getTokens(&tokens, line, ',');
 
         if (tokens.size() != 10 && tokens.size() != 11
             && tokens.size() != 16 && tokens.size() != 17) // [EV]
@@ -63,6 +77,7 @@ void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
         }
 
         int         index = 0;
+        getAdjustString(&tokens[index]);
         VehicleType type(tokens[index]);
         index++;
         double bodyLength = stof(tokens[index]);
@@ -105,7 +120,14 @@ void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
         VehicleTypeProperty* property;
         if (gv.getFlag("FLAG_GEN_EV") && type.category() == VehicleCategory::EV)
         { // [EV]
-          double batteryCapacityWs    = stof(tokens[index]) * 1000 * 3600; // kWh -> Ws
+          double batteryCapacityWs;
+          istringstream capacity(index < tokens.size() ? tokens[index] : "");
+          if (!readCapacityJ(capacity, batteryCapacityWs))
+          {
+              cerr << "ERROR: " << fname << ":" << number
+                   << ": expected a finite positive nominal EV capacity [kWh]\n";
+              return false;
+          }
           index++;
           double frontalProjectedArea = stof(tokens[index]);
           index++;
@@ -143,34 +165,22 @@ void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
 
     ss << "done";
     amu::msg::status(cout, ss.str());
-    return;
+    return true;
 }
 
 //======================================================================
-bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
+template <class Parse>
+static bool readEVRows(const string& path, Parse parse)
 {
-    const auto path = AppMates::getGVManager().getString("EV_AUXILIARY_FILE");
     errno = 0;
     ifstream input(path);
     if (!input)
     {
         if (errno == ENOENT) return true;
-        cerr << "ERROR: " << path << ": cannot open EV auxiliary file\n";
+        cerr << "ERROR: " << path << ": cannot open EV settings file\n";
         return false;
     }
 
-    // 登録済みのEV車種IDだけを許可し、全行の検証後に適用する。
-    // Resolve canonical EV IDs and validate the entire file before applying it.
-    map<string, VehicleEVTypeProperty*> evs;
-    for (const auto& entry : types.properties())
-    {
-        if (entry.first.category() == VehicleCategory::EV)
-        {
-            evs.emplace(entry.first.toString(), static_cast<VehicleEVTypeProperty*>(entry.second));
-        }
-    }
-
-    map<string, ev_energy::AuxiliaryPower> loads;
     string line;
     unsigned int number = 0;
     while (getline(input, line))
@@ -183,19 +193,57 @@ bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
         string key;
         getline(row, key, ',');
         key.erase(key.find_last_not_of(" \t\r") + 1);
-        const auto error = [&](const char* reason) {
+        if (const char* reason = parse(key, row))
+        {
             cerr << "ERROR: " << path << ":" << number << ": " << reason
                  << " - " << line << '\n';
             return false;
-        };
-        if (key != "default" && !evs.count(key))
-        {
-            return error("unknown EV type");
         }
+    }
+    if (input.bad())
+    {
+        cerr << "ERROR: " << path << ": cannot read EV settings file\n";
+        return false;
+    }
+    return true;
+}
+
+//======================================================================
+bool VehicleTypeBuilder::readEVSettings(VehicleTypeManager& types) const
+{
+    // 登録済みのEV車種IDだけを許可し、全行の検証後に適用する。
+    // Resolve canonical EV IDs and validate both files before applying them.
+    const auto& gv = AppMates::getGVManager();
+    map<string, VehicleEVTypeProperty*> evs;
+    for (const auto& entry : types.properties())
+    {
+        if (entry.first.category() == VehicleCategory::EV)
+        {
+            evs.emplace(entry.first.toString(), static_cast<VehicleEVTypeProperty*>(entry.second));
+        }
+    }
+
+    map<string, double> capacities;
+    const auto battery = [&](const string& key, istream& row) -> const char* {
+        const auto ev = evs.find(key);
+        if (ev == evs.end()) return "unknown EV type";
+        double usableJ;
+        if (!readCapacityJ(row, usableJ) || usableJ > ev->second->nominalBatteryCapacityWs())
+        {
+            return "expected a finite usable capacity [kWh] in (0, nominal]";
+        }
+        if (!capacities.emplace(key, usableJ).second) return "duplicate EV battery setting";
+        return nullptr;
+    };
+    if (!readEVRows(gv.getString("EV_BATTERY_FILE"), battery)) return false;
+
+    map<string, ev_energy::AuxiliaryPower> loads;
+    const auto auxiliary = [&](const string& key, istream& row) -> const char* {
+        if (key != "default" && !evs.count(key)) return "unknown EV type";
         ev_energy::AuxiliaryPower load;
         if (!(row >> load.baseW) || !isfinite(load.baseW) || load.baseW < 0)
         {
-            return error("expected a finite nonnegative auxiliary load [W]");
+            return "expected a finite nonnegative auxiliary load [W]";
         }
         if (!(row >> ws).eof())
         {
@@ -203,20 +251,18 @@ bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
             if (row.get() != ',' || !(row >> load.hvacW) || !isfinite(load.hvacW)
                 || load.hvacW < 0 || !isfinite(load.totalW()) || !(row >> ws).eof())
             {
-                return error("expected base and HVAC loads [W] with a finite nonnegative sum");
+                return "expected base and HVAC loads [W] with a finite nonnegative sum";
             }
         }
-        if (!loads.emplace(key, load).second)
-        {
-            return error("duplicate EV auxiliary setting");
-        }
-    }
-    if (input.bad())
-    {
-        cerr << "ERROR: " << path << ": cannot read EV auxiliary file\n";
-        return false;
-    }
+        if (!loads.emplace(key, load).second) return "duplicate EV auxiliary setting";
+        return nullptr;
+    };
+    if (!readEVRows(gv.getString("EV_AUXILIARY_FILE"), auxiliary)) return false;
 
+    for (const auto& value : capacities)
+    {
+        evs.at(value.first)->usableBatteryCapacityWs = value.second;
+    }
     const auto fallback = loads.find("default");
     for (const auto& ev : evs)
     {
