@@ -191,10 +191,11 @@ namespace
             check.expect(ports.waiter.isWaiting() && !ports.waiter.isChargingInCS(),
                          "missing waiter");
             checkService();
-            // Reading SOC() on this out-of-range sentinel would mutate another EV.
-            ports.waiter.addBatteryRemain(12 * joulesPerKWh);
+            const auto gain = ports.waiter.addBatteryRemain(12 * joulesPerKWh);
+            check.near(gain.rejectedJ, joulesPerKWh, "waiter overflow");
+            check.near(ports.waiter.batteryRemain(), 50 * joulesPerKWh, "immediate cap");
             checkService();
-            check.near(ports.waiter.batteryRemain(), 51 * joulesPerKWh, "changed waiter");
+            check.near(ports.waiter.batteryRemain(), 50 * joulesPerKWh, "changed waiter");
             station.setOutPower(30);
             check.near(station.chargingTimeForRouting(&shortJob), 120, "30 kW limit (s)");
             check.near(shortJob.batteryRemain(), 39 * joulesPerKWh, "changed requester");

@@ -16,6 +16,15 @@ public:
   VehicleEV();
   virtual ~VehicleEV() = default;
 
+  // 1回の更新結果 [J]。実増減は符号付き。超過と不足は非負。
+  // One update [J]. The actual change is signed, overflow and deficit are not.
+  struct BatteryChange
+  {
+    double deltaJ;
+    double rejectedJ;
+    double unmetJ;
+  };
+
 protected:
 
   // CS候補の評価値の上限。到達不能・給電不能にも使用する。
@@ -42,6 +51,7 @@ protected:
 
   /// 充電残量[Wsec]
   double _batteryRemain {0};
+  BatteryChange _lastBatteryChange {};
 
   /// 初期充電率
   double _initialSOC {0};
@@ -84,9 +94,10 @@ public:
   {
     _chargingValue = value;
   }
-  void addBatteryRemain(double value)
+  BatteryChange addBatteryRemain(double requestedJ);
+  BatteryChange lastBatteryChange() const
   {
-    _batteryRemain += value;
+    return _lastBatteryChange;
   }
   double batteryRemain() const
   {
@@ -144,7 +155,7 @@ public:
   }
 
   /// 充電率を返す
-  double SOC();
+  double SOC() const;
 
   /// 初期充電率を返す
   double initialSOC() const
@@ -156,7 +167,7 @@ public:
   // 注意：EVの車両属性（充電容量）設定後に実行すること
   void setInitialSOC();
 
-  bool threshold()
+  bool threshold() const
   {
     return SOC() < _threshold;
   }
