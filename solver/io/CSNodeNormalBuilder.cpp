@@ -5,6 +5,9 @@
 #include "CSNodeNormalBuilder.hpp"
 #include "../AppMates.hpp"
 #include "../CSNodeNormal.hpp"
+#ifdef INCLUDE_TRAMS
+#include "../tram/ODNodeBuilderTramExt.hpp"
+#endif //INCLUDE_TRAMS
 
 //======================================================================
 CSNodeNormalBuilder::CSNodeNormalBuilder(RoadMapBuilder* roadMapBuilder) : ODNodeBuilder(roadMapBuilder)
@@ -38,7 +41,7 @@ Intersection* CSNodeNormalBuilder::build(
 
 #ifdef INCLUDE_TRAMS
     _builderTramExt
-        = new ODNodeBuilderTramExt(_inter);
+        = new ODNodeBuilderTramExt(_inter, _roadMapBuilder);
 #endif //INCLUDE_TRAMS
 
     return _inter;

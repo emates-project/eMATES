@@ -461,6 +461,10 @@ if(BUILD_MATES_CALC)
 
   if(BUILD_TESTING)
     find_package(PythonInterp 3.7 REQUIRED)
+    add_test(NAME manual-samples
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_samples.py"
+              $<TARGET_FILE:advmates-calc> "${INCLUDE_TRAMS}" "${INCLUDE_PEDESTRIANS}")
+    set_tests_properties(manual-samples PROPERTIES LABELS "manual;examples" TIMEOUT 300)
     add_executable(ev-energy-test test/ev_energy.cpp)
     target_link_libraries(ev-energy-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(ev-energy-test)

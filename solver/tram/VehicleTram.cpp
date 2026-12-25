@@ -76,13 +76,13 @@ void VehicleTram::determine()
 //======================================================================
 void VehicleTram::act()
 {
-    _actor.act();
+    _actor->act();
 }
 
 //======================================================================
 void VehicleTram::postact()
 {
-    _actor.postact();
+    _actor->postact();
 }
 
 #endif //INCLUDE_TRAMS
