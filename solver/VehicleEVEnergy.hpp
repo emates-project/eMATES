@@ -2,10 +2,30 @@
 
 #include "Config.hpp"
 #include "VehicleEVBodyProperty.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace ev_energy
 {
+    // 各区間の予測消費 [J] を走行順に適用し、後続の回生・給電は先取りしない。
+    // Apply predicted use [J] in order. Never borrow from later charging or recovery.
+    struct RouteBudget
+    {
+        double remainingJ;
+        double capacityJ;
+        double reserveJ;
+
+        bool consume(double demandJ)
+        {
+            if (!std::isfinite(demandJ) || remainingJ <= 0 || remainingJ < reserveJ)
+            {
+                return false;
+            }
+            remainingJ = std::min(capacityJ, remainingJ - demandJ);
+            return remainingJ > 0 && remainingJ >= reserveJ;
+        }
+    };
+
     // 車輪での1ステップの仕事 [J]。駆動系効率・回生・補機を適用する前の値。
     // Wheel work per step [J], before drivetrain losses, regeneration and auxiliaries.
     struct WheelWork
@@ -40,5 +60,14 @@ namespace ev_energy
             mass * GRA * std::sin(theta) * distance,
             (1.0 + rotation) * mass * accel * distance
         };
+    }
+
+    // 等速区間の電池消費予測 [J]。加速度0では回生率も0。
+    // Constant-speed forecast [J]. At zero acceleration regeneration is zero.
+    inline double cruiseDemandJ(const VehicleEVBodyProperty& body, double speedMPerMs,
+                                double gradePercent, double durationMs, double accessoryW)
+    {
+        const double work = wheelWork(body, speedMPerMs, 0, gradePercent, durationMs).totalJ();
+        return std::max(work, 0.0) / body.mechanicalLoss() + accessoryW * durationMs / 1000.0;
     }
 }

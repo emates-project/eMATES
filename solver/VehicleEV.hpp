@@ -240,8 +240,10 @@ public:
   {
     // 電池制約は別途判定する。経路探索失敗から電欠を推定しない。
     // Reserve battery infeasibility for an explicit energy check.
-    enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable };
+    enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable, MissingForecast };
     Status status {Status::InvalidInput};
+    const Section* failedSection {nullptr};
+    const char* reason() const;
     bool canKeepCurrent {false};
     const Intersection* target {nullptr};
     std::vector<const Intersection*> gates;
@@ -262,6 +264,10 @@ public:
   // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
   // Commit only a proposal matching the current exit and mandatory gates.
   bool commitChargingRoute(const ChargingRouteTrial& trial);
+  // 採用済みの経路でも、現在位置・残量から再確認する。
+  // Recheck a retained plan from the current position and state of charge.
+  bool canKeepChargingRoute(const Intersection* rear, const Intersection* front,
+                            ChargingRouteTrial* failure = nullptr) const;
 
   /// CS探索 ランダム
   CSCost evalByRandom(
@@ -292,7 +298,9 @@ protected:
   /// CS探索時の経路探索機準備
   void _prepareRouter(RouterBase* router);
 
-  bool _canKeepChargingRoute(const Intersection* rear, const Intersection* front) const;
+  ChargingRouteTrial::Status _checkRouteEnergy(
+      const Route& route, std::size_t first, const Intersection* target,
+      const std::vector<const Intersection*>& gates, const Section*& failedSection) const;
   ChargingRouteTrial _trialChargingRoute(
       RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
       const Intersection* front, const Intersection* target);

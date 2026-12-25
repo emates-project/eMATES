@@ -413,9 +413,11 @@ void Vehicle::stopRouting(
     const Intersection* from, const Intersection* via,
     const Intersection* to, const char* reason)
 {
-    // 構内の通過禁止は通常モードでも緩和しない。
-    // A station passage ban remains binding outside strict routing.
-    assert(_strictRouting || (via && dynamic_cast<const CSNodeFast*>(via)
+    // 構内の通過禁止と充電計画の実行不能は通常モードでも緩和しない。
+    // A station ban or a failed charging decision is binding outside strict routing.
+    assert(_strictRouting || (!via && dynamic_cast<const VehicleEV*>(this)
+                              && static_cast<const VehicleEV*>(this)->isRunningToCharge())
+                          || (via && dynamic_cast<const CSNodeFast*>(via)
                               && !static_cast<const CSNodeFast*>(via)->allowsPassage()));
     if (_routingFailed)
     {

@@ -73,8 +73,16 @@ The separate `generation-statistics` test samples 128 one-hour schedules per con
 Each proposal searches all legs in one pass without reading or writing the route cache. `COST` uses the prefix cost to the candidate and sum strategies use the cost to the destination. A failed route search alone cannot establish battery infeasibility.
 
 ```sh
-(cd build-tests && ctest -R 'charging-routes|terminal-section' --output-on-failure)
+(cd build-tests && ctest -R 'charging-routes|terminal-section|ev-energy|charging-feasibility' --output-on-failure)
 ```
+
+`charging-feasibility` は0.4 kWhの合成条件で、2→3の直行と2→21→19→22→3の充電経路を比較する。終点10を2,600 mに置くとCS 19での実給電と終点への流出が必要になる。2,100 mでは既定で直行し、予備量2%で充電に切り替わる。初回とキャッシュ再読込み、情報受信後の再選択、経路上のCSの通過と給電、同額、休止、全案不可、給電後に変わる制限速度を検査する。試算時の給電時間は到着予測残量で求める。従来の費用項は選択時残量を使う。
+
+`charging-feasibility` uses a synthetic 0.4 kWh battery to compare 2→3 with 2→21→19→22→3. With destination 10 at 2,600 m, verify actual service at 19 and exit at 10. At 2,100 m, verify direct travel by default and service with a 2% reserve. Cover cold and cached routes, reselection with information, passage versus service, ties, unavailable stations, no feasible plan and a speed limit change affecting onward travel. Feasibility predicts service duration from arrival energy. The existing cost term uses decision-time energy.
+
+`ev-energy` は区間ごとの予備量境界、容量上限、後続の回生を先取りしないことを検証する。`charging-routes` では、残量変更後の古い試算の確定を拒否し、棄却時に乱数・必須経由地・元の経路を保つこと、予測不能と電池不足を区別することを確認する。
+
+`ev-energy` checks reserve boundaries, capacity clipping and rejection before a later descent. `charging-routes` rejects a stale proposal after a battery change, checks that rejected proposals preserve random draws, mandatory waypoints and the active route, and distinguishes unknown forecasts from insufficient energy.
 
 `terminal-section` はData3の単路3→4だけを350 m延ばし、候補4の距離費用の差と候補19の費用が変わらないことを確認する。通常の経路探索ではファイルキャッシュも再読込する。`charging-routes` はA*・階層型A*・Dijkstraで経由地13への進入方向を比較し、起点の残距離と各区間の累積費用を単路長・交差点内距離から検算する。終端は交差点進入までとし、転向は次の区間で一度だけ扱う。
 

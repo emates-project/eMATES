@@ -46,6 +46,20 @@ The first three columns are station ID, capacity and rated power (kW). Column 4 
 
 Pass cost is `extra metres × DISTANCE + extra seconds × TIME`, using columns 1 and 2 of the vehicle's routing profile. The cost changes route choice without adding simulated distance or elapsed time. The rule applies to regular vehicles and EVs alike, including unserved waypoints. A selected charging visit and a final arrival are exempt. Road restrictions still apply.
 
+## 充電先の到達可能性 / Charging route feasibility
+
+CS選択では、直行・急速CS経由の各案について、現在位置から目的地までの予測残量を区間ごとに確認してから費用比較・抽選を行います。`init.txt` の `EV_ROUTING_RESERVE_SOC=0.02` は容量の2%を確保する設定です。既定は `0`、設定範囲は0〜1です。予備量と同じ残量は許容しますが、残量0は電欠と判定します。探索開始のSoC閾値と費用の重みは従来どおりです。
+
+Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.
+
+単路の旅行時間実績（未観測時は制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と80%までの給電時間を見込み、出発後の経路を確認します。
+
+The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
+
+候補も現在の経路も実行不能なら、通常モードでも計算を停止します（終了コード1）。ログの `reason`、`remaining_j` と `section` で原因・判断時残量 [J]・最初に問題が生じた単路を確認できます。経路観測を有効にした場合の状態は `routing_failed` です。
+
+If every candidate and the current route fail validation, the run stops with exit code 1 even in normal mode. Check `reason`, `remaining_j` and `section` for the diagnosis, battery energy at the decision [J] and first failing section when available. Route observations report `routing_failed`.
+
 ## License
 
 The original eMATES source code developed by the eMATES project is released

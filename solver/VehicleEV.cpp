@@ -197,8 +197,8 @@ double VehicleEV::CSCost::total() const
 }
 
 //======================================================================
-bool VehicleEV::_canKeepChargingRoute(
-    const Intersection* rear, const Intersection* front) const
+bool VehicleEV::canKeepChargingRoute(
+    const Intersection* rear, const Intersection* front, ChargingRouteTrial* failure) const
 {
     const auto& active = _globalRoute.route();
     const auto& path = active.intersections();
@@ -245,7 +245,18 @@ bool VehicleEV::_canKeepChargingRoute(
     }
     // 探索の起点と終点が同じ場合は1回の到着でよい。
     // A terminal approach can be both the anchor and the final gate.
-    return next == gates.end() || (gates.size() == 2 && front == gates.back());
+    if (next != gates.end() && !(gates.size() == 2 && front == gates.back()))
+    {
+        return false;
+    }
+    const Section* section = nullptr;
+    const auto status = _checkRouteEnergy(active, pos, targetCS(), gates, section);
+    if (failure && status != ChargingRouteTrial::Status::Valid)
+    {
+        failure->status = status;
+        failure->failedSection = section;
+    }
+    return status == ChargingRouteTrial::Status::Valid;
 }
 
 //======================================================================
@@ -290,12 +301,16 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     {
         return result;
     }
+    result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection);
+    if (!result.valid())
+    {
+        return result;
+    }
     result.costToTarget = costs[stop - gates.begin()];
     result.passesToTarget = passes[stop - gates.begin()];
     result.passesToGoal = passes.back();
     result.passCostToTarget = passCosts[stop - gates.begin()];
     result.passCostToGoal = passCosts.back();
-    result.status = ChargingRouteTrial::Status::Valid;
     result.target = target;
     result.gates = std::move(gates);
     result.route = route;
@@ -312,7 +327,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
     auto* router = manager.assignRouter();
     auto result = _trialChargingRoute(router, samples, rear, front, target);
     manager.releaseRouter(router);
-    result.canKeepCurrent = _canKeepChargingRoute(rear, front);
+    result.canKeepCurrent = canKeepChargingRoute(rear, front);
     return result;
 }
 
@@ -349,6 +364,12 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
         ++step;
     }
 
+    const Section* failure = nullptr;
+    if (_checkRouteEnergy(trial.route, 0, trial.target, trial.gates, failure)
+        != ChargingRouteTrial::Status::Valid)
+    {
+        return false;
+    }
     // 経路の再探索や確率の再抽選は行わない。車線選択は postact で1回行う。
     // Install the tested path without another search or draw. postact updates lanes.
     _globalRoute.replaceRemainingRoute(trial.route);
@@ -371,7 +392,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     ChargingRouteTrial best;
     if (!callback)
     {
-        best.canKeepCurrent = _canKeepChargingRoute(rear, front);
+        best.canKeepCurrent = canKeepChargingRoute(rear, front, &best);
         return best;
     }
     const auto& stations = _location.roadMap()->csNodesFast();
@@ -396,10 +417,17 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         CSCost costs(MAX_COST);
         if (!trial.valid())
         {
-            if (!best.valid())
+            // 後の経路なしで、先に確認した電池不足の区間を消さない。
+            // Keep a concrete energy failure even if later searches find no path.
+            if (!best.valid() && (!best.failedSection
+                    || trial.status == ChargingRouteTrial::Status::BatteryInfeasible))
             {
                 best.status = trial.status;
+                best.failedSection = trial.failedSection;
             }
+            cout << "rejected CS veh " << id() << " CS " << cs->id()
+                 << " reason=" << trial.reason() << " remaining_j=" << batteryRemain()
+                 << " section=" << (trial.failedSection ? trial.failedSection->id() : "-") << endl;
         }
         else if (callback == &VehicleEV::evalByRandom || callback == &VehicleEV::evalByEuclid)
         {
@@ -434,7 +462,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     manager.releaseRouter(router);
     if (!best.valid())
     {
-        best.canKeepCurrent = _canKeepChargingRoute(rear, front);
+        best.canKeepCurrent = canKeepChargingRoute(rear, front, &best);
     }
     cout << "selected CS Veh: " << id()
         << " CS: " << (best.target ? best.target->id() : "nullpt")

@@ -13,6 +13,8 @@
 #include "Lane.hpp"
 #include "RoadMap.hpp"
 #include "RoutingNode.hpp"
+#include "SpeedLimitItem.hpp"
+#include "TimeManager.hpp"
 #include "ObjectInLane.hpp"
 #include "Vehicle.hpp"
 #include "VehicleLaneChangePerceiver.hpp"
@@ -548,6 +550,24 @@ double Section::averageVelocity(bool isUp) const
     {
         return numVehicles / sum;
     }
+}
+
+//==============================================================================
+double Section::speedLimitAt(bool isUp, double entryMs) const
+{
+    double limit = speedLimit(isUp);
+    const ulint now = AppMates::getTimeManager().time();
+    ulint last = now;
+    for (const auto* item : _speedLimitList)
+    {
+        if (item->isUp() == isUp && item->time() > now
+            && item->time() >= last && item->time() <= entryMs)
+        {
+            last = item->time();
+            limit = item->speedLimit();
+        }
+    }
+    return limit;
 }
 
 //==============================================================================

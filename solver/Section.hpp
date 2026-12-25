@@ -797,6 +797,10 @@ public:
 
     void setSpeedLimit(bool isUp, double speedLimit);
 
+    // 進入予測時刻の制限速度 [km/h]。予約済みの変更だけを参照する。
+    // Speed limit [km/h] at predicted entry, including scheduled changes.
+    double speedLimitAt(bool isUp, double entryMs) const;
+
     const std::map<VehicleType, double>& routingProbabilities(bool isUp) const
     {
         return _routingProbability[isUp];
