@@ -70,7 +70,9 @@ void RouterAStarHierarchy::initialize(const RoutingNetwork* network)
         }
     }
 
-    _preferredNetworkRank = _maxNetworkRank;
+    // 上位層のない道路網でも、希望階層の既定値は1以上。
+    // A base-only network still needs a positive preference.
+    _preferredNetworkRank = max(1, _maxNetworkRank);
 }
 
 //======================================================================
@@ -94,7 +96,11 @@ bool RouterAStarHierarchy::generateRouteCache(
 
     // 第3カラムは選好ネットワークランク
     // Third column is preferred network rank
-    unsigned int prefRank = static_cast<unsigned int>(stoi(tokens[index]));
+    const int prefRank = parsePreferredNetworkRank(tokens[index]);
+    if (!prefRank)
+    {
+        return false;
+    }
     index++;
 
     // 第4カラムからは経路探索パラメータ
@@ -414,5 +420,5 @@ void RouterAStarHierarchy::_resetRouting()
 void RouterAStarHierarchy::_resetStatus()
 {
     RouterBase::_resetStatus();
-    _preferredNetworkRank = _maxNetworkRank;
+    _preferredNetworkRank = max(1, _maxNetworkRank);
 }

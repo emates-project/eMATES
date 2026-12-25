@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -36,8 +37,43 @@ namespace
         unsigned int aggregateStops = 0;
         unsigned int directStops = 0;
         unsigned int transferStops = 0;
+        bool finiteEstimates = true;
+        mutable bool delegated = false;
+
+        bool rejectsZero()
+        {
+            const int rank = preferredNetworkRank();
+            try
+            {
+                setPreferredNetworkRank(0);
+            }
+            catch (const std::invalid_argument&)
+            {
+                return rank > 0 && preferredNetworkRank() == rank;
+            }
+            return false;
+        }
 
     protected:
+        double _calcEstimatedCost(double cost, NodeStatusAStar* next,
+                                  const RoutingLink* link) override
+        {
+            const double estimate = RouterAStarHierarchy::_calcEstimatedCost(cost, next, link);
+            finiteEstimates = finiteEstimates && std::isfinite(estimate);
+            return estimate;
+        }
+
+        bool _canExpandHorizontally(const RoutingNode* node, const RoutingLink* link) const override
+        {
+            const bool expand = RouterAStarHierarchy::_canExpandHorizontally(node, link);
+            if (node->networkRank() == 0 && node->upperNode() && link->endNode()->upperNode()
+                && !expand && node->upwardLink() && _canExpandUpward(node))
+            {
+                delegated = true;
+            }
+            return expand;
+        }
+
         void _extractSearchResult(std::vector<RoutingNode*>& result,
                                   const NodeStatusAStar* start,
                                   const NodeStatusAStar* goal) override
@@ -186,8 +222,13 @@ namespace
             {
                 router->initialize(getRouterManager().routingNetwork(0));
                 router->setInUseOn();
+                if (router == &hierarchy && !hierarchy.rejectsZero())
+                {
+                    return false;
+                }
                 for (int rank = 1; rank <= (router == &hierarchy ? 2 : 1); ++rank)
                 {
+                    hierarchy.delegated = false;
                     const auto configure = [&](const double* weights) {
                         router->setWeights(weights);
                         router->setVehicleType(ev->body()->type());
@@ -236,7 +277,8 @@ namespace
                     }
                     if (!route.isValid() || route.intersections() != path
                         || !std::isfinite(route.cost()) || std::abs(route.cost() - want) > 1e-6
-                        || (router == &hierarchy && hierarchy.aggregateRank != unsigned(rank)))
+                        || (router == &hierarchy && (!hierarchy.delegated
+                            || !hierarchy.finiteEstimates || hierarchy.aggregateRank != unsigned(rank))))
                     {
                         std::cerr << "Movements " << turns << " rank " << hierarchy.aggregateRank
                                   << " cost " << route.cost() << " expected " << want << '\n';

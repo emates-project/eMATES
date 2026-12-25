@@ -131,7 +131,12 @@ void GuiVehicleGeneration::generateVehicleButtonCallback()
     }
     else
     {
-        prefRank = max(1, atoi(_prefRank));
+        prefRank = parsePreferredNetworkRank(_prefRank);
+        if (!prefRank)
+        {
+            cerr << "ERROR: invalid preferred network rank - " << _prefRank << endl;
+            return;
+        }
     }
 
     // 車両を生成

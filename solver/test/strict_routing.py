@@ -78,6 +78,28 @@ class StrictRoutingTest(RoutingTestCase):
                     self.assertEqual(result.trip_bytes, legacy.trip_bytes)
                     self.assertEqual(result.passages, legacy.passages)
 
+    def test_preferred_network_rank(self):
+        for kind in ("2-1", "8-1"):
+            options = dict(vehicles=(f"1000,1,2,{kind},0",), ev_capacity_kwh=50, duration_ms=3000,
+                           routing_params=("1,0,0,0,0,0,0",))
+            for rank in ("0", "-1", "1.5", "2147483648"):
+                with self.subTest(kind=kind, rank=rank):
+                    failed = simulate(EXE, expected_exit=1, preferred_ranks=(f"{rank},1",),
+                                      **options)
+                    self.assertIn("ERROR: invalid preferred network rank", failed.log)
+                    self.assertIn("vehicleRoutingPrefRank.txt", failed.log)
+                    self.assertEqual(failed.trips, [])
+            for rank in (1, 2147483647):
+                with self.subTest(kind=kind, rank=rank):
+                    result = strict(EXE, preferred_ranks=(f"{rank},1",), **options)
+                    observation, = result.observations
+                    self.assertEqual(observation["vehicle_type"], kind)
+                    self.assertEqual(observation["status"], "unfinished")
+                    self.assertEqual(observation["final_goal"], "000002")
+                    self.assertEqual(observation["search_failures"], "0")
+                    self.assertEqual(observation["goal_changes"], "0")
+                    self.assertEqual(result.events, [])
+
     def test_cache_restrictions_and_preservation(self):
         saved = simulate(EXE, write_cache=True).cache
         self.assertTrue(saved)

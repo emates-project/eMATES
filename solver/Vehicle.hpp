@@ -10,6 +10,7 @@
 #include "Blinker.hpp"
 #include "Config.hpp"
 #include "LocalLaneRouter.hpp"
+#include "PreferredNetworkRank.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "RelativeDirection.hpp"
 #include "RouteObservation.hpp"
@@ -452,7 +453,7 @@ public:
 
     void setPreferredNetworkRank(int networkRank)
     {
-        _preferredNetworkRank = networkRank;
+        _preferredNetworkRank = checkedPreferredNetworkRank(networkRank);
     }
 
     ///@}

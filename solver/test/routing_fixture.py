@@ -57,7 +57,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
              vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
              observe=False, trip_output=True, ev_capacity_kwh=None, init=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
-             loops=1, injection="", stations=(), routing_params=(),
+             loops=1, injection="", stations=(), routing_params=(), preferred_ranks=(),
              branch=("21,200,200,0", "22,600,200,0")):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
@@ -104,10 +104,11 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
             # so separate solver processes generate the same key.
             cache_path.parent.mkdir(exist_ok=True)
             routing_params = routing_params or ("1,0,0,0,0,0,0",)
-            write("vehicleRoutingPrefRank.txt", ("1,1",))
+            preferred_ranks = preferred_ranks or ("1,1",)
             if cache_input is not None:
                 cache_path.write_bytes(cache_input)
         write("vehicleRoutingParam.txt", routing_params)
+        write("vehicleRoutingPrefRank.txt", preferred_ranks)
         write("trafficCounter.txt", [
             f"{i},{a},{b},50,30000" for i, (a, b) in enumerate(DIRECTIONS, 1)
         ])
