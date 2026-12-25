@@ -1,5 +1,6 @@
 """Run the documented examples in a disposable copy without invoking a shell."""
 import csv
+import json
 import math
 import os
 from pathlib import Path
@@ -63,6 +64,51 @@ def run_examples(calc, root):
         print(case, obs["status"], ",".join(trip))
 
 
+def analyze_examples(root):
+    text = (MANUAL / "outputs.md").read_text(encoding="utf-8")
+    block, = re.findall(r"^```bash\n(.*?)^```$", text, re.M | re.S)
+    commands = block.strip().splitlines()
+    assert len(commands) == 2
+    for case, line in zip(("full", "short"), commands):
+        cmd = shlex.split(line)
+        assert cmd == ["python3", "-B", "doc/manual/analyze_trips.py",
+                       f"build/ev-demo/{case}/result"]
+        raw = subprocess.check_output([sys.executable, "-B", str(ROOT / cmd[2]), cmd[3]],
+                                      cwd=root, encoding="utf-8")
+        counts = json.loads(raw)
+        expected = {"trips": 1, "completed": 1, "reached_goal": 1, "ev_completed": 1,
+                    "charged": 1, "wait_ms": 0, "service_ms": 20500}
+        if case == "short":
+            expected = {"trips": 1, "unfinished": 1, "completed": 0, "charged": 0}
+        table_row, = (row for row in text.splitlines() if row.startswith(f"| `{case}` |"))
+        for key, value in expected.items():
+            assert counts[key] == value and f"`{key}={value}`" in table_row, counts
+        assert all(v == 0 for k, v in counts.items() if k not in expected), counts
+        print(case, raw.strip())
+
+
+def check_depletion(calc, root):
+    # A depleted EV can remain on the road at shutdown with an eight-field trip.
+    case = root / "depleted"
+    case.mkdir()
+    for source in (ROOT / SCENARIO).glob("*.txt"):
+        shutil.copyfile(source, case / source.name)
+    (case / "evBattery.txt").write_text("8-1,0.0001\n", encoding="ascii")
+    run = [calc, "-d", "depleted/", "-r", "16", "-t", "10000", "-s", "-m", "-L",
+           "--gen-ev", "--no-generate-random-vehicle", "--no-cache-routing-read",
+           "--no-cache-routing-write"]
+    proc = subprocess.run(run, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert proc.returncode == 0, proc.stdout[-2000:]
+    raw = subprocess.check_output([sys.executable, "-B", str(MANUAL / "analyze_trips.py"),
+                                   str(case / "result")], encoding="utf-8")
+    counts = json.loads(raw)
+    assert counts["trips"] == counts["stranded"] == 1, counts
+    assert counts["completed"] == counts["unfinished"] == counts["reached_goal"] == 0, counts
+    print("depleted", raw.strip())
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         run_examples(sys.argv[1], Path(temp))
+        analyze_examples(Path(temp))
+        check_depletion(sys.argv[1], Path(temp))
