@@ -8,6 +8,7 @@
 #include "VehicleEV.hpp"
 #include "VehicleEVActor.hpp"
 #include "VehicleEVBodyProperty.hpp"
+#include "VehicleEVEnergy.hpp"
 #include "RouterAStarHierarchy.hpp"
 #include "AppMates.hpp"
 #include "TimeManager.hpp"
@@ -149,6 +150,7 @@ void VehicleEV::setInitialSOC()
     // 初期SOCに基づいて、電力残量を計算
     _batteryRemain = static_cast<const VehicleEVBodyProperty*>(_body.get())->energyAtSOC(_initialSOC);
     _lastBatteryChange = {};
+    _lastDrivingEnergy = {};
 }
 
 //======================================================================
@@ -161,11 +163,7 @@ double VehicleEV::regenerativeRate() const
 {
     assert(_behavior.velocity() >= 0);
 
-    // Fiori et al. (2016), coefficient 0.0411 [m/s²].
-    // 加速度0では極限値を返し、0除算を避ける。
-    // Use the zero-acceleration limit without dividing by zero.
-    const double magnitude = std::abs(_behavior.accel()) * 1e6;
-    return magnitude > 0 ? std::exp(-0.0411 / magnitude) : 0.0;
+    return ev_energy::legacyRecoveryRate(_behavior.accel());
 }
 
 //======================================================================
@@ -178,15 +176,15 @@ double VehicleEV::accessory() const
 VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
 {
     const auto* body = static_cast<const VehicleEVBodyProperty*>(_body.get());
-    const double tractionJ = workJ >= 0
-        ? workJ / body->mechanicalLoss() : workJ * regenerativeRate();
+    const double ms = AppMates::getTimeManager().unit();
+    _lastDrivingEnergy = ev_energy::drivingEnergy(
+        *body, workJ, velocity(), accel(), ms, body->socForEnergy(_batteryRemain), accessoryPowerW());
     // 記録は走行ステップだけ。参照・経路予測では積算しない。
     // Record once on the driving path. Queries and forecasts are read-only.
-    const double seconds = AppMates::getTimeManager().unit() / 1000.0;
-    _auxiliaryEnergy.record(_auxiliaryPower, seconds, velocity() == 0);
+    _auxiliaryEnergy.record(_auxiliaryPower, ms / 1000.0, velocity() == 0);
     // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
     // Apply limits once, after balancing regeneration against accessories.
-    return addBatteryRemain(-tractionJ - accessoryPowerW() * seconds);
+    return addBatteryRemain(-_lastDrivingEnergy.demandJ());
 }
 
 //======================================================================

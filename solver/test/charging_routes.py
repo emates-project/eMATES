@@ -27,6 +27,19 @@ class ChargingRoutesTest(unittest.TestCase):
                     self.assertEqual(value, demand[watts])
                 demand[watts] = value
 
+    def test_drivetrain_route_budget(self):
+        # At 36 km/h the probe must interpolate both speed and wheel power
+        # for the driving step, the two sections and the intervening junction.
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                          drivetrain=("8-1,DRIVE,72,4,0,0.9,synthetic",
+                                      "8-1,DRIVE,0,0,0,0.4,synthetic",
+                                      "8-1,DRIVE,72,0,0,0.7,synthetic",
+                                      "8-1,DRIVE,0,4,0,0.6,synthetic",
+                                      "8-1,REGEN,0,0,0,0.5,synthetic-regen",
+                                      "8-1,LIMIT,0,0,0,0,synthetic-limit"),
+                          injection="drivetrain")
+        self.assertIn("AUX_ROUTE watts=2000", result.log)
+
     def test_usable_capacity_route_reserve(self):
         result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=60,
                           battery=("8-1,54",), init=("EV_ROUTING_RESERVE_SOC=0.1",),
@@ -100,6 +113,12 @@ class ChargingRoutesTest(unittest.TestCase):
                                 "EV_AUXILIARY_FILE=evAuxiliary.txt",
                                 "RESULT_EV_AUXILIARY_FILE=evAuxiliary.txt"))
         self.assertIn("distinct file from EV_AUXILIARY_FILE", result.log)
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                          drivetrain=("8-1,DRIVE,0,0,0,0.9,synthetic",), expected_exit=1,
+                          init=("FLAG_OUTPUT_EV_AUXILIARY=true",
+                                "EV_DRIVETRAIN_FILE=evDrivetrain.txt",
+                                "RESULT_EV_AUXILIARY_FILE=evDrivetrain.txt"))
+        self.assertIn("distinct file from EV_DRIVETRAIN_FILE", result.log)
 
     def test_invalid_auxiliary_file(self):
         result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,

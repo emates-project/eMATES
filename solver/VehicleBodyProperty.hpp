@@ -40,7 +40,7 @@ public:
         _jamDistance     = 2.0;
     }
 
-    ~VehicleBodyProperty() {};
+    virtual ~VehicleBodyProperty() = default;
 
     /**
      * @~japanese 車体サイズをまとめて設定する

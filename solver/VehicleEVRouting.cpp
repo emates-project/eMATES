@@ -79,14 +79,13 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             return Status::MissingForecast;
         }
 
-        // 単路実績がなければ制限速度を使う。等速時の回生率は走行モデルと同じく0。
-        // Use the last completed travel-time estimate or free flow. At steady
-        // speed the driving model gives no regenerative credit on a descent.
+        // 単路実績がなければ制限速度を使う。SoCは直前までの予測残量から求める。
+        // Use completed observations or free flow and the projected entry SoC.
         const double speed = observedMs > 0 ? std::min(limit, length / observedMs) : limit;
         const double grade = amu::geometry::AmuLineSegment(from->center(), to->center()).gradient();
         const double travelMs = metres / speed;
         const double useJ = ev_energy::cruiseDemandJ(
-            body, speed, grade, travelMs, accessoryPowerW());
+            body, speed, grade, travelMs, accessoryPowerW(), body.socForEnergy(budget.remainingJ));
         if (!std::isfinite(useJ))
         {
             return Status::MissingForecast;
@@ -129,7 +128,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             }
             const double crossingMs = to->length(in, out) / speed;
             const double crossingJ = ev_energy::cruiseDemandJ(
-                body, speed, 0, crossingMs, accessoryPowerW());
+                body, speed, 0, crossingMs, accessoryPowerW(), body.socForEnergy(budget.remainingJ));
             if (!std::isfinite(crossingJ))
             {
                 return Status::MissingForecast;

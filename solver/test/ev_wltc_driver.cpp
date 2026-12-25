@@ -135,6 +135,8 @@ int main(int argc, char** argv)
 
     std::ofstream log("steps.txt");
     log << std::setprecision(16);
+    std::ofstream drivetrain("drivetrain.txt");
+    drivetrain << std::setprecision(16);
     double previous, next;
     if (!(std::cin >> previous)) return 1;
     while (std::cin >> next)
@@ -149,10 +151,15 @@ int main(int argc, char** argv)
                 << car.location()->tripLength() << ' ' << car.accessory() << ' '
                 << change.deltaJ << ' ' << change.rejectedJ << ' ' << change.unmetJ
                 << ' ' << car.batteryRemain() << '\n';
+            const auto drive = car.lastDrivingEnergy();
+            drivetrain << drive.wheelJ << ' ' << drive.propulsionJ << ' ' << drive.convertedJ
+                       << ' ' << drive.recoveredJ << ' ' << drive.auxiliaryJ << ' '
+                       << drive.limitedJ() << ' ' << drive.auxiliaryFromRegenJ() << '\n';
         }
         previous = next;
     }
     log.close();
+    drivetrain.close();
     capacity << car.SOC() << '\n';
     const auto& energy = car.auxiliaryEnergy();
     std::ofstream("components.txt") << std::setprecision(16) << car.hasSplitAuxiliary()
@@ -160,5 +167,5 @@ int main(int argc, char** argv)
         << ' ' << energy.stoppedHvacJ << '\n';
     charging_test::Checks check;
     car.checkStation(track, station, check);
-    return std::cin.eof() && log && !check.failures ? 0 : 1;
+    return std::cin.eof() && log && drivetrain && !check.failures ? 0 : 1;
 }

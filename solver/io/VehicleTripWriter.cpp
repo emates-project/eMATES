@@ -58,7 +58,8 @@ void VehicleTripWriter::prepareEVAuxiliary()
 {
     const auto& gv = AppMates::getGVManager();
     const auto path = gv.getString("RESULT_EV_AUXILIARY_FILE");
-    for (const auto* key : {"EV_AUXILIARY_FILE", "EV_BATTERY_FILE", "VEHICLE_FAMILY_FILE", "GV_INIT_FILE",
+    for (const auto* key : {"EV_AUXILIARY_FILE", "EV_BATTERY_FILE", "EV_DRIVETRAIN_FILE",
+                            "VEHICLE_FAMILY_FILE", "GV_INIT_FILE",
                             "RESULT_VEHICLE_TRIP_FILE", "RESULT_ROUTE_OBSERVATIONS_FILE",
                             "RESULT_ROUTE_EVENTS_FILE"})
     {

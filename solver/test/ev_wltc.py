@@ -27,15 +27,55 @@ def input_float(value):
 AREA, CD, CRR, EFFICIENCY, GEAR = map(input_float, (2.48, 0.28, 0.0129, 0.87, 8.193))
 
 
-def traction_j(speed, accel, seconds):
+def synthetic_values(x, y, z):
+    # Synthetic multilinear surfaces on [0,1]^3, with an interaction on DRIVE.
+    return (0.81 + 0.05 * x + 0.04 * y + 0.03 * z + 0.02 * x * y * z,
+            0.64 + 0.05 * x + 0.06 * y + 0.04 * (1 - z),
+            4 + 2 * x + 2 * y + 2 * (1 - z))
+
+
+def synthetic_tables():
+    rows = []
+    for x, kmh in enumerate((10, 80)):
+        for y, kw in enumerate((2, 24)):
+            for z, soc in enumerate((0.76, 0.79)):
+                for name, value in zip(("DRIVE", "REGEN", "LIMIT"), synthetic_values(x, y, z)):
+                    rows.append(f"8-1,{name},{kmh},{kw},{soc},{value:.6f},synthetic\n")
+    return "".join(rows)
+
+
+def driving_energy(kmh, accel, ms, soc, watts, mapped):
     # Flat lane, SI units, end-of-step speed. Independent of solver work helpers.
+    speed, seconds = kmh / 3.6, ms / 1000
     rolling = 1780 * 9.80665 * CRR
     drag = 0.5 * 1.205 * CD * AREA * speed ** 2
     inertia = 1780 * (1.04 + 0.0025 * GEAR ** 2) * accel
     work = (rolling + drag + inertia) * speed * seconds
-    if work >= 0:
-        return work / EFFICIENCY
-    return work * math.exp(-0.0411 / abs(accel))
+    if mapped:
+        # Evaluate the equations directly at the clamped coordinates, without a lookup.
+        x = min(1, max(0, (kmh - 10) / 70))
+        y = min(1, max(0, (abs(work) / ms - 2) / 22))
+        z = min(1, max(0, (soc - 0.76) / 0.03))
+        drive, regen, limit_kw = synthetic_values(x, y, z)
+    else:
+        drive, limit_kw = EFFICIENCY, math.inf
+        regen = math.exp(-0.0411 / abs(accel)) if accel else 0
+    propulsion = max(work, 0) / drive
+    converted = max(-work, 0) * regen
+    recovered = min(converted, limit_kw * ms)
+    aux = watts * seconds
+    return (work, propulsion, converted, recovered, aux, converted - recovered, min(aux, recovered))
+
+
+def summary_wh(lines):
+    # Same columns as drivetrain.txt, with the magnitude of negative wheel work first.
+    totals = [0.0] * 7
+    for line in lines:
+        row = list(map(float, line.split()))
+        row[0] = max(0, -row[0])
+        for index, value in enumerate(row):
+            totals[index] += value
+    return tuple(total / 3600 for total in totals)
 
 
 class Replay(unittest.TestCase):
@@ -50,7 +90,7 @@ class Replay(unittest.TestCase):
             start = end
 
     def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None, *,
-               battery=None, usable=60, other_usable=60, basis=None, efficiency=1):
+               battery=None, usable=60, other_usable=60, basis=None, efficiency=1, mapped=False):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
@@ -58,6 +98,8 @@ class Replay(unittest.TestCase):
                 (path / "evAuxiliary.txt").write_text(settings)
             if battery is not None:
                 (path / "evBattery.txt").write_text(battery)
+            if mapped:
+                (path / "evDrivetrain.txt").write_text(synthetic_tables())
             command = [str(DRIVER), str(ms)]
             if basis is not None:
                 command.extend([basis, str(efficiency)])
@@ -69,9 +111,11 @@ class Replay(unittest.TestCase):
             capacities = list(map(float, (path / "capacity.txt").read_text().split()))
             recharge = (path / "recharge.txt").read_text().split()
             lines = (path / "steps.txt").read_text().splitlines()
+            drivetrain = (path / "drivetrain.txt").read_text().splitlines()
 
         per_second = 1000 // ms
         self.assertEqual(len(lines), 1477 * per_second)
+        self.assertEqual(len(drivetrain), len(lines))
         distance = auxiliary = net = phase_use = 0.0
         stopped_steps = 0
         self.assertEqual(capacities[:4], [kwh * 3600000 for kwh in (60, usable, 60, other_usable)])
@@ -86,7 +130,14 @@ class Replay(unittest.TestCase):
             target = SPEED[t] + dv * (j + 1) / per_second
             seconds = ms / 1000
             distance += target / 3.6 * seconds
-            use = traction_j(target / 3.6, dv / 3.6, seconds) + watts * seconds
+            soc = 0.8 - net / (usable * 3600000)
+            expected_j = driving_energy(target, dv / 3.6, ms, soc, watts, mapped)
+            observed_j = list(map(float, drivetrain[step - 1].split()))
+            self.assertEqual(len(observed_j), len(expected_j))
+            for column, (actual, expected) in enumerate(zip(observed_j, expected_j), 1):
+                self.assertAlmostEqual(actual, expected, delta=1e-5, msg=(step, column))
+            _, propulsion, _, recovered, load, _, _ = expected_j
+            use = propulsion - recovered + load
             self.assertEqual(time, step * ms)
             self.assertAlmostEqual(kmh, target, delta=1e-7, msg=step)
             self.assertAlmostEqual(metres, distance, delta=1e-6, msg=step)
@@ -100,13 +151,26 @@ class Replay(unittest.TestCase):
             phase_use -= change
             end, _, total, expected = PHASES[phase]
             if time == end * 1000:
-                if ms == 100 and watts == 2000:
+                if not mapped and ms == 100 and watts == 2000:
                     self.assertAlmostEqual(phase_use / 3600 / (total / 36000), expected,
                                            delta=0.01, msg=end)
                 phase_use = 0.0
                 phase += 1
 
         self.assertEqual(phase, 3)
+        if ms == 100 and watts == 2000 and (not mapped or usable == 60):
+            braking, propulsion, converted, recovered, _, limited, from_regen = summary_wh(drivetrain)
+            self.assertAlmostEqual(braking, 1042.715, delta=0.001)
+            self.assertAlmostEqual(from_regen, 184.552 if mapped else 191.566, delta=0.001)
+            if mapped:
+                self.assertAlmostEqual(propulsion, 2853.954, delta=0.001)
+                self.assertAlmostEqual(converted, 748.157, delta=0.001)
+                self.assertAlmostEqual(recovered, 466.425, delta=0.001)
+                self.assertAlmostEqual(limited, 281.732, delta=0.001)
+            else:
+                self.assertAlmostEqual(propulsion, 2885.563, delta=0.001)
+                self.assertAlmostEqual(recovered, 986.578, delta=0.001)
+                self.assertEqual(limited, 0)
         self.assertAlmostEqual(final_soc, 0.8 - net / (usable * 3600000), delta=1e-10)
         if usable < 60:
             self.assertLess(final_soc, 0.8 - net / (60 * 3600000))
@@ -132,7 +196,7 @@ class Replay(unittest.TestCase):
         self.assertAlmostEqual(forecast, net / battery_w, delta=1e-6)
         self.assertGreaterEqual(elapsed, forecast - 1e-8)
         self.assertLessEqual(elapsed, forecast + ms / 1000 + 1e-8)
-        if ms == 100 and watts == 2000 and efficiency == 0.9:
+        if not mapped and ms == 100 and watts == 2000 and efficiency == 0.9:
             self.assertAlmostEqual(input_j / 3600 / (metres / 1000), 201.285, delta=0.01)
         return (initial - remaining) / 3600 / (metres / 1000)
 
@@ -149,6 +213,11 @@ class Replay(unittest.TestCase):
                 reduced = self.replay(ms, battery="8-1, 54 # usable kWh\n", usable=54)
                 self.assertAlmostEqual(reduced, baseline, delta=1e-8)
         self.replay(100, battery="8-2,49.5\n8-1,60\n", other_usable=49.5)
+
+    def test_synthetic_drivetrain(self):
+        for ms, expected in ((100, 213.699), (200, 214.335)):
+            with self.subTest(ms=ms):
+                self.assertAlmostEqual(self.replay(ms, mapped=True), expected, delta=0.01)
 
     def test_recharge_conversion(self):
         for ms, expected in ((100, 181.156), (200, 182.104)):
@@ -187,6 +256,30 @@ class Replay(unittest.TestCase):
                                  stderr=subprocess.PIPE, timeout=10)
             self.assertEqual(run.returncode, 1)
             self.assertIn(diagnostic, run.stderr)
+
+    def test_invalid_drivetrain(self):
+        first = "8-1,DRIVE,0,0,0,0.9,synthetic"
+        for row in ("8-3,DRIVE,0,0,0,0.9,x", "2-1,DRIVE,0,0,0,0.9,x", "8-1,BAD,0,0,0,0.9,x",
+                    "8-1,DRIVE,-1,0,0,0.9,x", "8-1,DRIVE,0,-1,0,0.9,x",
+                    "8-1,DRIVE,nan,0,0,0.9,x", "8-1,DRIVE,0,inf,0,0.9,x",
+                    "8-1,DRIVE,0,0,-0.1,0.9,x", "8-1,DRIVE,0,0,1.1,0.9,x",
+                    "8-1,DRIVE,0,0,0,0,x", "8-1,DRIVE,0,0,0,1.1,x",
+                    "8-1,REGEN,0,0,0,-0.1,x", "8-1,REGEN,0,0,0,1.1,x",
+                    "8-1,LIMIT,0,0,0,-1,x", "8-1,LIMIT,0,0,0,nan,x",
+                    "8-1,DRIVE,0,0,0,0.9x,x", "8-1,DRIVE,0,0,0,0.9, ", "8-1,DRIVE,0,0,0,0.9",
+                    first + ",extra", first + "\n" + first, first + "\n8-1,DRIVE,36,0,0,0.8,other"):
+            with self.subTest(row=row):
+                self.check_invalid("evDrivetrain.txt", "# header\n" + row,
+                                   f"evDrivetrain.txt:{len(row.splitlines()) + 1}:")
+        # Two diagonal values do not define the other two corners.
+        self.check_invalid("evDrivetrain.txt", first + "\n8-1,DRIVE,36,2,0,0.8,synthetic",
+                           "incomplete drivetrain grid for EV 8-1")
+
+    def test_invalid_constant_efficiency(self):
+        for value in ("0", "-1", "1.1", "nan", "inf", "0.9x"):
+            with self.subTest(value=value):
+                self.check_invalid("vehicleFamily.txt", FAMILY.replace(",0.87,", f",{value},", 1),
+                                   "vehicleFamily.txt:1:")
 
     def test_invalid_loads(self):
         for row in ("8-3,1", "2-1,1", "8-1x,1", "8-1,-1", "8-1,nan", "8-1,inf",

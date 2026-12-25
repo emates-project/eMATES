@@ -21,6 +21,12 @@ Main executable:
 ./build/solver/advmates-calc
 ```
 
+## EVの駆動効率と回生 / EV drivetrain and regeneration
+
+任意の [`evDrivetrain.txt`](doc/ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。
+
+Use the optional [`evDrivetrain.txt`](doc/ev-drivetrain.md) to specify drive efficiency, regeneration efficiency and a recovery power limit by vehicle type, speed, wheel power and SoC. Omitted quantities keep their legacy behavior.
+
 ## EVの利用可能容量 / Usable EV capacity
 
 任意の [`evBattery.txt`](doc/ev-battery.md) で車種別の利用可能容量を指定できます。既定では `vehicleFamily.txt` の公称容量を全量使います。

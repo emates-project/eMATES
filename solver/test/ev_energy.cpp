@@ -3,6 +3,7 @@
 #include "../VehicleEVEnergy.hpp"
 #include <algorithm>
 #include <limits>
+#include <memory>
 
 using namespace charging_test;
 
@@ -219,12 +220,138 @@ namespace
 
     struct DrivingEV : EV
     {
+        VehicleEVBodyProperty& properties()
+        {
+            return *static_cast<VehicleEVBodyProperty*>(_body.get());
+        }
+
         void motion(double speedMps, double accelMps2)
         {
             _behavior.setVelocity(speedMps / 1000.0);
             _behavior.setAccel(accelMps2 / 1e6);
         }
     };
+
+    void checkDrivetrain(Checks& check)
+    {
+        // EV bodies are destroyed through a VehicleBodyProperty pointer.
+        std::weak_ptr<const ev_energy::Drivetrain> observer;
+        {
+            DrivingEV temporary;
+            auto model = std::make_shared<ev_energy::Drivetrain>();
+            observer = model;
+            temporary.properties().setDrivetrain(model);
+            model.reset();
+            check.expect(!observer.expired(), "vehicle retains the shared table");
+        }
+        check.expect(observer.expired(), "destroyed vehicle releases the shared table");
+
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        DrivingEV car;
+        car.prepare(station, 60, 25, 50);
+        auto& body = car.properties();
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.unit();
+        clock.setUnit(100);
+        const auto setEnergy = [&](double joules) {
+            car.addBatteryRemain(joules - car.batteryRemain());
+        };
+
+        // #53: near-steady and steady descent with the legacy recovery curve.
+        const auto descend = [&](double accel) {
+            car.motion(10, accel);
+            const auto work = ev_energy::wheelWork(body, 0.01, accel * 1e-6, -10, 100);
+            check.expect(work.totalJ() < 0, "negative downhill work");
+            return car.applyDrivingEnergy(work.totalJ()).deltaJ;
+        };
+        check.near(descend(0), -200, "legacy steady descent");
+        check.near(descend(-1e-5), -200, "legacy recovery at very light braking");
+        auto drive = std::make_shared<ev_energy::Drivetrain>();
+        check.expect(drive->drive.add(0, 0, 0, 0.8) && drive->drive.prepare(), "drive table");
+        body.setDrivetrain(drive);
+        car.motion(10, -1);
+        check.near(car.applyDrivingEnergy(-1000).deltaJ, 1000 * std::exp(-0.0411) - 200,
+                   "drive-only table retains braking curve");
+        car.motion(10, 0);
+        const double flat = ev_energy::wheelWork(body, 0.01, 0, 0, 100).totalJ();
+        const double forecast = ev_energy::cruiseDemandJ(body, 0.01, 0, 100, 2000, car.SOC());
+        check.near(car.applyDrivingEnergy(flat).deltaJ, -forecast, "drive forecast");
+        check.near(car.lastDrivingEnergy().propulsionJ, flat / 0.8, "mapped propulsion");
+
+        // Synthetic 2x2x2 grid with an interaction term to test trilinear interpolation.
+        auto regen = std::make_shared<ev_energy::Drivetrain>();
+        for (int v : {0, 1})
+        for (int p : {0, 1})
+        for (int s : {0, 1})
+        {
+            const double value = 0.4 + 0.08 * v + 0.16 * p + 0.12 * s + 0.08 * v * p * s;
+            check.expect(regen->regen.add(18 + 36 * v, 4 + 8 * p, 0.2 + 0.6 * s, value),
+                         "recovery point");
+        }
+        check.expect(regen->regen.prepare(), "complete recovery table");
+        body.setDrivetrain(regen);
+        const auto brake = [&](double speedMps, double kW, double soc, double efficiency) {
+            setEnergy(body.energyAtSOC(soc));
+            car.motion(speedMps, -1);
+            const double work = -kW * 100;
+            const auto change = car.applyDrivingEnergy(work);
+            const auto e = car.lastDrivingEnergy();
+            check.near(e.wheelJ, work, "signed wheel work");
+            check.near(e.convertedJ, -work * efficiency, "recovery interpolation");
+            check.near(e.recoveredJ, e.convertedJ, "no limit by default");
+            check.near(change.deltaJ, e.convertedJ - 200, "net battery change");
+        };
+        brake(5, 4, 0.2, 0.4);
+        brake(15, 12, 0.8, 0.84);
+        brake(7.5, 10, 0.35, 0.57375);
+        brake(20, 2, 0.9, 0.6);
+        brake(1, 15, 0.1, 0.56);
+        car.motion(0, -1);
+        const double stopped = ev_energy::wheelWork(body, 0, -1e-6, -10, 100).totalJ();
+        check.near(car.applyDrivingEnergy(stopped).deltaJ, -200, "no recovery at rest");
+        car.motion(10, 0);
+        check.near(car.applyDrivingEnergy(90).deltaJ, -300, "fallback drive efficiency");
+        check.expect(descend(-1e-5) > 0, "mapped recovery under light braking");
+        const double downhill = ev_energy::cruiseDemandJ(body, 0.01, -10, 100, 2000, car.SOC());
+        check.expect(downhill < 0, "mapped recovery at steady speed");
+        check.near(descend(0), -downhill, "downhill forecast");
+
+        auto limitOnly = std::make_shared<ev_energy::Drivetrain>();
+        check.expect(limitOnly->limit.add(0, 0, 0, 0) && limitOnly->limit.prepare(),
+                     "zero power disables recovery");
+        body.setDrivetrain(limitOnly);
+        car.motion(10, -1);
+        check.near(car.applyDrivingEnergy(-1000).deltaJ, -200, "only auxiliaries draw power");
+        check.near(car.lastDrivingEnergy().limitedJ(), 1000 * std::exp(-0.0411),
+                   "limit-only table retains legacy coefficient");
+
+        auto capped = std::make_shared<ev_energy::Drivetrain>();
+        check.expect(capped->regen.add(0, 0, 0, 0.6) && capped->regen.prepare(), "fixed recovery");
+        check.expect(capped->limit.add(0, 0, 0, 3) && capped->limit.prepare(), "3 kW limit");
+        body.setDrivetrain(capped);
+        car.motion(10, -1);
+        for (int ms : {100, 200})
+        {
+            clock.setUnit(ms);
+            setEnergy(body.batteryCapacityWs() - 50);
+            const auto full = car.applyDrivingEnergy(-10 * ms);
+            const auto e = car.lastDrivingEnergy();
+            check.near(e.convertedJ, 6 * ms, "before power cap");
+            check.near(e.recoveredJ, 3 * ms, "capped before auxiliaries");
+            check.near(e.limitedJ(), 3 * ms, "power-limited recovery");
+            check.near(e.auxiliaryJ, 2 * ms, "auxiliary demand");
+            check.near(e.auxiliaryFromRegenJ(), 2 * ms, "direct auxiliary supply");
+            check.near(full.deltaJ, 50, "remaining headroom");
+            check.near(full.rejectedJ, ms - 50, "battery clipping after auxiliary offset");
+            setEnergy(50);
+            const auto low = car.applyDrivingEnergy(-ms);
+            check.near(car.lastDrivingEnergy().auxiliaryFromRegenJ(), 0.6 * ms,
+                       "partial auxiliary supply");
+            check.near(low.unmetJ, 1.4 * ms - 50, "low battery after auxiliary offset");
+        }
+        clock.setUnit(original);
+    }
 
     void checkAuxiliaryLoads(Checks& check)
     {
@@ -329,6 +456,7 @@ int main()
     checkChargingConversion(check, normal);
     checkChargingConversion(check, fast);
     checkDriving(check);
+    checkDrivetrain(check);
     checkAuxiliaryLoads(check);
     return check.failures != 0;
 }

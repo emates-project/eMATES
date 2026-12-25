@@ -8,6 +8,7 @@
 #include "VehicleTypeBuilder.hpp"
 #include "../AppMates.hpp"
 #include "../CustomMessage.hpp"
+#include "../EVDrivetrain.hpp"
 #include "../GVManager.hpp"
 #include "../VehicleTypeManager.hpp"
 #include "../VehicleEVTypeProperty.hpp"
@@ -18,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -135,7 +137,16 @@ bool VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
           index++;
           double coeffRollingFriction  = stof(tokens[index]);
           index++;
-          double mechanicalLoss       = stof(tokens[index]);
+          // Retain the historical single-precision input for the fallback efficiency.
+          istringstream efficiency(tokens[index]);
+          float mechanicalLoss;
+          if (!(efficiency >> mechanicalLoss) || !(efficiency >> ws).eof()
+              || !(mechanicalLoss > 0 && mechanicalLoss <= 1))
+          {
+              cerr << "ERROR: " << fname << ":" << number
+                   << ": expected drive efficiency in (0, 1]\n";
+              return false;
+          }
           index++;
           double finalGearRatio       = stof(tokens[index]);
           index++;
@@ -212,7 +223,7 @@ static bool readEVRows(const string& path, Parse parse)
 bool VehicleTypeBuilder::readEVSettings(VehicleTypeManager& types) const
 {
     // 登録済みのEV車種IDだけを許可し、全行の検証後に適用する。
-    // Resolve canonical EV IDs and validate both files before applying them.
+    // Resolve canonical EV IDs and validate all files before applying them.
     const auto& gv = AppMates::getGVManager();
     map<string, VehicleEVTypeProperty*> evs;
     for (const auto& entry : types.properties())
@@ -259,6 +270,52 @@ bool VehicleTypeBuilder::readEVSettings(VehicleTypeManager& types) const
     };
     if (!readEVRows(gv.getString("EV_AUXILIARY_FILE"), auxiliary)) return false;
 
+    const auto path = gv.getString("EV_DRIVETRAIN_FILE");
+    map<string, shared_ptr<ev_energy::Drivetrain>> models;
+    const auto drivetrain = [&](const string& key, istream& row) -> const char* {
+        if (!evs.count(key)) return "unknown EV type";
+        string kind, source;
+        getline(row >> ws, kind, ',');
+        kind.erase(kind.find_last_not_of(" \t\r") + 1);
+        double kmh, wheelKW, soc, value;
+        for (auto* field : {&kmh, &wheelKW, &soc, &value})
+        {
+            if (!(row >> *field) || (row >> ws).get() != ',')
+            {
+                return "expected type,quantity,km/h,absolute wheel kW,SoC,value,source";
+            }
+        }
+        getline(row >> ws, source);
+        source.erase(source.find_last_not_of(" \t\r") + 1);
+        if (source.empty() || source.find(',') != string::npos)
+        {
+            return "expected one nonempty source identifier";
+        }
+        auto& model = models[key];
+        if (!model) model = make_shared<ev_energy::Drivetrain>();
+        ev_energy::Table* table;
+        if (kind == "DRIVE") table = &model->drive;
+        else if (kind == "REGEN") table = &model->regen;
+        else if (kind == "LIMIT") table = &model->limit;
+        else return "expected DRIVE, REGEN or LIMIT";
+        if (!table->add(kmh, wheelKW, soc, value, source))
+        {
+            return "invalid axis or value, duplicate point or inconsistent table source";
+        }
+        return nullptr;
+    };
+    if (!readEVRows(path, drivetrain)) return false;
+    for (const auto& entry : models)
+    {
+        auto& model = *entry.second;
+        if (!model.drive.prepare() || !model.regen.prepare() || !model.limit.prepare())
+        {
+            cerr << "ERROR: " << path << ": incomplete drivetrain grid for EV "
+                 << entry.first << '\n';
+            return false;
+        }
+    }
+    for (const auto& entry : models) evs.at(entry.first)->drivetrain = entry.second;
     for (const auto& value : capacities)
     {
         evs.at(value.first)->usableBatteryCapacityWs = value.second;

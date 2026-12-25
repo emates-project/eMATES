@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Config.hpp"
+#include "EVDrivetrain.hpp"
 #include "VehicleEVBodyProperty.hpp"
 #include <algorithm>
 #include <cmath>
@@ -62,12 +63,52 @@ namespace ev_energy
         };
     }
 
-    // 等速区間の電池消費予測 [J]。加速度0では回生率も0。
-    // Constant-speed forecast [J]. At zero acceleration regeneration is zero.
+    // Fiori et al. (2016), coefficient 0.0411 [m/s²]. Zero is the limiting value.
+    inline double legacyRecoveryRate(double accelMPerMs2)
+    {
+        const double magnitude = std::abs(accelMPerMs2) * 1e6;
+        return magnitude > 0 ? std::exp(-0.0411 / magnitude) : 0.0;
+    }
+
+    // 走行と経路予測で同じ順序で変換・電力制限・補機相殺を行う。
+    // Shared by motion and forecasts. Battery bounds are applied by the caller.
+    inline DrivingEnergy drivingEnergy(
+        const VehicleEVBodyProperty& body, double workJ, double speedMPerMs,
+        double accelMPerMs2, double durationMs, double soc, double accessoryW)
+    {
+        DrivingEnergy e;
+        e.wheelJ = workJ;
+        e.auxiliaryJ = accessoryW * (durationMs / 1000.0);
+        if (workJ == 0 || durationMs <= 0) return e;
+        const auto* model = body.drivetrain();
+        const auto value = [&](const Table& table) {
+            // J / ms = kW. SoC belongs to the start of the step or forecast leg.
+            return table.lookup(speedMPerMs * 3600.0, std::abs(workJ) / durationMs, soc);
+        };
+        if (workJ > 0)
+        {
+            const double efficiency = model && !model->drive.empty()
+                ? value(model->drive) : body.mechanicalLoss();
+            e.propulsionJ = workJ / efficiency;
+        }
+        else
+        {
+            const double efficiency = model && !model->regen.empty()
+                ? value(model->regen) : legacyRecoveryRate(accelMPerMs2);
+            e.convertedJ = -workJ * efficiency;
+            e.recoveredJ = model && !model->limit.empty()
+                ? std::min(e.convertedJ, value(model->limit) * durationMs) : e.convertedJ;
+        }
+        return e;
+    }
+
+    // 等速区間の予測 [J]。回生効率表の指定時は等速降坂でも回生可能。
+    // Steady downhill recovery requires an explicit regeneration table.
     inline double cruiseDemandJ(const VehicleEVBodyProperty& body, double speedMPerMs,
-                                double gradePercent, double durationMs, double accessoryW)
+                                double gradePercent, double durationMs, double accessoryW,
+                                double soc = 0)
     {
         const double work = wheelWork(body, speedMPerMs, 0, gradePercent, durationMs).totalJ();
-        return std::max(work, 0.0) / body.mechanicalLoss() + accessoryW * durationMs / 1000.0;
+        return drivingEnergy(body, work, speedMPerMs, 0, durationMs, soc, accessoryW).demandJ();
     }
 }
