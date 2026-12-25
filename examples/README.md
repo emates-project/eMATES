@@ -15,6 +15,7 @@ Copy the chosen folder and pass the copy's path with a trailing `/` to `advmates
 | [Data7](Data7/) | 地図エディターのデータ | Map editor data |
 | [Data8](Data8/) | 車種、発生表、OD除外 | Vehicle types, specified demand and OD exclusions |
 | [DataPT1](DataPT1/) | 路面電車と歩行者 | Trams and pedestrians |
+| [EV01-SingleVehicle](EV01-SingleVehicle/) | [急速充電と到着の実行例](../doc/manual/quickstart.md) | [One EV visiting a fast station](../doc/manual/quickstart.md) |
 
 ## 回帰試験 / Regression test
 

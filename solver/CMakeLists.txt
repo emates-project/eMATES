@@ -465,6 +465,10 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_samples.py"
               $<TARGET_FILE:advmates-calc> "${INCLUDE_TRAMS}" "${INCLUDE_PEDESTRIANS}")
     set_tests_properties(manual-samples PROPERTIES LABELS "manual;examples" TIMEOUT 300)
+    add_test(NAME manual-ev
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_ev.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(manual-ev PROPERTIES LABELS "manual;examples;charging" TIMEOUT 120)
     add_executable(ev-energy-test test/ev_energy.cpp)
     target_link_libraries(ev-energy-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(ev-energy-test)

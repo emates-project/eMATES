@@ -1,0 +1,101 @@
+# 充電先の選択と旧設定の移行 / Station choice and migration
+
+[EV 1台の実行例 / Single-EV quick start](quickstart.md) · [経路観測 / Route observations](../../solver/route-observations.md)
+
+## 経路重み / Routing weights
+
+`vehicleRoutingParam.txt` は件数行なしで1行に1組を書きます。順に距離 [m]、走行時間 [s]、直進・左折・右折の各回数、給電時間 [s]、価格、待ち時間 [s] に掛ける係数です。7列の入力には8列目 `CS_WAIT_TIME=1` を補います。給電時間の重みが0でも、待ちは別に評価できます。
+
+Use one profile per line in `vehicleRoutingParam.txt` without a count header. Weights apply in order to distance [m], travel time [s], counts of straight moves, left and right turns, service [s], price and waiting [s]. Seven fields imply an eighth weight `CS_WAIT_TIME=1`, even with a zero service weight.
+
+| 設定 / Profile | 時間費用の対象 / Time terms in `WAITING_SUM_COST` |
+| --- | --- |
+| `0,1,0,0,0,0,0,0` | 走行のみ / Travel only |
+| `0,1,0,0,0,0,0` | 走行と待ち / Travel and wait |
+| `0,1,0,0,0,1,0,1` | 走行・給電・待ち / Travel, service and wait |
+
+5列の旧設定や先頭の件数行は読み飛ばされます。有効な行がない場合、距離重視・時間重視の既定2組から車両ごとに抽選されます。旧データを比較する前に重みを明示し、同じシード・計算刻みでキャッシュを無効にして到着先、待ち時間、最終SoCを確認してください。
+
+The reader skips old five-field rows and count headers. With no valid rows, each vehicle samples one of the two built-in distance or time profiles. When migrating data, specify the weights, fix the seed and time step, disable the route cache, and compare destinations, waiting times and final SoC.
+
+## 候補の比較 / Ranking feasible stations
+
+`init.txt` の `CS_SEARCH_STRATEGY_RECV_INFO` と `CS_SEARCH_STRATEGY_ORDINAL` はともに `WAITING_SUM_COST` が既定です。`RECEIVE_WAITING_INFO_RATE=0` でも待ちを評価します。費用比較では各項に重みを掛けて合算します。通過費用は道路経路の費用に含まれます。
+
+Both `CS_SEARCH_STRATEGY_RECV_INFO` and `CS_SEARCH_STRATEGY_ORDINAL` in `init.txt` default to `WAITING_SUM_COST`. Waiting therefore counts even with `RECEIVE_WAITING_INFO_RATE=0`. Cost strategies sum weighted components and include passage costs in the road term.
+
+| 戦略 / Strategy | 比較対象 / Comparison |
+| --- | --- |
+| `RANDOM` | 候補から抽選 / Random draw |
+| `EUCLID` | 直線距離 / Euclidean distance |
+| `COST` | 施設までの経路、給電、価格 / Route to the station, service and price |
+| `SUM_COST` | 施設経由で終点までの経路、給電、価格 / Route via the station to the goal, service and price |
+| `WAITING_SUM_COST` | `SUM_COST` に待ち費用を加算 / Add waiting cost to `SUM_COST` |
+| `FUTURE_WAITING_SUM_COST` | 現状は `WAITING_SUM_COST` と同じ / Currently falls back to `WAITING_SUM_COST` |
+
+## EVの駆動効率と回生 / EV drivetrain and regeneration
+
+任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。
+
+Use the optional [`evDrivetrain.txt`](../ev-drivetrain.md) to specify drive efficiency, regeneration efficiency and a recovery power limit by vehicle type, speed, wheel power and SoC. Omitted quantities keep their legacy behavior.
+
+## EVの利用可能容量 / Usable EV capacity
+
+任意の [`evBattery.txt`](../ev-battery.md) で車種別の利用可能容量を指定できます。既定では `vehicleFamily.txt` の公称容量を全量使います。
+
+The optional [`evBattery.txt`](../ev-battery.md) sets usable capacity by EV type. By default the full nominal capacity in `vehicleFamily.txt` is available.
+
+## EVの補機電力 / EV auxiliary power
+
+任意の [`evAuxiliary.txt`](../ev-auxiliary.md) でシナリオ・車種別の補機電力を指定できます。省略時は2,000 Wです。
+
+Set auxiliary power by scenario and vehicle type in the optional [`evAuxiliary.txt`](../ev-auxiliary.md). The compatibility default is 2,000 W.
+
+`8-1,200,800` は車種8-1に基礎200 W・空調800 Wを指定します。`init.txt` で `FLAG_OUTPUT_EV_AUXILIARY=true` とすると車両別の内訳を出力します。
+
+Use `8-1,200,800` for a 200 W base load and 800 W HVAC on type 8-1. Set `FLAG_OUTPUT_EV_AUXILIARY=true` in `init.txt` to report per-EV energy.
+
+## 充電電力と変換効率 / Charging power and efficiency
+
+普通・急速CSとも、`csList.txt` の7・8列目に電力の基準と効率を指定できます。`19,2,60,AUTO,0,0,AC,0.9` は1口あたり交流60 kW、電池側54 kWです。従来の3・4・6列は電池側定格・効率1です。[設定と電力量の定義](../ev-charging.md)
+
+For both station types, optional columns 7 and 8 of `csList.txt` specify power basis and efficiency. With `19,2,60,AUTO,0,0,AC,0.9` each port supplies 54 kW to the battery from 60 kW AC. Existing 3-, 4- and 6-field rows use battery-side power at unit efficiency. [Configuration and energy accounting](../ev-charging.md)
+
+## 急速充電施設の通過設定 / Fast-station passage
+
+`csList.txt` の行ごとに、急速CSで充電しない車両の通過条件を指定できます。従来の3列は `AUTO` と同じです。従来の固定加算は廃止したため、同じ入力でも経路選択が変わる場合があります。
+
+Set the through policy for each fast station in `csList.txt`. Three-column rows use `AUTO`. Removing the former fixed penalty can change routes even with unchanged input.
+
+| 入力例 / Example row | 動作 / Effect |
+| --- | --- |
+| `19,2,60` | 行き止まり型は通過禁止、他は追加費用ゼロ / Block dead-end sites, otherwise allow passage at zero extra cost |
+| `19,2,60,FORBID` | 施設内を抜け道に使えない / No through traffic |
+| `19,2,60,ALLOW` | 道路に併設、追加費用ゼロ / Allow passage at zero extra cost |
+| `19,2,60,ALLOW,30,45` | 通過1回に距離30 m・時間45秒相当の費用 / Add the weighted equivalent of 30 m and 45 s per pass |
+
+先頭3列は施設ID、収容台数、定格出力（kW）。4列目は `AUTO`・`ALLOW`・`FORBID` のいずれかです。5・6列目は両方を省略するか、有限の非負値で指定します。通過禁止の施設では両方とも0とします。普通CSは終点用なので、通過条件（4〜6列目）は既定値だけを受け付けます。
+
+The first three columns are station ID, capacity and rated power (kW). Column 4 accepts `AUTO`, `ALLOW` or `FORBID`. Omit columns 5 and 6 together or supply two finite nonnegative values. Both must be zero if passage is forbidden. Normal stations are destinations and require the default passage values in columns 4–6.
+
+`AUTO` は急速CSの隣接交差点の一方が道路の端（接続先が1つ）なら行き止まり型と判定します。道路端に近い通過型施設には `ALLOW` を指定できます。通過の指定は充電時の折り返し動作を変更しません。
+
+`AUTO` uses the existing dead-end classification when either neighbor of the fast station has only one connection. Use `ALLOW` for a through road near an endpoint. The policy leaves the turnaround for charging vehicles unchanged.
+
+通過費用は `追加距離 × DISTANCE + 追加秒数 × TIME` です。両重みは車両別の `vehicleRoutingParam.txt` の1・2列目です。実際の走行距離や時刻は増えません。通常車・非充電EVには同じ規則を適用します。単なる経由地指定は通過扱いです。選択された充電先での入出庫と最終到着は除外し、道路の通行規制は引き続き適用します。
+
+Pass cost is `extra metres × DISTANCE + extra seconds × TIME`, using columns 1 and 2 of the vehicle's routing profile. The cost changes route choice without adding simulated distance or elapsed time. The rule applies to regular vehicles and EVs alike, including unserved waypoints. A selected charging visit and a final arrival are exempt. Road restrictions still apply.
+
+## 充電先の到達可能性 / Charging route feasibility
+
+CS選択では、直行・急速CS経由の各案について、現在位置から目的地までの予測残量を区間ごとに確認してから費用比較・抽選を行います。`init.txt` の `EV_ROUTING_RESERVE_SOC=0.02` は容量の2%を確保する設定です。既定は `0`、設定範囲は0〜1です。予備量と同じ残量は許容しますが、残量0は電欠と判定します。探索開始のSoC閾値と費用の重みは従来どおりです。
+
+Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.
+
+単路の旅行時間実績（未観測時は制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と80%までの給電時間を見込み、出発後の経路を確認します。
+
+The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
+
+候補も現在の経路も実行不能なら、通常モードでも計算を停止します（終了コード1）。ログの `reason`、`remaining_j` と `section` で原因・判断時残量 [J]・最初に問題が生じた単路を確認できます。経路観測を有効にした場合の状態は `routing_failed` です。
+
+If every candidate and the current route fail validation, the run stops with exit code 1 even in normal mode. Check `reason`, `remaining_j` and `section` for the diagnosis, battery energy at the decision [J] and first failing section when available. Route observations report `routing_failed`.
