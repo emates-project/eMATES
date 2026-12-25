@@ -469,6 +469,11 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_ev.py"
               $<TARGET_FILE:advmates-calc>)
     set_tests_properties(manual-ev PROPERTIES LABELS "manual;examples;charging" TIMEOUT 120)
+    foreach(reference IN ITEMS inputs settings cli links)
+      add_test(NAME manual-${reference}
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_${reference}.py")
+      set_tests_properties(manual-${reference} PROPERTIES LABELS "manual" TIMEOUT 30)
+    endforeach()
     add_executable(ev-energy-test test/ev_energy.cpp)
     target_link_libraries(ev-energy-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(ev-energy-test)

@@ -30,7 +30,7 @@ def run_examples(calc, root):
         for source in (ROOT / SCENARIO).glob("*.txt"):
             shutil.copyfile(source, path / source.name)
         assert run[:7] == ["./build/solver/advmates-calc", "-d", relative + "/",
-                           "-r", "1", "-t", end]
+                           "-r", "16", "-t", end]
         assert run[7:] == ["-s", "-m", "-L", "--gen-ev", "--no-generate-random-vehicle",
                             "--no-cache-routing-read", "--no-cache-routing-write"]
         log = subprocess.run([calc] + run[1:], cwd=root,

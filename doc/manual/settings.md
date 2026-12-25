@@ -1,0 +1,329 @@
+# 設定ファイルと既定値 / Settings and defaults
+
+[最初の実行 / Quick start](quickstart.md) · [既定値 / Defaults](../../solver/GVInitializer.cpp) · [読込処理 / Parser](../../solver/io/GVReader.cpp) · [起動処理 / Startup](../../solver/AppMates.cpp)
+
+## 設定が決まる順序 / How settings are resolved
+
+1. データディレクトリは作業ディレクトリ `./` が初期値です。作業ディレクトリの `dataPath.txt` に `DATA_DIRECTORY=...` があればそれを使い、`-d` があればそちらを優先します。末尾に `/` が補われます。<br>
+   The data directory starts at `./`. A `DATA_DIRECTORY=...` entry in the working directory's `dataPath.txt` overrides it. The `-d` argument takes precedence. A trailing `/` is added as needed.
+2. 既定値を登録し、データディレクトリ直下の `init.txt` があれば読み込みます。`-q` は先に処理されるため、`FLAG_VERBOSE=true` で詳細表示に戻る場合があります。<br>
+   The solver registers defaults and reads `init.txt` in the data directory if present. It handles `-q` early, so `FLAG_VERBOSE=true` can restore verbose output.
+3. 通常のコマンドライン引数がファイルの値を上書きします。たとえば `--gen-ev` は EV と充電施設の両方を有効にします。観測器の一括指定には後述の制限があります。<br>
+   Most command-line options then override file values. For example, `--gen-ev` enables both EVs and charging stations. See the monitor limitations below.
+
+## init.txt の書式 / File syntax
+
+- 1行に `KEY=value` を1件書きます。キーの大文字・小文字を区別します。`#` 以降と空白・タブは取り除かれます。値を引用符で囲まず、空白や `=` を含むパスは避けてください。<br>
+  Write one `KEY=value` per line. Keys are case-sensitive. Comments starting with `#`, spaces and tabs are removed. Leave values unquoted and avoid paths containing spaces or `=`.
+- `Flag` は `true` / `false` を使います。真偽値の大文字・小文字は問いません。`Numeric` は単位記号を付けずに書き、`String` は文字列をそのまま書きます。同じキーと型なら後の行が有効です。<br>
+  Use `true` or `false` for a `Flag` (case-insensitive), a number without units for `Numeric` and plain text for `String`. The last entry for the same key **and type** wins.
+- 通常は数値、真偽値、文字列の順に値から型を決めます。数値の先頭部分だけでも変換に成功し得ます。`FLAG_GEN_EV=1` は数値として登録され、EV のフラグは変わりません。未知のキーも登録できるので、入力が受理されても効果は保証されません。<br>
+  Ordinary entries are parsed as numbers first, then booleans, then strings. A numeric prefix can be enough for conversion. `FLAG_GEN_EV=1` creates a numeric entry and leaves the flag unchanged. An unknown key may be stored without influencing the run.
+- `MAX_TIME` はミリ秒単位の符号なし整数です。`EV_ROUTING_RESERVE_SOC` は値全体が区間 [0, 1] の有限数でなければエラーで終了します。その他の値も表の単位・範囲を守ってください。<br>
+  Use unsigned integer milliseconds for `MAX_TIME`. The entire `EV_ROUTING_RESERVE_SOC` value must parse as a finite number in [0, 1] or the run terminates. Observe the units and ranges below even where the parser does not enforce them.
+
+## 表の見方 / Reading the tables
+
+- 通常の `a / b` は計算版と可視化版の順です。`NUM_THREAD` だけは OpenMP 有効時と無効時の順です。`†` は既定値の登録がある一方、現在のソルバーにそのキーの直接の読取箇所を確認できない項目です。<br>
+  Paired values `a / b` refer to the batch solver and visualizer, respectively. For `NUM_THREAD` they mean builds with and without OpenMP. A `†` marks a registered setting for which no direct reader of that key was found in the solver.
+- `D/` はデータディレクトリ、`R/` は初回が `D/result/`、2回目以降は `D/result2/`、`D/result3/` … です。これらは表記用の略号です。パスを上書きしても `D/` は自動で付きません。`stripDataDir` を使う読込処理では、パスの先頭がデータディレクトリの文字列と一致しないと終了します。<br>
+  `D/` denotes the data directory. `R/` denotes `D/result/` on the first run and `D/result2/`, `D/result3/` and so on for subsequent loops. These abbreviations are for the tables only. File overrides receive no automatic prefix. Readers using `stripDataDir` require the exact data directory prefix or they abort.
+- キーに `DIRECTORY` が含まれる行は `init.txt` では無視されます。`GV_INIT_FILE` も読込開始後に変更しても再読込されません。<br>
+  `init.txt` ignores keys containing `DIRECTORY`. Changing `GV_INIT_FILE` inside it does not trigger a second read.
+
+## 実行と需要 / Run and demand
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `DATA_DIRECTORY` | String | `D/` | データの基準ディレクトリ。起動時に選択 | Data directory selected at startup |
+| `GV_INIT_FILE` | String | `D/init.txt` | 初期設定ファイル | Startup settings file |
+| `MAX_TIME` | uint | `3600000 / 60000` | 終了時刻 [ms] | End time [ms] |
+| `NUM_LOOPS` | Numeric | `1` | 計算版の反復回数。正の整数 | Batch run count, positive integer |
+| `NUM_THREAD` | Numeric | `0 / 1` | スレッド数。OpenMP では 0 以下で利用可能なプロセッサ数を採用 | Thread count. OpenMP uses available processors for nonpositive values |
+| `FLAG_VERBOSE` | Flag | `true` | 進行状況や設定の表示 | Print status and settings |
+| `FLAG_MORE_VERBOSE` | Flag | `false` | 詳細表示時に追加情報も表示 | Print extra details in verbose mode |
+| `FLAG_INPUT_MAP` | Flag | `true` | 地図読込。false の場合はサンプル未実装のため終了 | Read the map. Setting false exits because the sample scenario is unavailable |
+| `FLAG_INPUT_SIGNAL` | Flag | `true` | 信号の設置 | Install traffic signals |
+| `FLAG_INPUT_VEHICLE` | Flag | `true` | 車両発生表を読み込む。ランダム発生の設定は独立 | Read generation tables. Random demand is controlled separately |
+| `FLAG_GEN_RAND_VEHICLE` | Flag | `true` | 発生交通量の指定がない区間をランダム発生で補う | Fill unspecified OD demand periods with random generation |
+| `FLAG_GEN_VEHICLE_EQUAL_INTERVAL` | Flag | `false` | 等間隔で車両を発生させる | Generate vehicles at equal intervals |
+| `RANDOM_OD_FACTOR` | Numeric | `1.0` | ランダム発生交通量の倍率 | Multiplier for random demand |
+| `TABLED_OD_FACTOR` | Numeric | `1.0` | 表で指定した発生交通量の倍率 | Multiplier for tabulated demand rates |
+| `DEFAULT_TRAFFIC_VOLUME_WIDE` | Numeric | `660` | 3車線以上の標準発生交通量 [台/h] | Default volume for at least three lanes [vehicles/h] |
+| `DEFAULT_TRAFFIC_VOLUME_NORMAL` | Numeric | `440` | 2車線の標準発生交通量 [台/h] | Default volume for two lanes [vehicles/h] |
+| `DEFAULT_TRAFFIC_VOLUME_NARROW` | Numeric | `125` | 1車線の標準発生交通量 [台/h] | Default volume for one lane [vehicles/h] |
+
+## EV と充電施設 / EVs and charging stations
+
+`--gen-ev` を使う場合は `csList.txt` を用意します。施設がなければ空ファイルで構いません。EV の発生には対応する車種と発生需要も必要です。長いオプションを使えない `USE_MINGW` ビルドでは、`init.txt` に `FLAG_GEN_EV=true` と `FLAG_GEN_CS=true` を別々の行に書くと同じ設定になります。
+
+Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stations. Generating EVs also requires the corresponding vehicle types and demand. Builds with `USE_MINGW` lack long options. Set `FLAG_GEN_EV=true` and `FLAG_GEN_CS=true` on separate lines in `init.txt` for the same effect.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `FLAG_GEN_EV` | Flag | `false` | EV 車種の登録と EV としての生成を有効化 | Enable EV type registration and EV generation |
+| `FLAG_GEN_CS` | Flag | `false` | 充電施設を配置し、施設一覧を読み込む | Load the station list and place charging stations |
+| `CS_LIST_FILE` | String | `D/csList.txt` | 充電施設一覧。施設を配置する場合に必須 | Station definitions, required when station placement is enabled |
+| `RECEIVE_WAITING_INFO_RATE` | Numeric | `0.00` | 待ち情報を受け取る EV の確率 [0, 1] | Probability that an EV receives queue information [0, 1] |
+| `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
+| `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
+| `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
+| `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。正の整数 | Station history slot count, positive integer |
+| `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
+| `EV_BATTERY_FILE` | String | `D/evBattery.txt` | 車種別の電池設定。任意 | Optional battery settings by vehicle type |
+| `EV_DRIVETRAIN_FILE` | String | `D/evDrivetrain.txt` | 車種別の駆動・回生設定。任意 | Optional propulsion and regeneration settings by vehicle type |
+
+### 充電先の選択 / Choosing a station
+
+充電経路を比較する際は、経路が存在し、予測残量が各区間で正かつ設定下限以上の候補を評価します。`EV_ROUTING_RESERVE_SOC=0` でも電欠は許容しません。情報を受け取る EV は交差点から単路へ進む際に充電先を再評価します。その他の EV も目標がない場合や経路を維持できない場合に選び直します。両群とも既定で `WAITING_SUM_COST` を使うため、`RECEIVE_WAITING_INFO_RATE=0` でも待ち時間は評価対象です。
+
+Charging plans require a route and positive forecast energy meeting the reserve throughout the route. Depletion is infeasible even with `EV_ROUTING_RESERVE_SOC=0`. An EV seeking charge that receives queue information re-evaluates its choice on leaving an intersection. Other EVs also reconsider when they have no target or cannot keep their route. Both groups default to `WAITING_SUM_COST`, so the ranking still considers waiting at `RECEIVE_WAITING_INFO_RATE=0`.
+
+- `RANDOM` は到達可能な急速充電施設から無作為に選びます。ほかの方式では終点も候補に加えます。<br>
+  `RANDOM` samples feasible fast stations. Other strategies also consider the destination.
+- `EUCLID` は現在地から候補中心までの直線距離を使います。<br>
+  `EUCLID` uses straight-line distance from the vehicle to the candidate's center.
+- `COST` は候補まで、`SUM_COST` は終点までの経路費用を使い、施設では給電時間と価格の重み付き費用を加えます。<br>
+  `COST` scores the route to the candidate and `SUM_COST` the entire route to the destination. Both add weighted service time and price at a station.
+- `WAITING_SUM_COST` は `SUM_COST` に推定待ち時間の重み付き費用も加えます。`FUTURE_WAITING_SUM_COST` も現在は同じ計算です。<br>
+  `WAITING_SUM_COST` also adds weighted estimated waiting time to `SUM_COST`. `FUTURE_WAITING_SUM_COST` currently uses the same calculation.
+
+`CS_TIME`（給電・第6列）、`CS_YEN`（価格・第7列）、`CS_WAIT_TIME`（待ち・第8列）は `vehicleRoutingParam.txt` の重みです。`init.txt` にこれらの名前を書いても重みは変わりません。給電と待ちは秒単位で独立に評価し、7列の場合の待ち重みは 1 です。
+
+Set `CS_TIME` (service, column 6), `CS_YEN` (price, column 7) and `CS_WAIT_TIME` (waiting, column 8) in `vehicleRoutingParam.txt`. Entries with those names in `init.txt` have no effect on these weights. Service and waiting use separate weights per second. Seven-column records inherit a wait weight of 1.
+
+## 経路探索とキャッシュ / Routing and cache
+
+充電先を選べず現在の経路も維持できない場合は、`FLAG_STRICT_ROUTING=false` でも経路探索失敗となります。施設の配置や電池残量、到達可能な経路を確認してください。
+
+If no charging plan is feasible and the current route cannot be retained, routing fails even with `FLAG_STRICT_ROUTING=false`. Check station placement, remaining energy and route availability.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `FLAG_STRICT_ROUTING` | Flag | `false` | 通常の経路探索失敗時に目的地変更や規制緩和を行わず停止 | Stop on routing failure before changing goals or relaxing restrictions |
+| `FLAG_CACHE_ROUTING_READ` | Flag | `true` | 保存済み経路キャッシュを読み込む | Read the persisted route cache |
+| `FLAG_CACHE_ROUTING_WRITE` | Flag | `false` | 経路キャッシュを保存する | Write the route cache |
+| `VEHICLE_CACHE_ROUTING_SIZE` | Numeric | `10000` | 経路キャッシュの保持件数 | Route cache capacity in entries |
+| `VEHICLE_CACHE_ROUTING_PROBABILITY` | Numeric | `1.0` | 経路キャッシュを利用する確率 [0, 1] | Probability of using the route cache [0, 1] |
+| `CACHE_INOUT_DIRECTORY` | String | `D/cache/` | キャッシュの基準ディレクトリ † | Cache directory † |
+| `CACHE_ROUTING_FILE` | String | `D/cache/route.txt` | 経路キャッシュの入出力先 | Route cache file for reads and writes |
+| `VEHICLE_ROUTE_PARAM_FILE` | String | `D/vehicleRoutingParam.txt` | 経路費用と充電施設の評価重み | Weights for routing and station choice |
+| `VEHICLE_ROUTE_PREFRANK_FILE` | String | `D/vehicleRoutingPrefRank.txt` | 優先する道路階層 | Preferred routing rank |
+| `ROUTING_PROBABILITY_FILE` | String | `D/vehicleRoutingProbability.txt` | 道路の通行確率 | Road traversal probabilities |
+| `INTERVAL_RENEW_LINK_FLOW` | Numeric | `120` | 無信号交差点でのリンク交通流更新間隔 [s]。正の値 | Link flow update interval at unsignalized intersections [s], positive |
+
+## 観測と出力 / Measurement and output
+
+観測器は対応する定義ファイルも用意します。現行の一括オプション `-m` / `-M` では車両感知器の設定が切り替わります。リンク交通流、流入、車列の設定は一括で切り替わらないため、下表のキーで個別に指定してください。出力先を設定しただけでは記録は始まりません。
+
+Provide definitions for each monitor. The current `-m` / `-M` switches toggle traffic counter output. For link flow, inflow and convoy outputs, set the individual flags below because those switches do not update them. Selecting an output path alone does not enable recording.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `FLAG_OUTPUT_COMMENT_IN_FILE` | Flag | `false` | 対応する出力にコメントを付加 | Include comments in supported output files |
+| `FLAG_OUTPUT_TIMELINE_VEHICLE_D` | Flag | `true / false` | 車両の詳細時系列を出力 | Write individual vehicle time series |
+| `FLAG_OUTPUT_TIMELINE_PEDESTRIAN_D` | Flag | `true / false` | 歩行者の詳細時系列を出力。歩行者機能使用時 | Write pedestrian details when pedestrian support is enabled |
+| `FLAG_OUTPUT_TIMELINE_SIGNAL_D` | Flag | `true / false` | 信号の詳細時系列を出力 | Write detailed signal time series |
+| `FLAG_OUTPUT_TIMELINE_S` | Flag | `true / false` | 時系列統計を出力 | Write aggregate time series |
+| `FLAG_OUTPUT_TRAFFIC_COUNTER_D` | Flag | `true` | 車両感知器の詳細を出力 | Write detailed traffic counter records |
+| `FLAG_OUTPUT_TRAFFIC_COUNTER_S` | Flag | `true` | 車両感知器の統計を出力 | Write aggregate traffic counter records |
+| `FLAG_OUTPUT_LINK_FLOW_MONITOR_D` | Flag | `true` | リンク交通流の詳細を出力 | Write detailed link flow observations |
+| `FLAG_OUTPUT_LINK_FLOW_MONITOR_S` | Flag | `true` | リンク交通流の統計を出力 | Write aggregate link flow observations |
+| `FLAG_OUTPUT_INFLOW_MONITOR` | Flag | `true / false` | 流入観測結果を出力 | Write inflow measurements |
+| `FLAG_OUTPUT_CONVOY_MONITOR` | Flag | `true / false` | 車列最後尾を出力 | Write queue tail observations |
+| `INTERVAL_CONVOY_MONITOR` | Numeric | `30` | 車列最後尾の出力間隔 [s]。正の整数 | Queue tail output interval [s], positive integer |
+| `FLAG_OUTPUT_TRIP_INFO` | Flag | `true / false` | トリップの距離・時間を出力 | Write trip distance and time |
+| `FLAG_OUTPUT_ROUTE_OBSERVATIONS` | Flag | `false` | 要求経路・実走行・イベントの記録。トリップ出力から独立 | Record requested and actual routes and events independently of trip output |
+| `FLAG_OUTPUT_EV_AUXILIARY` | Flag | `false` | EV ごとの補機消費内訳を独立に出力 | Write an independent auxiliary energy breakdown per EV |
+| `NO_OUTPUT_LENGTH_FROM_ORIGIN_NODE` | Numeric | `5` | 車両時系列の出力と停止計測を始める起点からの走行距離 [m] | Distance traveled from the origin before vehicle time series and stop measurements begin [m] |
+| `ADDITIONAL_VEHICLE_DATA_LEVEL` | Numeric | `0` | 車両詳細の追加項目。0 はなし、1 は方向指示、2 は仮想先行車情報も出力 | Extra detail level. 0 for none, 1 adds indicators, 2 also adds virtual leaders |
+
+## 入力先 / Input locations
+
+車両・信号・歩行者・路面電車のファイルは各機能の利用時に参照されます。EV と経路探索のファイルは上の各節にまとめています。歩行者と路面電車の項目はそれぞれ `INCLUDE_PEDESTRIANS` と `INCLUDE_TRAMS` を有効にしたビルドで使用します。
+
+Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See the EV and routing sections above for their files. Pedestrian and tram support depend on builds with `INCLUDE_PEDESTRIANS` and `INCLUDE_TRAMS`, respectively.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `MAP_POSITION_FILE` | String | `D/mapPosition.txt` | 交差点の座標 | Intersection coordinates |
+| `MAP_NETWORK_FILE` | String | `D/network.txt` | 道路網の接続と車線数 | Network connectivity and lane counts |
+| `OD_NODE_EXCLUSION_FILE` | String | `D/odNodeExclusion.txt` | 発生・集中の対象から除外する OD ノード | OD nodes excluded as origins or destinations |
+| `TRAFFIC_CONTROL_SECTION_FILE` | String | `D/trafficControlSection.txt` | 単路部の交通規制 | Section traffic restrictions |
+| `TRAFFIC_CONTROL_INTERSECTION_FILE` | String | `D/trafficControlIntersection.txt` | 交差点の交通規制 | Intersection traffic restrictions |
+| `SPEED_LIMIT_FILE` | String | `D/speedLimit.txt` | 単路部の速度規制 | Section speed limits |
+| `INTERSECTION_ATTRIBUTE_DIRECTORY` | String | `D/intersection/` | 交差点別属性ファイルのディレクトリ | Directory for per-intersection attributes |
+| `INTERSECTION_STRUCT_FILE` | String | `D/intersectionStruct.txt` | 交差点の構造 | Intersection geometry |
+| `SECTION_STRUCT_FILE` | String | `D/sectionStruct.txt` | 単路部の構造 | Section geometry |
+| `SIGNAL_CONTROL_DIRECTORY` | String | `D/signals/` | 信号設定のディレクトリ | Directory for signal settings |
+| `SIGNAL_CONTROL_FILE_DEFAULT` | String | `default` | 既定の信号制御ファイルの拡張子を除く名前 | Default signal control filename stem |
+| `SIGNAL_ASPECT_FILE_DEFAULT_PREFIX` | String | `defaultInter` | 既定の信号現示ファイル名の接頭辞 | Default signal aspect filename prefix |
+| `CONTROL_FILE_EXTENSION` | String | `.msf` | 信号制御ファイルの拡張子 | Signal control file extension |
+| `ASPECT_FILE_EXTENSION` | String | `.msa` | 信号現示ファイルの拡張子 | Signal aspect file extension |
+| `UNSIGNALIZED_INTERSECTION_FILE` | String | `D/unsignalizedIntersection.txt` | 無信号とする交差点 | Unsignalized intersections |
+| `GENERATE_TABLE` | String | `D/generateTable.txt` | 車両発生表 | Vehicle generation table |
+| `DEFAULT_GENERATE_TABLE` | String | `D/defaultGenerateTable.txt` | 既定の車両発生表 | Default vehicle generation table |
+| `FIXED_GENERATE_TABLE` | String | `D/fixedGenerateTable.txt` | 発生時刻指定の車両発生表 | Fixed-time vehicle generation table |
+| `GROUPED_GENERATE_TABLE` | String | `D/groupedGenerateTable.txt` | OD グループを使う車両発生表 | Generation table using OD groups |
+| `OD_GROUP_FILE` | String | `D/odGroup.txt` | OD グループの定義 | OD group definitions |
+| `VEHICLE_FAMILY_FILE` | String | `D/vehicleFamily.txt` | 車種別の車体・性能などの定義 | Vehicle type dimensions and performance |
+| `TRAFFIC_COUNTER_FILE` | String | `D/trafficCounter.txt` | 車両感知器の定義 | Traffic counter definitions |
+| `LINK_FLOW_MONITOR_FILE` | String | `D/linkFlowMonitor.txt` | リンク交通流観測器の定義 | Link flow monitor definitions |
+| `INFLOW_MONITOR_FILE` | String | `D/inflowMonitor.txt` | 流入観測器の定義 | Inflow monitor definitions |
+| `CONVOY_MONITOR_FILE` | String | `D/convoyMonitor.txt` | 車列観測器の定義 | Queue tail monitor definitions |
+| `PEDESTRIAN_INFLOW_MONITOR_FILE` | String | `D/pedestrianInflowMonitor.txt` | 歩行者流入観測器の定義 | Pedestrian inflow monitors |
+| `TRAM_LINE_FILE` | String | `D/tramLine.txt` | 路面電車の路線 | Tram lines |
+| `GENERATE_PEDESTRIAN_FILE` | String | `D/pedestrianGenerateTable.txt` | 歩行者発生表 | Pedestrian generation table |
+
+## 出力先とファイル名 / Output locations and names
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `RESULT_OUTPUT_DIRECTORY` | String | `R/` | 反復ごとの出力ディレクトリ | Result directory for this loop |
+| `RESULT_TIMELINE_DIRECTORY` | String | `R/timeline/` | 時系列出力ディレクトリ | Time series directory |
+| `RESULT_IMG_DIRECTORY` | String | `R/img/` | 可視化画像のディレクトリ | Visualizer image directory |
+| `RESULT_INSTRUMENT_DIRECTORY` | String | `R/inst/` | 観測器出力のディレクトリ | Monitor output directory |
+| `RESULT_TRAFFIC_COUNTER_D_PREFIX` | String | `trcd` | 感知器詳細の接頭辞 | Detailed counter prefix |
+| `RESULT_TRAFFIC_COUNTER_S_PREFIX` | String | `trcs` | 感知器統計の接頭辞 | Aggregate counter prefix |
+| `RESULT_LINK_FLOW_MONITOR_D_PREFIX` | String | `lnfd` | リンク交通流詳細の接頭辞 | Detailed link flow prefix |
+| `RESULT_LINK_FLOW_MONITOR_S_PREFIX` | String | `lnfs` | リンク交通流統計の接頭辞 | Aggregate link flow prefix |
+| `RESULT_INFLOW_MONITOR_PREFIX` | String | `iflw` | 流入観測結果の接頭辞 | Inflow measurement prefix |
+| `RESULT_CONVOY_MONITOR_PREFIX` | String | `cnvy` | 車列観測結果の接頭辞 | Queue tail prefix |
+| `RESULT_RUN_INFO_FILE` | String | `R/runInfo.txt` | 実行情報 | Run information |
+| `RESULT_NODE_SHAPE_FILE` | String | `R/nodeShape.txt` | ノード形状 | Node geometry |
+| `RESULT_LINK_SHAPE_FILE` | String | `R/linkShape.txt` | リンク形状 | Link geometry |
+| `RESULT_SIGNAL_COUNT_FILE` | String | `R/signalCount.txt` | 信号交差点数と信号機数 | Counts of signalized intersections and signal heads |
+| `RESULT_VEHICLE_ATTRIBUTE_FILE` | String | `R/vehicleAttribute.txt` | 車両属性 | Vehicle attributes |
+| `RESULT_VEHICLE_TRIP_FILE` | String | `R/vehicleTrip.txt` | 車両別トリップ | Vehicle trips |
+| `RESULT_ROUTE_OBSERVATIONS_FILE` | String | `R/routeObservations.csv` | 経路観測記録 | Route observations |
+| `RESULT_ROUTE_EVENTS_FILE` | String | `R/routeEvents.csv` | 経路イベント | Route events |
+| `RESULT_EV_AUXILIARY_FILE` | String | `R/evAuxiliary.csv` | EV 補機消費内訳 | EV auxiliary energy details |
+| `RESULT_VEHICLE_COUNT_FILE` | String | `R/vehicleCount.txt` | 車両数の時系列 | Vehicle counts over time |
+| `RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX` | String | `piflw` | 歩行者流入観測結果の接頭辞 | Pedestrian inflow prefix |
+| `RESULT_PEDESTRIAN_COUNT_FILE` | String | `R/pedestrianCount.txt` | 歩行者数の時系列 | Pedestrian counts over time |
+| `LOG_OUTPUT_DIRECTORY` | String | `D/log/` | ログの出力ディレクトリ | Log directory |
+| `LOG_FILE_EXTENSION` | String | `.log` | ログの拡張子 | Log extension |
+
+## 車両の挙動と諸元 / Vehicle behavior and properties
+
+車体寸法と加減速度は標準車種の値です。個別車種の設定は `vehicleFamily.txt` で確認してください。バスの車間距離は `JAM_DISTANCE_BUS` が参照されます。
+
+Body dimensions and acceleration limits describe the built-in types. Check `vehicleFamily.txt` for individual types. Bus standstill spacing uses `JAM_DISTANCE_BUS`.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
+| `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転回時の対向車との許容ギャップ [s] | Accepted gap to oncoming vehicles when turning [s] |
+| `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 車線変更を判断する距離の閾値 [m] | Lane change distance threshold [m] |
+| `ERROR_VELOCITY` | Numeric | `10.0` | 車線変更判断での速度誤差 [km/h] | Speed error in lane change decisions [km/h] |
+| `STRICT_COLLISION_CHECK` | Flag | `true` | 交差点内の交錯を厳密に判定 | Apply strict conflict checks at intersections |
+| `VEHICLE_VELOCITY_HISTORY_RECORD` | Flag | `true` | 速度比の履歴を保持 | Keep a speed ratio history |
+| `VEHICLE_VELOCITY_HISTORY_SIZE` | Numeric | `180` | 保持する速度比の標本数。正の整数 | Speed ratio history capacity in samples, positive integer |
+| `VEHICLE_VELOCITY_HISTORY_INTERVAL` | Numeric | `10` | 速度比の記録間隔 [ステップ]。正の整数 | Speed ratio sampling interval [steps], positive integer |
+| `MAX_ACCELERATION_PASSENGER` | Numeric | `3.0` | 普通車の最大加速度 [m/s²] | Passenger car maximum acceleration [m/s²] |
+| `MAX_DECELERATION_PASSENGER` | Numeric | `-5.0` | 普通車の最大減速度を負値で指定 [m/s²] | Passenger car maximum braking, negative [m/s²] |
+| `JAM_DISTANCE_PASSENGER` | Numeric | `2.0` | 普通車などの停止車間距離 [m] | Standstill gap for passenger cars and other default types [m] |
+| `VEHICLE_LENGTH_PASSENGER` | Numeric | `4.400` | 普通車の全長 [m] | Passenger car length [m] |
+| `VEHICLE_WIDTH_PASSENGER` | Numeric | `1.830` | 普通車の全幅 [m] | Passenger car width [m] |
+| `VEHICLE_HEIGHT_PASSENGER` | Numeric | `1.315` | 普通車の全高 [m] | Passenger car height [m] |
+| `MAX_ACCELERATION_BUS` | Numeric | `3.0` | バスの最大加速度 [m/s²] † | Bus maximum acceleration [m/s²] † |
+| `MAX_DECELERATION_BUS` | Numeric | `-5.0` | バスの最大減速度、負値 [m/s²] † | Bus maximum braking, negative [m/s²] † |
+| `JAM_DISTANCE_BUS` | Numeric | `4.0` | バスの停止車間距離 [m] | Bus standstill gap [m] |
+| `VEHICLE_LENGTH_BUS` | Numeric | `8.465` | バスの全長 [m] † | Bus length [m] † |
+| `VEHICLE_WIDTH_BUS` | Numeric | `2.230` | バスの全幅 [m] † | Bus width [m] † |
+| `VEHICLE_HEIGHT_BUS` | Numeric | `3.420` | バスの全高 [m] † | Bus height [m] † |
+| `MAX_ACCELERATION_TRUCK` | Numeric | `3.0` | 大型車の最大加速度 [m/s²] | Truck maximum acceleration [m/s²] |
+| `MAX_DECELERATION_TRUCK` | Numeric | `-5.0` | 大型車の最大減速度を負値で指定 [m/s²] | Truck maximum braking, negative [m/s²] |
+| `JAM_DISTANCE_TRUCK` | Numeric | `4.0` | 大型車の停止車間距離 [m] | Truck standstill gap [m] |
+| `VEHICLE_LENGTH_TRUCK` | Numeric | `8.465` | 大型車の全長 [m] | Truck length [m] |
+| `VEHICLE_WIDTH_TRUCK` | Numeric | `2.230` | 大型車の全幅 [m] | Truck width [m] |
+| `VEHICLE_HEIGHT_TRUCK` | Numeric | `3.420` | 大型車の全高 [m] | Truck height [m] |
+
+## 道路と速度 / Roads and speeds
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `RIGHT_TURN_LANE_LENGTH` | Numeric | `30` | 右折専用車線の標準長 [m] | Default right-turn lane length [m] |
+| `SPEED_LIMIT_SECTION` | Numeric | `60` | 単路部の標準制限速度 [km/h] | Default section speed limit [km/h] |
+| `SPEED_LIMIT_INTERSECTION` | Numeric | `60` | 交差点の標準制限速度 [km/h]。右左折は下記参照 | Default intersection speed limit [km/h]. See turning speeds below |
+| `VELOCITY_CREEP` | Numeric | `10` | 徐行速度 [km/h] | Creep speed [km/h] |
+| `VELOCITY_AT_TURNING_RIGHT` | Numeric | `20` | 右折速度 [km/h] | Right-turn speed [km/h] |
+| `VELOCITY_AT_TURNING_LEFT` | Numeric | `20` | 左折速度 [km/h] | Left-turn speed [km/h] |
+| `GENERATE_VELOCITY_LIMIT` | Numeric | `-1` | 発生時の速度上限 [km/h]。負値で追加制限なし | Initial speed cap [km/h]. Negative disables this extra limit |
+| `MIN_HEADWAY_AT_TURNING` | Numeric | `1.7` | 右左折時の最小車頭時間 [s] | Minimum turning headway [s] |
+| `DEFAULT_LANE_WIDTH` | Numeric | `3.5` | 標準車線幅 [m] | Default lane width [m] |
+| `DEFAULT_SIDEWALK_WIDTH` | Numeric | `5.0` | 標準歩道幅 [m] | Default sidewalk width [m] |
+| `DEFAULT_CROSSWALK_WIDTH` | Numeric | `5.0` | 標準横断歩道幅 [m] | Default crosswalk width [m] |
+| `DEFAULT_ROADSIDE_WIDTH` | Numeric | `1.0` | 標準路肩幅 [m] | Default shoulder width [m] |
+| `AUTO_SIDEWALK_SECTION_LANE` | Numeric | `-1` | 歩道を自動設置する合計車線数の下限。負値で無効 | Minimum total lane count for automatic sidewalks. Negative disables |
+| `ROAD_ENTITY_STRICT_JUDGE_INSIDE` | Flag | `true` | 道路領域の内外を非凸形状にも対応して判定 | Use a strict point-in-region check supporting nonconvex shapes |
+| `INTERSECTION_SIZE_LIMIT` | Numeric | `20` | 交差点中心からの大きさの上限 [m] | Intersection size limit from center [m] |
+| `TRAM_SPEED_LIMIT` | Numeric | `30` | 路面電車の制限速度 [km/h]。路面電車機能使用時 | Tram speed limit [km/h] when tram support is enabled |
+
+## デバッグ / Debugging
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `DEBUG_FLAG_ALL_SECTION_SINGLE_LANE_EACH_SIDE` | Flag | `false` | すべての単路を片側1車線にする | Force one lane per direction on all sections |
+| `DEBUG_FLAG_GEN_FIXED_VEHICLE_ALL_AT_ONCE` | Flag | `false` | 時刻指定の車両を初回ステップにまとめて発生 | Generate fixed-time vehicles together at the first step |
+| `DEBUG_FLAG_IGNORE_YIELDING` | Flag | `false` | 交差点での譲り合いを無効化 | Disable yielding at intersections |
+
+## 可視化版の初期値 / Visualizer defaults
+
+[AppSim](../../solver/AppSim.cpp) は地図作成後、まだ設定されていない表示項目の初期値を登録します。`xmin`、`xmax`、`ymin`、`ymax` は地図の境界、`xdiff` と `ydiff` は幅と高さです。`""` は空文字列を示します。
+
+After building the map, [AppSim](../../solver/AppSim.cpp) fills unset display settings. `xmin`, `xmax`, `ymin` and `ymax` are map bounds. `xdiff` and `ydiff` are the width and height. `""` denotes the empty string.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `VIS_VIEW_SIZE` | Numeric | `xdiff / 2 or ydiff / 2` | 表示中心から端までの距離。地図の長辺の半分 [m] | Center-to-edge distance, half the longer map dimension [m] |
+| `VIS_VIEW_CENTER_X` | Numeric | `(xmax + xmin) / 2.0` | 表示中心の X 座標 [m] | View center X [m] |
+| `VIS_VIEW_CENTER_Y` | Numeric | `(ymax + ymin) / 2.0` | 表示中心の Y 座標 [m] | View center Y [m] |
+| `VIS_VIEW_CENTER_Z` | Numeric | `0` | 表示中心の Z 座標 [m] | View center Z [m] |
+| `VIS_VIEW_DIRECTION_X` | Numeric | `0` | 視線方向の X 成分 | View direction X |
+| `VIS_VIEW_DIRECTION_Y` | Numeric | `0` | 視線方向の Y 成分 | View direction Y |
+| `VIS_VIEW_DIRECTION_Z` | Numeric | `1` | 視線方向の Z 成分 | View direction Z |
+| `VIS_VIEW_UPVECTOR_X` | Numeric | `0` | 上方向ベクトルの X 成分 | Up vector X |
+| `VIS_VIEW_UPVECTOR_Y` | Numeric | `1` | 上方向ベクトルの Y 成分 | Up vector Y |
+| `VIS_VIEW_UPVECTOR_Z` | Numeric | `0` | 上方向ベクトルの Z 成分 | Up vector Z |
+| `VIS_SHOW_ANALOG_CLOCK` | Flag | `false` | アナログ時計の表示 | Show analog clock |
+| `VIS_CLOCK_START_HOUR` | Numeric | `0` | 時計の開始時刻の時 † | Clock start hour † |
+| `VIS_CLOCK_START_MINUTE` | Numeric | `0` | 時計の開始時刻の分 † | Clock start minute † |
+| `VIS_TEXTURE_DIR` | String | `D/texture/` | 背景画像のディレクトリ | Background image directory |
+| `VIS_BACKGROUND_TEXTURE_FILE` | String | `map.jpg` | 背景画像のファイル名 | Background image filename |
+| `VIS_BACKGROUND_TEXTURE_XMIN` | Numeric | `-100.0` | 背景画像の最小 X 座標 [m] | Minimum background X [m] |
+| `VIS_BACKGROUND_TEXTURE_XMAX` | Numeric | `100.0` | 背景画像の最大 X 座標 [m] | Maximum background X [m] |
+| `VIS_BACKGROUND_TEXTURE_YMIN` | Numeric | `-100.0` | 背景画像の最小 Y 座標 [m] | Minimum background Y [m] |
+| `VIS_BACKGROUND_TEXTURE_YMAX` | Numeric | `100.0` | 背景画像の最大 Y 座標 [m] | Maximum background Y [m] |
+| `VIS_BACKGROUND_CREDIT_STRING` | String | `""` | 背景画像の出典表示 | Background credit text |
+
+### GUI が管理する項目 / GUI-managed values
+
+次の項目は描画時に参照され、GUI の操作で設定されます。`GUI` は表示側が値を管理する印です。`init.txt` での指定は保証されません。
+
+Drawing code reads the following values from the GUI controls. `GUI` marks values managed by those controls. Overrides through `init.txt` are unreliable.
+
+| キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
+|---|---|---|---|---|
+| `VIS_SIMPLE_MAP` | Flag | `GUI` | 簡略地図表示 | Show simplified map |
+| `VIS_NO_MAP` | Flag | `GUI` | 地図を非表示 | Hide map |
+| `VIS_SIGNAL` | Flag | `GUI` | 信号表示 | Show signals |
+| `VIS_INTER_ID` | Flag | `GUI` | 交差点 ID 表示 | Show intersection IDs |
+| `VIS_LANE_INTER` | Flag | `GUI` | 交差点内車線の表示 | Show intersection lanes |
+| `VIS_LANE_SECTION` | Flag | `GUI` | 単路部車線の表示 | Show section lanes |
+| `VIS_LANE_ID` | Flag | `GUI` | 車線 ID 表示 | Show lane IDs |
+| `VIS_CONNECTOR_ID_MODE` | Numeric | `GUI` | コネクタ ID の表示方法 | Connector ID display mode |
+| `VIS_CS_ID` | Flag | `GUI` | 充電施設 ID 表示 | Show station IDs |
+| `VIS_CS_VALUE` | Flag | `GUI` | 充電施設の瞬時充電量表示 | Show instantaneous charge at stations |
+| `VIS_VEHICLE_ID` | Flag | `GUI` | 車両 ID 表示 | Show vehicle IDs |
+| `VIS_VEHICLE_SOC` | Flag | `GUI` | 車両の充電率表示 | Show vehicle state of charge |
+| `VIS_VEHICLE_COLOR_MODE` | Numeric | `GUI` | 車両の色分け方法 | Vehicle coloring mode |
+| `VIS_VELOCITY_COLOR_MODE` | Numeric | `GUI` | 速度による色分け方法 | Speed coloring mode |
+| `VIS_VELOCITY_RATE_THRESHOLD` | Numeric | `GUI` | 速度比の色分け閾値 | Speed ratio color threshold |
+| `VIS_ROUTING_LINK_PROP_MODE` | Numeric | `GUI` | 経路探索リンクの属性表示方法 | Routing link property display mode |
+| `VIS_ROUTING_NODE_PROP_MODE` | Numeric | `GUI` | 経路探索ノードの属性表示方法 | Routing node property display mode |
+| `VIS_PEDESTRIAN_ID` | Flag | `GUI` | 歩行者 ID 表示 | Show pedestrian IDs |
+| `VIS_PEDESTRIAN_VELOCITY` | Flag | `GUI` | 歩行者速度表示 | Show pedestrian speed |
+| `VIS_SUBNETWORK` | Flag | `GUI` | 歩行者用サブネットワーク表示 | Show pedestrian subnetwork |
+| `VIS_SUBSECTION_ID` | Flag | `GUI` | サブセクション ID 表示 | Show subsection IDs |
+| `VIS_SUBSECTION_SHAPE` | Flag | `GUI` | サブセクションの形状表示 | Show subsection geometry |
