@@ -10,6 +10,12 @@ Run from the repository root. Build the C++ unit tests explicitly. The simulatio
 
 Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failure` from the build directory. In plain and hierarchical A*, `astar-queue` lowers 20 to 5 among 10, 20, 30, 40 and expects 5 first. It exercises repeated decreases, FIFO ties, obsolete entries and transfers between ranks. The two network tests compare path costs with independent physical measurements.
 
+### EVの電池収支 / EV energy balance
+
+ビルド後に `ctest -R '^ev-energy$' --output-on-failure` をビルドディレクトリで実行する。100/200 msでの100 m走行、平坦路の加減速、上り・下りと停止の車輪仕事をJで検証する。充電費用試験では、選択直前の各車の残量から2口の解放時刻と後続車の待ち時間を算出する。
+
+Run `ctest -R '^ev-energy$' --output-on-failure` in the build directory. The test checks wheel work in joules for 100 m at 100/200 ms, acceleration, braking, grades and rest. The charging-cost test derives release times for both ports and the following EV's wait from battery levels immediately before selection.
+
 ### 充電の一括試験 / Charging suite
 
 Python 3.7以上を用意し、リポジトリのルートから実行する。通常のビルドでは `BUILD_TESTING` は無効。以下の設定では推定値・費用・道路観測・急速CSの通過と到着・同時入退庫・実績時刻を検証する。
@@ -258,9 +264,9 @@ The fast-station wait is the time in seconds until a new arrival at the back of 
 
 Use `CSNodeBase::chargingDurationSeconds(capacityJ, startJ, targetJ, powerKW)` to compare targets without changing a vehicle. From 10 kWh at 60 kW, trials with targets of 15, 40 and 15 kWh take 300, 1,800 and 300 seconds respectively.
 
-`normal_charging.py` はData1の1→3で収容1・100・200台を比較する。260秒以内に充電完了を確認できるよう、試験用に電池を0.5 kWhとする。滞在時間はトリップ出力の第4列から第6列を引いた値で、入出庫処理を含む。給電できない場合は、実際の入庫がなく目的地に到着することを確認する。
+`normal_charging.py` はData1の1→3で収容1・100・200台を比較する。走行消費を含め600秒以内に充電完了を確認できるよう、試験用に電池を1 kWhとする。滞在時間はトリップ出力の第4列から第6列を引いた値で、入出庫処理を含む。給電できない場合は、実際の入庫がなく目的地に到着することを確認する。
 
-`normal_charging.py` compares capacities of 1, 100 and 200 on Data1 from 1 to 3. A synthetic 0.5 kWh battery allows completion within 260 seconds. Dwell time is trip column 4 minus column 6, including entry and exit processing. With no service, verify arrival without a charging visit.
+`normal_charging.py` compares capacities of 1, 100 and 200 on Data1 from 1 to 3. A 1 kWh battery allows completion within 600 seconds including energy used on approach. Dwell time is trip column 4 minus column 6, including entry and exit processing. With no service, verify arrival without a charging visit.
 
 `fast_charging.py` はData3の16と10の間に急速CS 19を追加する。0→4、シード107、COST戦略で最初の選択を調べる。60 kWの空き口があるとき、充電時間の重みが0・1なら19、6なら直行となる。出力0なら重み0でも直行する。ログの `ChgTime` は重みを掛けた後の値である。
 

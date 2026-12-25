@@ -1,4 +1,6 @@
 #include "../AppCalc.hpp"
+#include "../CSNodeFast.hpp"
+#include <iomanip>
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
@@ -118,11 +120,30 @@ namespace
     private:
         bool prepareChargingWait()
         {
-            auto* station = _simulator->roadMap()->intersection("000012");
+            auto* station = dynamic_cast<CSNodeFast*>(
+                _simulator->roadMap()->intersection("000012"));
             auto& clock = getTimeManager();
             std::set<std::string> seen;
+            std::vector<double> snapshot;
             while (station && clock.time() < getGVManager().getMaxTime())
             {
+                // Capture the energy available before the decision step. The
+                // first two vehicles occupy ports, and the third is waiting.
+                if (seen.size() == 4)
+                {
+                    snapshot.clear();
+                    for (const auto* queued : station->waitingVehicles())
+                    {
+                        snapshot.push_back(queued->batteryRemain());
+                    }
+                    for (auto* vehicle : getObjectManager().vehicles())
+                    {
+                        if (vehicle->id() == "000003")
+                        {
+                            snapshot.push_back(static_cast<VehicleEV*>(vehicle)->batteryRemain());
+                        }
+                    }
+                }
                 if (!_simulator->run(clock.time() + clock.unit()))
                 {
                     return false;
@@ -132,6 +153,16 @@ namespace
                 for (auto* vehicle : getObjectManager().vehicles())
                 {
                     auto* ev = dynamic_cast<VehicleEV*>(vehicle);
+                    if (ev && ev->id() == "000003" && ev->targetCS())
+                    {
+                        std::cerr << "ENERGY_J" << std::setprecision(15);
+                        for (double energy : snapshot)
+                        {
+                            std::cerr << " " << energy;
+                        }
+                        std::cerr << std::endl;
+                        return snapshot.size() == 4;
+                    }
                     if (!ev || !seen.insert(ev->id()).second)
                     {
                         continue;
@@ -140,11 +171,10 @@ namespace
                     const double soc = seen.size() == 1 ? 0.62 : 0.78;
                     ev->addBatteryRemain(soc * body->batteryCapacityWs() - ev->batteryRemain());
                     ev->setRunningToCharge(true);
-                    if (seen.size() == 4)
+                    if (seen.size() < 4)
                     {
-                        return true;
+                        ev->setTargetCS(station);
                     }
-                    ev->setTargetCS(station);
                 }
             }
             return false;
