@@ -6,6 +6,9 @@
 #define __VEHICLE_EV_BODY_PROPERTY_HPP__
 
 #include "VehicleBodyProperty.hpp"
+#include <memory>
+
+namespace ev_energy { struct Drivetrain; }
 
 // EV用の車種属性 [EV]
 struct VehicleEVBodyProperty : public VehicleBodyProperty
@@ -13,7 +16,7 @@ struct VehicleEVBodyProperty : public VehicleBodyProperty
 public:
     VehicleEVBodyProperty() = default;
 
-    ~VehicleEVBodyProperty() = default;
+    ~VehicleEVBodyProperty() override = default;
 
 private:
     /// 重量[kg]（車体重量+乗員重量）
@@ -29,6 +32,7 @@ private:
     double _coeffRollingFriction {};
     /// 機械効率 η
     double _mechanicalLoss {};
+    std::shared_ptr<const ev_energy::Drivetrain> _drivetrain;
     /// 最終減速比 G
     double _finalGearRatio {};
 
@@ -83,6 +87,13 @@ public:
       return _mechanicalLoss;
     }
 
+    const ev_energy::Drivetrain* drivetrain() const { return _drivetrain.get(); }
+
+    void setDrivetrain(const std::shared_ptr<const ev_energy::Drivetrain>& spec)
+    {
+      _drivetrain = spec;
+    }
+
     double finalGearRatio() const
     {
       return _finalGearRatio;
@@ -103,6 +114,7 @@ public:
       _coeffDrag = coeffDrag;
       _coeffRollingFriction = coeffRollingFriction;
       _mechanicalLoss = mechanicalLoss;
+      _drivetrain.reset();
       _finalGearRatio = finalGearRatio;
     }
 

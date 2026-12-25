@@ -333,6 +333,7 @@ set(MATES_COMMON_SRCS
   tram/VehicleTram.cpp
 
   # EV-related [EV]
+  EVDrivetrain.cpp
   VehicleEV.cpp
   VehicleEVRouting.cpp
   VehicleEVActor.cpp
@@ -496,6 +497,10 @@ if(BUILD_MATES_CALC)
     add_charging_scenario(charging-routes)
     add_charging_scenario(ev-wltc)
     set_tests_properties(ev-wltc PROPERTIES LABELS "short;charging;energy" TIMEOUT 60)
+    add_test(NAME ev-downhill
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/ev_downhill.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(ev-downhill PROPERTIES LABELS "short;energy" TIMEOUT 120)
     add_test(NAME charging-feasibility
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
               $<TARGET_FILE:advmates-calc>)

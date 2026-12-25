@@ -120,7 +120,7 @@ public:
           _bodyColorR(bodyColorR),
           _bodyColorG(bodyColorG),
           _bodyColorB(bodyColorB) {};
-    ~VehicleTypeProperty() {};
+    virtual ~VehicleTypeProperty() = default;
 
     /**
      * @~japanese 車体サイズをまとめてポインタとして取得する

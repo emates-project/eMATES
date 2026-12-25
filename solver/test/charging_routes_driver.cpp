@@ -13,6 +13,7 @@
 #include "../Section.hpp"
 #include "../Simulator.hpp"
 #include "../TimeManager.hpp"
+#include "../VehicleBehavior.hpp"
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
 #include "../VehicleEVEnergy.hpp"
@@ -47,11 +48,11 @@ namespace
             }
             if (mode.compare(0, 4, "aux-") == 0)
             {
-                return checkRouteBudget(std::stoi(mode.substr(4)), false);
+                return checkRouteBudget(std::stoi(mode.substr(4)), mode);
             }
-            if (mode == "usable")
+            if (mode == "usable" || mode == "drivetrain")
             {
-                return checkRouteBudget(2000, true);
+                return checkRouteBudget(2000, mode);
             }
             if (mode == "cache" || mode == "cache-via")
             {
@@ -82,12 +83,13 @@ namespace
         }
 
     private:
-        bool checkRouteBudget(int watts, bool checkUsable)
+        bool checkRouteBudget(int watts, const std::string& mode)
         {
             charging_test::TypeGenerator generator;
             struct Probe : VehicleEV
             {
                 using VehicleEV::_checkRouteEnergy;
+                void cruise() { _behavior.setVelocity(0.01); }
             } ev;
             generator._setVehicleBodyAttributes(&ev, VehicleType(VehicleCategory::EV, 1));
 
@@ -104,7 +106,7 @@ namespace
             route.addIntersections(path);
             const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
             double reserveJ = 0;
-            if (checkUsable)
+            if (mode == "usable")
             {
                 constexpr double usableJ = 54 * charging_test::joulesPerKWh;
                 if (body.nominalBatteryCapacityWs() != 60 * charging_test::joulesPerKWh
@@ -122,8 +124,13 @@ namespace
             }
             const double ms = getTimeManager().unit();
             const double workJ = ev_energy::wheelWork(body, 0.01, 0, 0, ms).totalJ();
+            ev.cruise();
+            // The synthetic DRIVE grid at 36 km/h spans 0.55 to 0.75 over
+            // 0 to 4 kW. Use wheel J/ms, independently of the table reader.
+            const double efficiency = mode == "drivetrain"
+                ? 0.55 + 0.05 * (workJ / ms) : body.mechanicalLoss();
             const double stepJ = -ev.applyDrivingEnergy(workJ).deltaJ;
-            const double expectedJ = workJ / body.mechanicalLoss() + watts * ms / 1000;
+            const double expectedJ = workJ / efficiency + watts * ms / 1000;
             if (!std::isfinite(stepJ) || std::abs(stepJ - expectedJ) > 1e-6)
             {
                 return false;

@@ -12,6 +12,10 @@ Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failur
 
 ### EVの電池収支 / EV energy balance
 
+[#258 駆動・回生特性 / Drivetrain maps](../../doc/ev-drivetrain.md) — ビルド先で `ctest -R '^(ev-energy|ev-wltc|ev-downhill|charging-routes)$' --output-on-failure` を実行する。合成表の節点・補間・端点、回生電力制限と電池上下限、補機相殺、経路の到達判定を検証する。WLTC相当走行では各刻みの内訳を独立に計算する。降坂試験は #53 の平坦路と3勾配を再現する。
+
+Run the four tests above from the build directory. They check knots, interpolation, clamping, recovery limits, battery bounds, auxiliary supply and route feasibility. The WLTC replay compares each component against independent equations at every step. The downhill test repeats the flat and three graded profiles from #53. All optional tables are synthetic.
+
 [#256 利用可能容量 / Usable capacity](../../doc/ev-battery.md) — `ev-energy` は上下限と20→80%の充電、`ev-wltc` は公称60 kWh・利用可能54 kWhでのSoC、`charging-routes` は予備量を含む到達判定の前後1 Jと走行結果を検査する。
 
 Run `ctest -R '^(ev-energy|ev-wltc|charging-routes)$' --output-on-failure` to check both bounds, 20–80% charging, WLTC SoC with 54 of 60 kWh usable, route feasibility at ±1 J around the reserve and trip output.
@@ -38,9 +42,9 @@ Run `ctest -R '^(ev-energy|ev-wltc|normal-charging|fast-charging|station-policy|
 
 Run `ctest -R '^ev-energy$' --output-on-failure` in the build directory. The test checks wheel work in joules for 100 m at 100/200 ms, acceleration, braking, grades and rest. The charging-cost test derives release times for both ports and the following EV's wait from battery levels immediately before selection.
 
-同じ試験で50 kWhの電池の上限と下限、SoC再読取り、充電口からの実受入量、補機負荷と回生の収支も照合する。補機の既定負荷2,000 Wは、従来の100 msあたり200 Jを維持するための換算値で、実車の定格を示す値ではない。走行中のステップごとに計上し、CS待機中と充電中は従来どおり対象外とする。回生は車輪仕事が負の場合だけ対象とし、加速度0では回生率の極限値0を使う。
+同じ試験で50 kWhの電池の上限と下限、SoC再読取り、充電口からの実受入量、補機負荷と回生の収支も照合する。補機の既定負荷2,000 Wは、従来の100 msあたり200 Jを維持するための換算値で、実車の定格を示す値ではない。走行中のステップごとに計上し、CS待機中と充電中は従来どおり対象外とする。車輪仕事が負の場合だけ回生を計算する。回生効率表を省略すると、加速度0で回生率は0となる。
 
-The same test checks both limits of a 50 kWh battery, repeated SoC reads, accepted station energy and the balance of accessories and regeneration. The default 2,000 W preserves the former 200 J per 100 ms and is a compatibility setting, not a measured rating. It applies to driving steps, excluding queuing and charging as before. Recovery applies only to negative wheel work and uses the limiting rate of zero at zero acceleration.
+The same test checks both limits of a 50 kWh battery, repeated SoC reads, accepted station energy and the balance of accessories and regeneration. The default 2,000 W preserves the former 200 J per 100 ms. It applies to driving steps, excluding queuing and charging as before. Recovery applies only to negative wheel work. Without a recovery efficiency table, the rate at zero acceleration is zero.
 
 ### 充電の一括試験 / Charging suite
 

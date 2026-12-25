@@ -7,6 +7,9 @@
 
 #include "VehicleEVAuxiliary.hpp"
 #include "VehicleTypeProperty.hpp"
+#include <memory>
+
+namespace ev_energy { struct Drivetrain; }
 
 // EV用の車種属性 [EV]
 struct VehicleEVTypeProperty : public VehicleTypeProperty
@@ -22,6 +25,7 @@ private:
 public:
     double usableBatteryCapacityWs;
     ev_energy::AuxiliaryPower auxiliaryPower;
+    std::shared_ptr<const ev_energy::Drivetrain> drivetrain;
 
     VehicleEVTypeProperty(
         // VehicleTypeと共通
@@ -50,7 +54,7 @@ public:
         _mechanicalLoss(mechanicalLoss),
         _finalGearRatio(finalGearRatio),
         usableBatteryCapacityWs(batteryCapacityWs) {};
-    ~VehicleEVTypeProperty() = default;
+    ~VehicleEVTypeProperty() override = default;
 
 public:
     double nominalBatteryCapacityWs() const { return _nominalBatteryCapacityWs; }

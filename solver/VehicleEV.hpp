@@ -6,6 +6,7 @@
 #define __VEHICLE_EV_HPP__
 
 #include "Vehicle.hpp"
+#include "EVDrivetrain.hpp"
 #include "VehicleEVAuxiliary.hpp"
 
 // [EV]
@@ -65,6 +66,7 @@ protected:
   /// 充電残量[Wsec]
   double _batteryRemain {0};
   BatteryChange _lastBatteryChange {};
+  ev_energy::DrivingEnergy _lastDrivingEnergy;
 
   /// 初期充電率
   double _initialSOC {0};
@@ -196,7 +198,8 @@ public:
   // Battery Characteristics
   double BC();
 
-  /// 回生率を返す
+  // 互換式の回生率。特性表を使った収支は lastDrivingEnergy() で取得する。
+  // Legacy acceleration factor. See lastDrivingEnergy() for mapped results.
   double regenerativeRate() const;
 
   void setSwapTime(int time)
@@ -229,6 +232,7 @@ public:
 
   // 車輪仕事から電池の実増減を求める / Update the battery from wheel work [J].
   BatteryChange applyDrivingEnergy(double workJ);
+  const ev_energy::DrivingEnergy& lastDrivingEnergy() const { return _lastDrivingEnergy; }
 
   //--------------------------------------------------
   // 挙動・行動関連
