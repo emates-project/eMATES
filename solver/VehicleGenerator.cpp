@@ -460,7 +460,7 @@ void VehicleGenerator::_activatePresentGTCells()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 現在時刻で有効なセルを抽出する
     // Extract valid cells at present time
-    vector<const GeneratingTableCell*> activeGTCells;
+    vector<GeneratingTableCell*> activeGTCells;
     _table.extractActiveGTCells(activeGTCells);
     _defaultTable.extractActiveGTCells(activeGTCells);
     _groupedTable.extractActiveGTCells(activeGTCells);
@@ -470,7 +470,7 @@ void VehicleGenerator::_activatePresentGTCells()
     // Find vehicle generation time for all extracted cells
     for (auto itr : activeGTCells)
     {
-        _determineNextTimeOfGeneration(itr->begin(), itr);
+        _determineNextTimeOfGeneration(itr);
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -483,7 +483,7 @@ void VehicleGenerator::_activatePresentGTCells()
      *   But if the flag DEBUG_FLAG_GEN_FIXED_VEHICLE_ALL_AT_ONCE is on,
      *   extract all cells regardless of present time.
      */
-    vector<const GeneratingTableCell*> activeFixedGTCells;
+    vector<GeneratingTableCell*> activeFixedGTCells;
     if ((AppMates::getGVManager().getFlag(
             "DEBUG_FLAG_GEN_FIXED_VEHICLE_ALL_AT_ONCE")))
     {
@@ -501,77 +501,16 @@ void VehicleGenerator::_activatePresentGTCells()
 }
 
 //==============================================================================
-bool VehicleGenerator::_determineNextTimeOfGeneration(
-    ulint startTime, const GeneratingTableCell* cell)
+bool VehicleGenerator::_determineNextTimeOfGeneration(GeneratingTableCell* cell)
 {
-    if (cell->volume() < 1.0e-3)
-    {
-        return false;
-    }
-
-    // 平均発生時間間隔 [ms]
-    // Mean generation time interval [ms]
-    double meanInterval = (60.0 * 60.0 * 1000.0) / (cell->volume());
-
-    // 発生時間間隔 [ms]
-    // Generation time interval [ms]
-    ulint interval;
-
-    // 等間隔で車両を生成する場合
-    // In the case of generating vehicles at equal intervals
-    if (AppMates::getGVManager().getFlag("FLAG_GEN_VEHICLE_EQUAL_INTERVAL"))
-    {
-        if (cell->numGeneratedVehicles() == 0)
-        {
-            /*
-             * このセルによって初めて車両が生成される場合
-             *   たとえば発生交通量が1 veh./h の場合は30分で最初の1台を発生
-             *   させる．
-             *
-             * If this cell generates a vehicle for the first time
-             *   For example, if the generation volume is 1 veh./h, generate
-             *   the first vehicle at 30 min.
-             */
-            interval = ceil(meanInterval / 2.0);
-        }
-        else
-        {
-            /*
-             * このセルによってすでに車両が生成されている場合
-             *   たとえば発生交通量が1 veh.h の場合は60分間隔で車両を発生
-             *   させる．
-             *
-             * If this cell already generated a vehicle
-             *   For example, if the generation volume is 1 veh./h, generate
-             *   vehicles every 60 mins.
-             */
-            interval = ceil(meanInterval);
-            interval += AppMates::getTimeManager().unit()
-                - interval % AppMates::getTimeManager().unit();
-        }
-    }
-
-    // 車両発生間隔を確率的に決定する場合
-    // In the case of determining vehicle generation intervals stochastically
-    else
-    {
-        interval = ceil(-meanInterval * log(1 - _rng.uniform()));
-        interval += AppMates::getTimeManager().unit()
-            - interval % AppMates::getTimeManager().unit();
-    }
-
-    // 発生時刻 [ms]
-    // Time of generation [ms]
-    ulint nextTime = startTime + interval;
-
-    if (nextTime <= cell->end())
+    if (cell->scheduleNext(
+            AppMates::getGVManager().getFlag("FLAG_GEN_VEHICLE_EQUAL_INTERVAL"), _rng))
     {
 #ifdef _OPENMP
         omp_set_lock(&_lock);
 #endif //_OPENMP
-        GeneratingQueueKey key(nextTime, cell->id());
+        GeneratingQueueKey key(cell->scheduledTime(), cell->id());
         _generatingQueue.insert(make_pair(key, cell));
-        const_cast<GeneratingTableCell*>(cell)->incrementGeneratedVehicles();
 #ifdef _OPENMP
         omp_unset_lock(&_lock);
 #endif //_OPENMP
@@ -602,24 +541,22 @@ bool VehicleGenerator::_determineFixedTimeOfGeneration(
 //==============================================================================
 void VehicleGenerator::_generateVehiclesFromQueue()
 {
-    // 現在のステップで車両を発生させるGeneratingTableCell
-    // GeneratingTableCell generating a vehicle at the present step
-    vector<const GeneratingTableCell*> validCells;
-    _extractValidCellFromEventQueue(_generatingQueue, validCells, false);
-    if (validCells.empty())
+    // 次の発生予定も同じステップに入る場合があるので毎回先頭を確認する．
+    // A successor may be due in the same step. Drain events in time and row order.
+    const ulint now = AppMates::getTimeManager().time();
+    while (!_generatingQueue.empty() && _generatingQueue.begin()->first.time() <= now)
     {
-        return;
-    }
-    for (unsigned int i = 0; i < validCells.size(); i++)
-    {
+        auto* cell = _generatingQueue.begin()->second;
+        _generatingQueue.erase(_generatingQueue.begin());
+
         //--------------------------------------------------------------
         // 車両の生成
         // Generate vehicle
-        Vehicle* newVehicle = _generateVehicleFromGTCell(validCells[i]);
+        Vehicle* newVehicle = _generateVehicleFromGTCell(cell);
         if (!newVehicle)
         {
             cerr << "ERROR: cannot generate vehicle at "
-                 << validCells[i]->origin() << endl;
+                 << cell->origin() << endl;
             exit(EXIT_FAILURE);
         }
 
@@ -650,8 +587,7 @@ void VehicleGenerator::_generateVehiclesFromQueue()
         //--------------------------------------------------------------
         // 次の発生時刻の決定
         // Determine next time of generation
-        _determineNextTimeOfGeneration(
-            AppMates::getTimeManager().time(), validCells[i]);
+        _determineNextTimeOfGeneration(cell);
     }
 }
 

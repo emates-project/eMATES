@@ -42,6 +42,16 @@ python3 -B solver/test/station_passage.py build-tests/solver/advmates-calc -v
 
 Use columns 6–8 of `vehicleTrip.txt` for entry, allocation and departure (ms). Verify exact FIFO start times from actual port releases. Allow two steps for handoff and rounding of service, and one pre-action step plus two per preceding queued EV for waiting. Cases cover 200 ms, 100 ms, swapped initial needs on the first two ports and a five-second outage after all arrivals. When comparing forecasts, subtract that outage from service for the first two EVs and from waiting for the other three.
 
+### 発生予定と実出発 / Scheduled demand and departures
+
+`BUILD_TESTING=ON` のビルド先で `ctest -L generation -V` を実行する。`generation-schedule` は Data1 の流入検出器で発生ステップと実出発を区別し、300・600・700・900台/時の初回半間隔と全予定時刻を検証する。短い発生窓では終了時刻ちょうどの予定、同じステップの複数台、固定表と出発待ちも確認する。
+
+Run `ctest -L generation -V` in a build with `BUILD_TESTING=ON`. The short `generation-schedule` test distinguishes generation from road entry using the Data1 inflow monitor. It checks the first half gap and every scheduled step at 300, 600, 700 and 900 veh/h. Short windows cover an inclusive end, multiple vehicles per step, fixed departures and origin queues.
+
+別枠の `generation-statistics` は100・200 ms刻みで300・900・1800台/時の各条件につき128シード、各1時間分の発生予定を集計する。道路への流入制約は含めず、ポアソン平均の99.9%信頼区間（正規近似）を表示する。
+
+The separate `generation-statistics` test samples 128 one-hour schedules per condition at 100 and 200 ms for 300, 900 and 1800 veh/h. It excludes road capacity constraints and reports approximate 99.9% confidence intervals for the Poisson mean using a normal approximation.
+
 ### 充電先と必須経由地 / Charging stops and mandatory waypoints
 
 `charging-test` は O→W→D に充電先Aを追加し、次の交差点YでBに変更すると Y→B→W→D、取消時は Y→W→D になることを確認する。必須のCS訪問、同一地点への再訪、通過済みの経由地を区別する。提案の作成は当初のOD、通過位置、走行中の経路を変更しない。

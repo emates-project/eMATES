@@ -466,6 +466,19 @@ if(BUILD_MATES_CALC)
     add_test(NAME ev-energy COMMAND ev-energy-test)
     set_tests_properties(ev-energy PROPERTIES LABELS "short;charging;energy" TIMEOUT 30)
 
+    add_test(NAME generation-schedule
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/generation_schedule.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(generation-schedule PROPERTIES LABELS "short;generation" TIMEOUT 240)
+
+    add_executable(generation-statistics-test test/generation_statistics.cpp)
+    target_link_libraries(generation-statistics-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(generation-statistics-test)
+    UseModules_target_link_libraries_for_xsadd(generation-statistics-test)
+    UseModules_target_link_libraries_for_zlib(generation-statistics-test)
+    add_test(NAME generation-statistics COMMAND generation-statistics-test)
+    set_tests_properties(generation-statistics PROPERTIES LABELS "statistics;generation" TIMEOUT 60)
+
     function(add_charging_scenario name)
       string(REPLACE "-" "_" script "${name}")
       add_executable(${name}-driver ${MATES_CALC_SRCS} test/${script}_driver.cpp)

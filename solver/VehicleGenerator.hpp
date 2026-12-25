@@ -82,7 +82,7 @@ public:
 
     //==================================================================
 public:
-    GeneratingQueueKey(ulint time, ulint cellId) : _time(time), _cellId(cellId)
+    GeneratingQueueKey(long double time, ulint cellId) : _time(time), _cellId(cellId)
     {
     }
     ~GeneratingQueueKey() {}
@@ -92,7 +92,7 @@ private:
      * @~japanese 車両発生時刻
      * @~english  Vehicle generation time
      */
-    const ulint _time;
+    const long double _time;
 
     /**
      * @~japanese GeneratingTableCellの識別番号
@@ -107,7 +107,7 @@ private:
      */
     ///@{
 public:
-    ulint time() const
+    long double time() const
     {
         return _time;
     }
@@ -347,7 +347,6 @@ protected:
      * 単位時間あたりの車両発生台数がポアソン分布に従うことを仮定する．
      * このとき，車両発生の時間間隔は指数分布にしたがう．
      *
-     * @param startTime 時間間隔の基準となる時刻
      * @param cell 処理する対象のGeneratingTableCell
      * @return 有効な時刻を設定したかどうか
      *
@@ -360,12 +359,10 @@ protected:
      * a Poisson distribution. At this time, the time interval between
      * vehicle generations follows an exponential distribution.
      *
-     * @param startTime Base time for time interval
      * @param cell GeneratingTableCell to process
      * @return Whether a valid time has been set
      */
-    bool _determineNextTimeOfGeneration(
-        ulint startTime, const GeneratingTableCell* cell);
+    bool _determineNextTimeOfGeneration(GeneratingTableCell* cell);
 
     /**
      * @~japanese
@@ -837,7 +834,7 @@ private:
      * GeneratingTableCell ID number>, the value is the corresponding
      * GeneratingTableCell.
      */
-    std::multimap<GeneratingQueueKey, const GeneratingTableCell*>
+    std::multimap<GeneratingQueueKey, GeneratingTableCell*>
         _generatingQueue;
 
     /**
