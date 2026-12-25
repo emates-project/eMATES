@@ -1,0 +1,124 @@
+# advmates-calc のコマンドライン引数 / Command-line options for advmates-calc
+
+[実行例 / Quick start](quickstart.md) · [設定と既定値 / Settings and defaults](settings.md) · [共通の引数処理 / Shared parser](../../solver/AppMates.cpp) · [計算版 / Batch solver](../../solver/AppCalc.cpp)
+
+この表は引数の定義と処理を照合したものです。`--help` は一部の項目だけを表示します。`—` は値を取らないオプションです。値の欄がある場合は、オプションに続けて値を1つ指定します。大文字と小文字は区別されます。
+
+These tables match the option declarations to their handlers. `--help` lists a subset. A dash (—) means the option takes no value. Otherwise supply one argument after the option. Case matters.
+
+- `calc` は計算版が処理します。`sim` は可視化版のみ、`unused` は定義があっても処理がありません。<br>
+  `calc` indicates a batch handler. `sim` applies only to the visualizer. `unused` marks a registered spelling with no handler.
+- `USE_MINGW` ビルドで利用できるのは短い形式だけです。未知の引数や値の不足を報告せず計算が進むことがあります。設定値を確認してください。<br>
+  Builds with `USE_MINGW` support only short options. Unknown options and missing arguments may pass without a diagnostic. Check the effective settings.
+- `-d` と `-q` は `init.txt` の読込前、通常の引数は読込後に処理されます。同じ段階で同じ設定を変更する場合は後の指定が優先されます。<br>
+  `-d` and `-q` are processed before `init.txt`. Most other options apply afterward. Within a pass the last assignment to a given setting wins.
+
+## 実行条件 / Run control
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `-h`, `-H`, `--help` | — | calc | 短いヘルプを表示して終了 | Print brief help and exit |
+| `-d`, `-D` | `path` | calc | データの入出力ディレクトリ。作業ディレクトリの dataPath.txt より優先 | Data directory for input and output. Overrides dataPath.txt in the working directory |
+| `-r`, `-R` | `seed` | calc | 乱数の種を符号なし整数で指定 | Set the random seed to an unsigned integer |
+| `-t`, `-T`, `--time` | `ms` | calc | 終了時刻を正の整数 [ms] で指定。既定は 3600000 | Set the end time in positive integer milliseconds. Default 3600000 |
+| `-c`, `-C`, `--num-cores` | `threads` | calc | OpenMP のスレッド数。0 以下で自動、利用可能なプロセッサ数が上限 | OpenMP threads. Nonpositive selects automatic. Capped at the available processor count |
+| `--num-loops` | `runs` | calc | 反復回数を正の整数で指定。初回は result/、以降は result2/ などに出力 | Positive integer loop count. Output goes to result/, result2/ and so on |
+| `-Q`, `--verbose` | — | calc | 詳細表示を有効化 | Enable verbose output |
+| `-q`, `--no-verbose` | — | calc | 詳細表示を早期に無効化。後から設定で再有効化可能 | Disable verbose output early. Later settings can re-enable it |
+| `--more-verbose` | — | calc | 詳細表示と追加情報をともに有効化 | Enable verbose output and additional details |
+
+### ヘルプとの違い / Differences from help
+
+- `-t` は値を取ります。既定の時間刻みは 100 ms です。正確な終了時刻には刻みの倍数を指定します。[実行ループ](../../solver/Simulator.cpp)は指定時刻以上になるまでステップを進めるため、端数は次のステップまで進みます。<br>
+  `-t` requires a value. The default time step is 100 ms. Use a multiple of the step for an exact end time. The [run loop](../../solver/Simulator.cpp) advances to the first step at or beyond the requested time.
+- 種を指定しない場合、`MATES_NDEBUG` が定義されていれば `std::random_device`、それ以外は 2 を使います。`--num-loops` は反復ごとに初期化するため、`-r` の値も毎回同じです。<br>
+  Without an explicit seed, the solver uses `std::random_device` when `MATES_NDEBUG` is defined and 2 otherwise. Each loop initializes the solver again and reuses any explicit `-r` value.
+- OpenMP 無効時は `-c` などを指定しても並列化されません。<br>
+  In a build without OpenMP, the thread count options have no effect.
+
+## 入力・交通需要・EV / Input, demand and EVs
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `--no-input-signal` | — | calc | 全交差点を無信号扱いにする | Treat all intersections as unsignalized |
+| `--no-input-vehicle` | — | calc | 車両発生表の読込を無効化。ランダム発生は独立 | Skip vehicle generation tables. Random generation remains independent |
+| `--no-generate-random-vehicle` | — | calc | 需要指定のない区間でランダムに車両を補わない | Disable random demand in unspecified periods |
+| `--generate-vehicle-equal-interval` | — | calc | 等間隔で車両を発生 | Generate vehicles at equal intervals |
+| `--random-od-factor` | `factor` | calc | ランダム発生交通量の倍率 | Scale random demand |
+| `--tabled-od-factor` | `factor` | calc | 表に記載された発生交通量の倍率 | Scale tabulated demand rates |
+| `--gen-ev` | — | calc | EV と充電施設を有効化。csList.txt が必要 | Enable EVs and charging stations. Requires csList.txt |
+| `--no-input-map` | — | calc | 地図読込を無効化。現状は初期化に失敗 | Skip map input. Initialization currently fails |
+| `--no-input` | — | calc | 地図・信号・車両発生表の読込を無効化。現状は初期化に失敗 | Skip the map, signals and vehicle generation tables. Initialization currently fails |
+
+`--no-input-signal` は信号機を設置せず、[無信号交差点として登録](../../solver/io/SignalBuilder.cpp)します。`--no-input-map` と `--no-input` は地図の代わりに使うサンプルシナリオが未実装のため終了します。
+
+`--no-input-signal` [registers unsignalized intersections](../../solver/io/SignalBuilder.cpp) and installs no signals. `--no-input-map` and `--no-input` terminate because the fallback sample scenario is unimplemented.
+
+## 時系列とトリップ / Time series and trips
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `-S`, `--output-timeline` | — | calc | 時系列の詳細と統計を有効化 | Enable detailed and aggregate time series |
+| `-s`, `--no-output-timeline` | — | calc | 時系列の詳細と統計を無効化 | Disable detailed and aggregate time series |
+| `--output-timeline-d` | — | calc | 車両・歩行者・信号の詳細を有効化 | Enable vehicle, pedestrian and signal details |
+| `--no-output-timeline-d` | — | calc | 車両・歩行者・信号の詳細を無効化 | Disable vehicle, pedestrian and signal details |
+| `--output-timeline-s` | — | calc | 時系列統計を有効化 | Enable aggregate time series |
+| `--no-output-timeline-s` | — | calc | 時系列統計を無効化 | Disable aggregate time series |
+| `--output-timeline-vehicle-d` | — | calc | 車両詳細を有効化 | Enable vehicle details |
+| `--no-output-timeline-vehicle-d` | — | calc | 車両詳細を無効化 | Disable vehicle details |
+| `--output-timeline-pedestrian-d` | — | calc | 歩行者詳細を有効化。歩行者機能使用時 | Enable pedestrian details with pedestrian support |
+| `--no-output-timeline-pedestrian-d` | — | calc | 歩行者詳細を無効化 | Disable pedestrian details |
+| `--output-timeline-signal-d` | — | calc | 信号詳細を有効化 | Enable signal details |
+| `--no-output-timeline-signal-d` | — | calc | 信号詳細を無効化 | Disable signal details |
+| `-L`, `--output-tripinfo` | — | calc | トリップ出力を有効化 | Enable trip output |
+| `-l`, `--no-output-tripinfo` | — | calc | トリップ出力を無効化 | Disable trip output |
+
+経路観測と EV 補機消費内訳は、`init.txt` で `FLAG_OUTPUT_ROUTE_OBSERVATIONS` と `FLAG_OUTPUT_EV_AUXILIARY` を個別に指定します。`-l` でもこれらの設定は変わりません。
+
+Use `FLAG_OUTPUT_ROUTE_OBSERVATIONS` and `FLAG_OUTPUT_EV_AUXILIARY` in `init.txt` for route observations and EV auxiliary energy details. `-l` leaves both settings unchanged.
+
+## 観測器 / Monitors
+
+ヘルプで観測器全体の指定と読める項目も、現状で切り替わるのは車両感知器の出力です。リンク交通流の指定は出力側が参照するキーと名前が異なり、流入と車列の指定は既に登録された値を上書きしません。これらの出力は `init.txt` で `FLAG_OUTPUT_LINK_FLOW_MONITOR_D`、`FLAG_OUTPUT_LINK_FLOW_MONITOR_S`、`FLAG_OUTPUT_INFLOW_MONITOR`、`FLAG_OUTPUT_CONVOY_MONITOR` を指定してください。
+
+Help describes broader monitor controls. Currently these switches toggle traffic counter output. The link flow switches write different keys from those read by the writer, and the inflow and convoy switches leave previously registered flags unchanged. For those outputs set `FLAG_OUTPUT_LINK_FLOW_MONITOR_D`, `FLAG_OUTPUT_LINK_FLOW_MONITOR_S`, `FLAG_OUTPUT_INFLOW_MONITOR` and `FLAG_OUTPUT_CONVOY_MONITOR` in `init.txt`.
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `-M`, `--output-monitor` | — | calc | 車両感知器の詳細と統計を有効化 | Enable detailed and aggregate traffic counter output |
+| `-m`, `--no-output-monitor` | — | calc | 車両感知器の詳細と統計を無効化 | Disable detailed and aggregate traffic counter output |
+| `--output-monitor-d` | — | calc | 車両感知器の詳細を有効化 | Enable traffic counter details |
+| `--no-output-monitor-d` | — | calc | 車両感知器の詳細を無効化 | Disable traffic counter details |
+| `--output-monitor-s` | — | calc | 車両感知器の統計を有効化 | Enable traffic counter aggregates |
+| `--no-output-monitor-s` | — | calc | 車両感知器の統計を無効化 | Disable traffic counter aggregates |
+
+## 経路キャッシュとデバッグ / Route cache and debugging
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `--cache-routing-read` | — | calc | 経路キャッシュファイルを読み込む | Read the route cache file |
+| `--no-cache-routing-read` | — | calc | 経路キャッシュファイルの読込を無効化 | Skip reading the route cache file |
+| `--cache-routing-write` | — | calc | 経路キャッシュファイルを保存 | Save the route cache file |
+| `--no-cache-routing-write` | — | calc | 経路キャッシュファイルの保存を無効化 | Skip writing the route cache file |
+| `--cache-routing-size` | `entries` | calc | 経路キャッシュの保持件数を指定 | Set route cache capacity in entries |
+| `--cache-routing-probability` | `p` | calc | 経路キャッシュを利用する確率 [0, 1] | Set route cache lookup probability [0, 1] |
+| `--debug-ignore-yielding` | — | calc | 交差点での譲り合いを無効化 | Disable yielding at intersections |
+| `--debug-all-section-single-lane-each-side` | — | calc | すべての単路を片側1車線にする | Force one lane per direction on all sections |
+| `--debug-generate-fixed-vehicle-all-at-once` | — | calc | 発生時刻指定の車両を初回ステップにまとめて発生 | Generate all fixed-time vehicles at the first step |
+
+## 計算版で効果がない項目 / Options with no effect in the batch solver
+
+次の項目は引数一覧に登録されています。`-g` はヘルプの説明に対応する処理がありません。表示用の引数は[可視化版](../../solver/AppSim.cpp)で処理されます。
+
+The following spellings are registered. The action described for `-g` in help has no handler. Display options are handled by the [visualizer](../../solver/AppSim.cpp).
+
+| オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
+|---|---|---|---|---|
+| `-g`, `-G` | — | unused | 発生台数の出力は切り替わらない | No change to generation counter output |
+| `--output-cs-interval` | — | unused | 充電施設の区間出力を有効化する処理なし | No handler to enable station interval output |
+| `--no-output-cs-interval` | — | unused | 充電施設の区間出力を無効化する処理なし | No handler to disable station interval output |
+| `--view-size` | `size` | sim | 表示の大きさ | View size |
+| `--view-center` | `position` | sim | 表示の中心 | View center |
+| `--view-direction` | `vector` | sim | 視線の方向 | View direction |
+| `--view-upvector` | `vector` | sim | 表示の上方向 | Up vector |
+| `--show-analog-clock` | `HHMM` | sim | アナログ時計の表示と開始時刻の指定 | Request analog clock display and a start time |

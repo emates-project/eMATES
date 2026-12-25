@@ -10,6 +10,8 @@ eMATES simulates mobility and energy systems together. Use the same road network
 | --- | --- |
 | 最初の計算で充電と到着を確認する / Run an EV and verify its arrival | [EV 1台の実行例 / Single-EV quick start](doc/manual/quickstart.md) |
 | 道路網・需要・観測の例を選ぶ / Choose a traffic scenario | [配布サンプル / Examples](examples/README.md) |
+| 計算条件と既定値を確認する / Check options and defaults | [コマンドライン / CLI](doc/manual/cli.md) · [設定変数 / Settings](doc/manual/settings.md) |
+| 入力データを作る / Prepare scenario files | [入力ファイルと列定義 / Input file formats](doc/manual/inputs.md) |
 | CSの通過・費用・経路を設定する / Configure station passage and routing | [充電先の選択と旧設定の移行 / Station choice and migration](doc/manual/charging-routing.md) |
 | EVを設定する / Configure EVs | [電池 / Battery](doc/ev-battery.md) · [駆動と回生 / Drivetrain](doc/ev-drivetrain.md) · [補機 / Auxiliary loads](doc/ev-auxiliary.md) · [充電 / Charging](doc/ev-charging.md) |
 | 指定終点と退出先を比較する / Compare requested and actual destinations | [経路観測 / Route observations](solver/route-observations.md) |

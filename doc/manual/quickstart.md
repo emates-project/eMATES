@@ -38,6 +38,8 @@ In `build/ev-demo/short/result/` expect `unfinished` and a blank actual exit. Ev
 
 [シナリオ一式 / Scenario files](../../examples/EV01-SingleVehicle/)
 
+[コマンドライン / CLI](cli.md) · [設定と既定値 / Settings and defaults](settings.md) · [入力ファイル / Input formats](inputs.md)
+
 - `-d` は末尾に `/` を付けた入力ディレクトリ、`-r 1` は乱数シード、`-t` は終了時刻 [ms]。`-s` で時系列、`-m` で交通量感知器の出力を抑え、`-L` でトリップを記録します。`--gen-ev` はCSも有効にするため `csList.txt` が必要です。最後の3オプションでランダム発生と経路キャッシュの読み書きを止めます。
 - Pass a directory ending in `/` to `-d`. Use `-r 1` for the seed and `-t` for the end time [ms]. Use `-s` to suppress time series, `-m` to disable traffic counters and `-L` to record trips. `--gen-ev` also enables stations and requires `csList.txt`. The final three options disable random generation and route cache I/O.
 - `fixedGenerateTable.txt` は時刻1,000 msに車種 `8-1` を起点0から終点10へ1台指定します。経由地は0個です。`init.txt` で1スレッドと経路・補機の観測を指定します。

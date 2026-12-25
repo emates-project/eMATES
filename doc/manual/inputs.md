@@ -1,0 +1,187 @@
+# ソルバーの入力ファイル / Solver input files
+
+[実行例 / Quick start](quickstart.md) · [設定変数 / Settings](settings.md) · [既定値の定義 / Source of defaults](../../solver/GVInitializer.cpp)
+
+新しいデータセットを作るときは、まず道路網と座標をそろえ、信号の有無を決めてください。その後で交通需要、車種、充電施設、観測器を加えます。表の「必須」「条件付き」以外は省略できます。任意ファイルでも、内容に誤りがあると初期化に失敗することがあります。
+
+Start with the road network and coordinates, then decide which junctions need signals. Add demand, vehicle types, stations and monitors as needed. Files are optional unless marked **Required** or **Conditional**. A malformed optional file can still stop initialization.
+
+- 既定のファイル名はデータディレクトリ基準です。`init.txt` では `DIRECTORY` を含むキーを変更できません。個別にファイルパスを上書きするときは、作業ディレクトリからの相対パス（例 `./case/demand.txt`）か絶対パスを使います。
+- Default file names are relative to the data directory. Keys containing `DIRECTORY` cannot be changed in `init.txt`. Use absolute paths or paths relative to the process working directory (e.g. `./case/demand.txt`) for explicit file overrides.
+- 特記のない表はヘッダーなしのカンマ区切りです。角括弧は省略可能な列を示し、入力には含めません。時刻・時間は原則 ms、座標・幅は m、速度は km/h です。交差点番号は数字で指定し、個別ファイル名には6桁のゼロ埋めを使います。
+- Unless indicated, use comma-separated rows without a header. Brackets mark optional fields and are omitted in the actual data. Defaults are ms for times and durations, m for coordinates and widths, and km/h for speeds. Use numeric node IDs and pad them to six digits in per-node file names.
+
+## 起動と道路網 / Startup and road network
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `DATA_DIRECTORY` | `./` | 作業ディレクトリの `dataPath.txt` に `DATA_DIRECTORY=path/` を指定可能。コマンドラインの `-d` が優先。 / Optional `dataPath.txt` in the working directory accepts `DATA_DIRECTORY=path/`. The command line option `-d` wins. |
+| `GV_INIT_FILE` | `init.txt` | `key=value`。省略時は組込み設定。 / One assignment per line. Omit for built-in settings. |
+| `MAP_NETWORK_FILE` | `network.txt` | **必須 / Required** · `node,lanePairs,neighbor1,...,neighborN` |
+| `MAP_POSITION_FILE` | `mapPosition.txt` | **必須 / Required** · `node,x,y[,z]`。全交差点の中心座標。 / Center of each node. Default `z=0`. |
+| `INTERSECTION_STRUCT_FILE` | `intersectionStruct.txt` | `node,sidewalkWidth,crosswalkWidth`。交差点の歩道・横断歩道幅。 / Sidewalk and crosswalk widths at a junction. |
+| `SECTION_STRUCT_FILE` | `sectionStruct.txt` | `node1,node2,laneWidth,shoulderWidth,rightSidewalk,leftSidewalk,n[,item...]`。末尾の追加列は個数のみ検査。通常は `n=0`。 / Lane, shoulder and sidewalk widths. The reader checks the count of trailing items only. Use `n=0`. |
+| `INTERSECTION_ATTRIBUTE_DIRECTORY` | `intersection/` | `NNNNNN.txt`。個別の方向・レーン・形状指定。省略時は自動生成。 / Per-junction directions, lane connections and geometry. Generated automatically if omitted. |
+
+各交差点の隣接点を反時計回りに並べ、各方向の流入・流出車線数を1桁ずつ連結します。例えば `4,1121,3,5` は3から1車線、3へ1車線、5から2車線、5へ1車線です。両端で相互に接続を定義してください。方向番号はこの並びの先頭から0始まりです。隣接点が1つの端点が起終点（OD）になります。既定では単路の車線幅は3.5 m、路肩幅は1 m、歩道の自動設置は無効です。
+
+List each node's neighbors counterclockwise. Concatenate one inbound and one outbound lane digit per neighbor. For example, `4,1121,3,5` means one lane from and one to 3, two from and one to 5. Define reciprocal connections at both ends. Direction indices start at zero in this order. Degree-one endpoints serve as origins and destinations (OD nodes). Sections default to 3.5 m lanes and 1 m shoulders with automatic sidewalks disabled.
+
+`sectionStruct.txt` の歩道の左右は番号の小さい交差点から大きい交差点を見た向きです。交差点個別ファイルはOD端点とCSでは無視されます。通常の交差点では次の任意ブロックを順に記述します。
+
+In `sectionStruct.txt`, left and right are viewed from the lower node ID toward the higher ID. OD endpoints and stations ignore per-node files. For other junctions, use these optional blocks in order.
+
+1. 流入方向を行、流出方向を列とする N 行 N 列の方向表。 / An N × N matrix with incoming rows and outgoing columns. Use `s` 直進 / straight, `l` 左折 / left, `r` 右折 / right, `t` 転回 / U-turn on the diagonal.
+2. 交差点中央部の全車線について `inConnector,outConnector`。番号は方向番号 × 100 ＋ 各境界内の番号です。 / Supply one pair of local connector IDs for every lane in the center of the junction. Each ID equals direction index × 100 + index on that border.
+3. `vertex` の行に続けて交差点中心からの相対座標 `x,y,z` を2N行。 / A line containing `vertex`, then 2N rows of `x,y,z` offsets from the junction center.
+
+## 速度と通行規制 / Speeds and access rules
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `SPEED_LIMIT_FILE` | `speedLimit.txt` | `[begin,end,]from,to,kmh`。単路の方向別制限速度。 / Directional section limit. Default 60 km/h. |
+| `TRAFFIC_CONTROL_SECTION_FILE` | `trafficControlSection.txt` | `from,to,sign,type[,type...]`。方向別の車種規制。 / Restrict a directed section by vehicle type. |
+| `TRAFFIC_CONTROL_INTERSECTION_FILE` | `trafficControlIntersection.txt` | `from,via,to,sign,type[,type...]`。交差点の転向別規制。 / Restrict a specific movement through a junction. |
+
+3列の速度指定は時刻0から有効です。5列の場合も終了時刻に旧速度へ自動復帰しません。復帰時刻を開始時刻とする行を追加してください。通行規制は同一対象に `+` があればその許可リストが優先され、なければ `-` の車種を禁止します。未指定なら車種制限はありません。単路と転向の規制は両方を満たす必要があります。
+
+A three-field speed row applies from time zero. Even with five fields, the reader does not schedule restoration at `end`. Add a row starting then to restore the old limit. For each access rule, a `+` list admits only listed types and takes precedence over `-`. Otherwise `-` denies listed types. Unspecified movements have no type restriction. Both the section and turn must permit a movement.
+
+## 信号 / Traffic signals
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `UNSIGNALIZED_INTERSECTION_FILE` | `unsignalizedIntersection.txt` | 無信号にする交差点番号を1行に1つ。 / One node ID per line to suppress signals. |
+| `SIGNAL_CONTROL_DIRECTORY` | `signals/` | **条件付き / Conditional** · 信号制御・現示ファイルの配置先。 / Directory for cycle and aspect files. |
+| `SIGNAL_CONTROL_FILE_DEFAULT` | `default` | 共通制御ファイルの基底名。 / Fallback control file stem. |
+| `SIGNAL_ASPECT_FILE_DEFAULT_PREFIX` | `defaultInter` | 共通現示ファイルの接頭辞。後ろに方向数 N。 / Fallback aspect prefix followed by the degree N. |
+| `CONTROL_FILE_EXTENSION` | `.msf` | 制御ファイルの拡張子。 / Control file extension. |
+| `ASPECT_FILE_EXTENSION` | `.msa` | 現示ファイルの拡張子。 / Aspect file extension. |
+
+`FLAG_INPUT_SIGNAL` が無効なら全交差点が無信号です。有効でも、端点、無信号指定した交差点、個別 `.msa` のない2方向交差点は除外されます。それ以外では次の2ファイルが必要です。個別ファイルがない場合はそれぞれ独立に共通ファイルを探します。
+
+With `FLAG_INPUT_SIGNAL` off, all nodes are unsignalized. Otherwise the solver skips endpoints, explicitly unsignalized nodes and degree-two nodes without a node-specific `.msa`. Each remaining junction requires both files below. Fallback applies independently to each file.
+
+- `signals/NNNNNN.msf` → `signals/default.msf` — 空白区切りで時間帯ごとに `begin end cycle split1 ... splitK`。各スプリットの和は周期に一致させます。 / One space-separated row per period. The K split durations must sum to the cycle.
+- `signals/NNNNNN.msa` → `signals/defaultInterN.msa` — 先頭にスプリット数 K、続いて各スプリットごとに方向順に N 組の `main arrow pedestrian` を空白区切りで記述します。全時間帯で K を統一します。 / Start with K, then supply N whitespace-separated triples per split in neighbor order. Use the same K in all periods.
+
+| 灯火 / Field | 符号 / Codes |
+| --- | --- |
+| 主 / Main | 1 青 / green, 2 赤 / red, 3 黄 / yellow, 4 赤点滅 / flashing red, 5 黄点滅 / flashing yellow |
+| 矢印 / Arrow | 0 なし / none, 1 直進 / straight, 2 左 / left, 3 右 / right, 12・13・23・123 組合せ / combinations |
+| 歩行者 / Pedestrian | 0 なし / none, 1 青 / green, 2 赤 / red, 3 黄 / yellow |
+
+## 交通需要とOD / Demand and OD selection
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `GENERATE_TABLE` | `generateTable.txt` | 通常発生 / Scheduled demand · `begin,end,O,D,veh/h,type,k[,via...]` |
+| `DEFAULT_GENERATE_TABLE` | `defaultGenerateTable.txt` | 追加発生 / Additional demand · `begin,end,O,D,veh/h,type,k[,via...]` |
+| `FIXED_GENERATE_TABLE` | `fixedGenerateTable.txt` | 1行1台の発生指定 / One vehicle per row · `time,O,D,type,k[,via...]` |
+| `GROUPED_GENERATE_TABLE` | `groupedGenerateTable.txt` | グループ発生 / Group demand · `begin,end,modeO,O,modeD,D,veh/h,type,k[,via...]` |
+| `OD_GROUP_FILE` | `odGroup.txt` | グループ定義 / Group definitions · `kind,groupID,n` の後に n 行 / followed by n member rows. |
+| `OD_NODE_EXCLUSION_FILE` | `odNodeExclusion.txt` | `kind,node`。ランダム選択から除外。 / Exclude a node from random selection. |
+
+`O` は出発点、`D` は目的地、`type` は車種、`k` は経由地の個数です。経由しない場合も `0` を記入します。通常の目的地欄で `******` を指定するとランダムに目的地を選びます。
+
+Use an origin O, a destination D, the vehicle type and a count k followed by exactly k intermediate nodes. Always include k, even when zero. Use `******` in a regular destination field for a random destination.
+
+- `kind` は `O`（出発）、`D`（到着）、`OD`（両方）です。グループの構成行は `O`・`D` なら端点番号1つ、`OD` なら `origin,destination` の対です。グループ発生では `G` の側をグループ番号とします。ペアの場合は両モードを `P` とし、同じペアグループ番号を両側に書きます。選択には出発側の番号を使います。
+- Use `O` for origins, `D` for destinations and `OD` for both. Group members are single endpoint IDs for `O` or `D` and `origin,destination` pairs for `OD`. In grouped demand, use `G` on each grouped side. For paired demand put `P` and the same pair group ID on both sides. Selection uses the origin field.
+- グループに登録できるのは指定方向に通行可能なOD端点です。抽選の重みは単独ならその端点の標準発生交通量、ペアなら両端の標準発生交通量の幾何平均です。
+- Group members must be OD endpoints with lanes in the required direction. Selection weights use the default traffic volume of a single endpoint or the geometric mean of both endpoints' volumes for a pair.
+- `FLAG_INPUT_VEHICLE` が有効なら、4表の需要は加算されます。`TABLED_OD_FACTOR` は時間交通量に掛かります。固定発生には掛かりません。換算後に 0.001 台/h 未満の行からは発生しません。等間隔発生は半間隔後から、通常は指数分布の間隔で発生し、終了時刻ちょうどの予定も含みます。実際の生成は予定時刻に達した最初のステップです。
+- With `FLAG_INPUT_VEHICLE` enabled, demand from the four tables adds up. `TABLED_OD_FACTOR` scales hourly rates and leaves fixed rows unchanged. Rates below 0.001 vehicles/h after scaling produce no events. Equal intervals start after half a gap. Otherwise gaps are exponential. Schedules include an event exactly at the end time. Generation occurs on the first step reaching the scheduled time.
+- `FLAG_GEN_RAND_VEHICLE` は独立で既定は有効です。通常・追加の両表に登場しない発生可能な起点に、0〜86,400,000 ms の需要を補います（乗用車90%、トラック10%）。固定・グループ表だけではこれを抑止できません。指定車両だけを走らせる場合は無効にします。
+- `FLAG_GEN_RAND_VEHICLE` defaults to on independently. Eligible origins absent from both normal and additional schedules get random demand over 0–86,400,000 ms (90% passenger, 10% truck). Fixed and grouped rows alone do not suppress this. Turn it off for a run limited to explicit demand.
+
+## 車種と電力モデル / Vehicle types and power models
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `VEHICLE_FAMILY_FILE` | `vehicleFamily.txt` | 車種定義 / Vehicle definitions · `type,length,width,height[,articulation],mass,accel,decel,r,g,b`。EVはさらに6列。 / Append six fields for EVs. |
+| `EV_BATTERY_FILE` | `evBattery.txt` | [利用可能容量 / Usable capacity](../ev-battery.md) · `type,usable_kWh` |
+| `EV_AUXILIARY_FILE` | `evAuxiliary.txt` | [補機電力 / Auxiliary load](../ev-auxiliary.md) · `key,total_W` または / or `key,base_W,hvac_W` |
+| `EV_DRIVETRAIN_FILE` | `evDrivetrain.txt` | [駆動・回生 / Drivetrain](../ev-drivetrain.md) · `type,quantity,speed_kmh,absWheel_kW,SoC,value,source` |
+| `CS_LIST_FILE` | `csList.txt` | **条件付き / Conditional** · [充電施設 / Charging stations](../ev-charging.md) · `node,ports,kW[,policy[,metres,seconds[,basis,efficiency]]]` |
+
+### 車種の定義 / Defining types
+
+乗用車 `2-0`・`2-1` とトラック `5-0`・`5-1` は組込みです。独自の車種は `category-model` 形式で定義してください。寸法は m、質量は kg、加速度と負の減速度は m/s²、色は各0〜1、連結数は1〜3（既定1）です。EV（例 `8-1`）には末尾に `nominal_kWh,frontalArea_m2,Cd,rollingCoefficient,driveEfficiency,finalGearRatio` を加えます。通常車は10または11列、EVは16または17列です。
+
+Built-in types include passenger cars `2-0` and `2-1` and trucks `5-0` and `5-1`. Use `category-model` for custom types. Dimensions are in m, mass in kg and acceleration and negative deceleration in m/s². Use RGB values in [0, 1] and an articulation count of 1–3 (default 1). For EVs such as `8-1`, append `nominal_kWh,frontalArea_m2,Cd,rollingCoefficient,driveEfficiency,finalGearRatio`. This gives 10 or 11 fields for conventional vehicles and 16 or 17 for EVs.
+
+### EVの追加設定 / EV overrides
+
+電池・補機・駆動系の3ファイルは `FLAG_GEN_EV` が有効なときに読みます。登録したEVの車種番号を使い、数値は有限値とします。 / Battery, auxiliary and drivetrain files are read when `FLAG_GEN_EV` is on. Use registered EV type IDs and finite numbers.
+
+- 利用可能容量は正かつ公称容量以下です。未指定なら公称容量を使います。 / Usable capacity must be positive and at most nominal. Omitted types use nominal capacity.
+- 補機電力は非負です。車種別の行が `default` 行全体に優先し、どちらもないときは2,000 Wです。 / Loads must be nonnegative. A type row replaces the entire `default` row. If neither exists, the load is 2,000 W.
+- 車種・量ごとに、非負の速度・車輪出力絶対値・ステップ開始時の SoC（0〜1）の全組合せを重複なく定義します。表ごとに出典を1つ指定します。線形補間し、範囲外は端の値を使います。
+- For each type and quantity, supply each combination of nonnegative speed, absolute wheel power and initial step SoC (0–1) once. Use one nonempty source ID per table. Interpolation is linear on each axis with endpoint clamping.
+
+| 量 / Quantity | 値 / Value | 表のない場合 / If omitted |
+| --- | --- | --- |
+| `DRIVE` | 駆動効率 / Drive efficiency (0, 1] | 車種の一定効率 / Constant vehicle efficiency |
+| `REGEN` | 回生効率 / Recovery efficiency [0, 1] | 加速度に応じた式 / Acceleration-dependent formula |
+| `LIMIT` | 非負の回生電力上限 / Nonnegative recovery cap [kW] | 電力上限なし、容量制約あり / No power cap. Battery bounds still apply. |
+
+### 充電施設 / Stations
+
+`FLAG_GEN_CS` が有効なら一覧が必要です。`--gen-ev` は `FLAG_GEN_EV` と `FLAG_GEN_CS` の両方を有効にします。施設がない場合は空ファイルにできます。各行は3・4・6・8列のいずれかで、同時充電台数は非負整数、定格は1台あたりの非負の kW です。端点は普通CS、他の交差点は急速CSです。
+
+With `FLAG_GEN_CS` enabled the list must exist. The `--gen-ev` option enables both `FLAG_GEN_EV` and `FLAG_GEN_CS`. Use an empty file for no stations. Supply 3, 4, 6 or 8 fields per row with a nonnegative integer port count and a nonnegative rating in kW per vehicle. Endpoints are normal stations and other junctions are fast stations.
+
+- 既定の `AUTO` は隣接点に端点がある行き止まり型の施設で通過を禁止します。`ALLOW` は通過を許可し、`FORBID` は禁止します。充電せずに通過するときだけ、非負の追加距離 m・時間 s（既定は各0）を評価します。通過禁止なら両方0、普通CSでは `AUTO,0,0` とします。
+- The default `AUTO` forbids passage when a neighboring node is an endpoint. `ALLOW` permits passage and `FORBID` prohibits it. Nonnegative extra metres and seconds (both default zero) apply only to through traffic without charging. Prohibited passage requires zero costs. Normal stations require `AUTO,0,0`.
+- 7・8列目の既定は `BATTERY,1` です。効率 η は 0 < η ≤ 1 です。`AC` のときは定格に η を掛けて電池側電力に換算します。 / Columns 7–8 default to `BATTERY,1`. Use 0 < η ≤ 1. For `AC`, multiply by η to obtain battery power.
+
+## 経路選択とキャッシュ / Routing and cache
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `VEHICLE_ROUTE_PARAM_FILE` | `vehicleRoutingParam.txt` | 経路・CS選択の重み / Route and station weights · `distance,time,straight,left,right,service,price[,wait]` |
+| `VEHICLE_ROUTE_PREFRANK_FILE` | `vehicleRoutingPrefRank.txt` | `rank,probability`。正の整数ランクと合計1の選択確率。省略時は上位ランクを優先。 / Positive integer rank and its selection probability. Use probabilities summing to 1. Omission favors higher ranks. |
+| `ROUTING_PROBABILITY_FILE` | `vehicleRoutingProbability.txt` | `from,to,p,type[,type...]`。車種・方向別の探索確率。 / Routing probability by type and direction, 0 ≤ p ≤ 1. Default 1. |
+| `CACHE_INOUT_DIRECTORY` | `cache/` | 経路キャッシュのディレクトリ。 / Route cache directory. |
+| `CACHE_ROUTING_FILE` | `cache/route.txt` | ソルバーが生成した経路キャッシュ。 / Solver-generated route cache. |
+
+### 経路費用の設定 / Weighting route costs
+
+車両ごとに有効な行から1組を抽選します。先頭に行数を付けず、各行に有限値を7個または8個書きます。順に距離（m）、走行（秒）、直進・左折・右折（回）、給電（秒）、価格（設定元の単位）、待ち（秒）に対する係数です。価格には給電量や時間を掛けません。8列目 `CS_WAIT_TIME` は非負で、省略時は1です。待ち時間を評価する `WAITING_SUM_COST` で使われます。
+
+Vehicles sample a valid profile row. Supply seven or eight finite numbers per row with no leading count line. Coefficients apply to metres, travel seconds, counts of straight, left and right movements, service seconds, price in its original unit and waiting seconds. The price term is applied once without multiplying by energy or time. The optional eighth field `CS_WAIT_TIME` is nonnegative and defaults to 1 for `WAITING_SUM_COST`.
+
+| 設定例 / Profile | 意味 / Effect |
+| --- | --- |
+| `0,1,0,0,0,1,0` | 走行・給電・待ちを各秒で等価に評価。 / Equal weight per second for travel, charging and waiting. |
+| `0,1,0,0,0,1,0,0` | 待ちの重みだけを0に変更。 / Set only the waiting weight to zero. |
+
+不正な行は読み飛ばします。有効行がなければ `1,0,0,0,0,0,0,1` と `0,1,0,0,0,0,0,1` の2組を使います。単路の探索確率と通行規制は別に指定します。探索失敗時の処理は[経路観測と厳格モード](../../solver/route-observations.md)を参照してください。
+
+Invalid rows are skipped. With no valid rows the two profiles are `1,0,0,0,0,0,0,1` and `0,1,0,0,0,0,0,1`. Specify routing probabilities separately from access restrictions. See [route observations and strict routing](../../solver/route-observations.md) for handling failed searches.
+
+### キャッシュの再利用 / Cache reuse
+
+既定は読込み有効・書込み無効です。ファイルがなければ保存済み経路なしで開始します。先頭行は探索器・形式・道路網・急速CSの通過設定を照合するための情報です。不一致ならファイル全体を棄却します。続く行は `count,type,[rank,]weight1,...,weight7,past,start,goal,start,...,goal` で、ランクは階層探索時のみ、待ちの重みは含みません。手書きせず、必要に応じて `FLAG_CACHE_ROUTING_WRITE` で生成してください。
+
+Reading defaults to on and writing to off. A missing file starts the simulation without saved routes. A header mismatch in router, format, network or fast-station passage settings discards the file. Each row contains a count, type, optional hierarchy rank, seven route weights, previous node, start, goal and the full path including start and goal. The waiting weight is excluded. Generate the file with `FLAG_CACHE_ROUTING_WRITE` when needed. See the [cache reader and format](../../solver/RouteCacheFormat.cpp).
+
+## 観測と拡張機能 / Monitors and optional modules
+
+| 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
+| --- | --- | --- |
+| `TRAFFIC_COUNTER_FILE` | `trafficCounter.txt` | 断面交通量 / Point counter · `id,from,to,distance_m,interval_ms` |
+| `LINK_FLOW_MONITOR_FILE` | `linkFlowMonitor.txt` | 方向別単路交通量 / Directed link flow · `id,from,to` |
+| `INFLOW_MONITOR_FILE` | `inflowMonitor.txt` | 起点からの流入 / Origin inflow · `id,ODnode` |
+| `CONVOY_MONITOR_FILE` | `convoyMonitor.txt` | 車列 / Convoy · `id,from,to` |
+| `PEDESTRIAN_INFLOW_MONITOR_FILE` | `pedestrianInflowMonitor.txt` | 横断歩道への流入 / Pedestrian inflow · `id,node,border,crossingDirection` |
+| `GENERATE_PEDESTRIAN_FILE` | `pedestrianGenerateTable.txt` | 歩行者発生 / Pedestrian demand · `node,border,crossingDirection,persons/h` |
+| `TRAM_LINE_FILE` | `tramLine.txt` | 路面電車の経路 / Tram routes · `inSide,node,outSide` を経路順に反復 / repeat for all nodes in route order. |
+
+観測器は定義のない種類には設置されません。種類ごとに一意の番号を使い、出力フラグも有効にします。断面交通量の距離は正なら上流端、負なら下流端からの距離です。車線端を避けて単路の内側を指定し、集計間隔には正の ms を指定します。
+
+A missing monitor file installs no monitors of that kind. Assign unique IDs within each kind and enable the corresponding outputs. A positive counter distance is measured from the upstream end, a negative one from the downstream end. Choose a position strictly inside the section away from lane boundaries and a positive interval in ms.
+
+- `INCLUDE_PEDESTRIANS` を含むビルドだけが歩行者2表を使います。`border` は交差点の方向番号、`crossingDirection` は0か1です。各横断開始辺の発生量の初期値は100人/hです。 / Only builds with `INCLUDE_PEDESTRIANS` use the two pedestrian tables. Select a crosswalk by junction direction index and use crossing direction 0 or 1. Each departure edge starts at 100 persons/h.
+- `INCLUDE_TRAMS` を含むビルドでは路線ごとに1行で軌道位置を指定します。`N` はなし、`L` は左、`C` は中央、`R` は右です。 / Builds with `INCLUDE_TRAMS` accept one line per route. Track positions are `N` for none, `L` for left, `C` for center and `R` for right.
