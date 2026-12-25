@@ -9,10 +9,10 @@
 #define __ROUTER_ASTAR_HPP__
 #include "RouterBase.hpp"
 #include "RoutingNode.hpp"
+#include "RoutingPriorityQueue.hpp"
 #include <cfloat>
 #include <cstddef>
 #include <map>
-#include <queue>
 #include <string>
 
 //######################################################################
@@ -32,9 +32,6 @@
  */
 class RouterAStar : public RouterBase
 {
-protected:
-    class PriorityQueue;
-
 public:
     //==================================================================
     /**
@@ -53,7 +50,8 @@ public:
         virtual ~NodeStatusAStar() {};
 
     private:
-        friend class PriorityQueue;
+        friend class RoutingPriorityQueue<NodeStatusAStar>;
+        double _queuePriority() const { return estimatedCost(); }
         std::size_t _queueTicket = 0;
 
     protected:
@@ -126,30 +124,7 @@ public:
     virtual void initialize(const RoutingNetwork* network) override;
 
 protected:
-    // 推定費用は登録時の値で比較し、同値なら登録順に取り出す。
-    // Order by the estimate at insertion and break ties in FIFO order.
-    class PriorityQueue
-    {
-    public:
-        void push(NodeStatusAStar* node);
-        NodeStatusAStar* pop();
-
-    private:
-        struct Entry
-        {
-            double estimate;
-            std::size_t ticket;
-            NodeStatusAStar* node;
-
-            bool operator<(const Entry& other) const
-            {
-                return estimate == other.estimate ? ticket > other.ticket
-                                                  : estimate > other.estimate;
-            }
-        };
-        std::priority_queue<Entry> _entries;
-        std::size_t _lastTicket = 0;
-    };
+    using PriorityQueue = RoutingPriorityQueue<NodeStatusAStar>;
 
     virtual double _search(std::vector<RoutingNode*>& result_nodes) override;
 

@@ -20,8 +20,6 @@
 using namespace std;
 using NodeStatus    = RouterDijkstra::NodeStatusDijkstra;
 using Label         = RouterBase::NodeStatusBase::NodeLabel;
-using PriorityQueue = std::priority_queue<
-    NodeStatus*, std::vector<NodeStatus*>, bool (*)(NodeStatus*, NodeStatus*)>;
 
 //======================================================================
 RouterDijkstra::~RouterDijkstra()
@@ -67,27 +65,15 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
     _isInUse = true;
     result_nodes.clear();
 
-    /*
-     * 探索中の状況を保持する優先度付きキュー
-     *   中身は NodeStatus* の配列で，コスト最小の要素が先頭になる．
-     *
-     * Priority queue that save the status of the routing
-     *   Content is an array of NodeStatus*, and the lowest-cost element
-     *   is at the head.
-     */
-    bool (*compare)(NodeStatus*, NodeStatus*)
-        = [](NodeStatus* lhs, NodeStatus* rhs)
-    {
-        return (lhs->cost() > rhs->cost());
-    };
-    PriorityQueue nodeQueue(compare);
+    PriorityQueue nodeQueue;
 
     // スタートノードをキューにpush
     // Push start node to queue
     NodeStatus* start = _snodes[_startNode->id()];
     start->setDistance(0);
     start->setCost(0);
-    nodeQueue.emplace(start);
+    start->setLabel(Label::LABELED);
+    nodeQueue.push(start);
     if (_recorder)
     {
         _recorder->addLog(start);
@@ -99,11 +85,8 @@ double RouterDijkstra::_search(std::vector<RoutingNode*>& result_nodes)
     double best = DBL_MAX;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    while (!nodeQueue.empty())
+    while (NodeStatus* presentNode = nodeQueue.pop())
     {
-        NodeStatus* presentNode = nodeQueue.top();
-        nodeQueue.pop();
-
         //--------------------------------------------------------------
         /*
          * 到達できたコスト最小のゴールを暫定のゴールとする
@@ -211,43 +194,14 @@ void RouterDijkstra::_visitNode(
     NodeStatus* nextNode, const RoutingLink*, string prevId, double cost,
     PriorityQueue& pq)
 {
-    switch (nextNode->label())
+    if (nextNode->label() == Label::SCANNED
+        || (nextNode->label() == Label::LABELED && cost >= nextNode->cost()))
     {
-    case Label::UNREACHED:
-        // 必ず更新する
-        // Always update
-        _updateNode(nextNode, prevId, cost, pq);
-        nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
-        break;
-
-    case Label::LABELED:
-        // コストが以前の値を下回らなければ更新しない
-        // Not update unless cost drops below previous value
-        if (cost >= nextNode->cost())
-        {
-            return;
-        }
-        _updateNode(nextNode, prevId, cost, pq);
-        pq.emplace(nextNode);
-        break;
-
-    case Label::UPPERLABELED:
-        // 必ず更新する
-        // Always update
-        _updateNode(nextNode, prevId, cost, pq);
-        nextNode->setLabel(Label::LABELED);
-        pq.emplace(nextNode);
-        break;
-
-    case Label::SCANNED:
-        // 何もしない
-        // Do nothing
-        return;
-
-    default:
         return;
     }
+    _updateNode(nextNode, prevId, cost, pq);
+    nextNode->setLabel(Label::LABELED);
+    pq.push(nextNode);
 }
 
 //======================================================================
