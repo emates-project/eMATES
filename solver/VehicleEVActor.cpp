@@ -17,6 +17,7 @@
 #include "TimeManager.hpp"
 #include "Vehicle.hpp"
 #include "VehicleEV.hpp"
+#include "VehicleEVEnergy.hpp"
 #include "VehicleEVBodyProperty.hpp"
 #include "VehicleBehavior.hpp"
 #include "VehicleBodyProperty.hpp"
@@ -310,50 +311,18 @@ void VehicleEVActor::act()
 
     // ここまでVehicleと同じ
 
-    // 1タイムステップの電力消費量[W]（瞬時値）を求める
-    double instantaneousValue = 0;
-    // 道路勾配[rad] -- gradient() は百分率
-    double theta = atan(_location->lane()->gradient()/100.0);
+    const double workJ = ev_energy::wheelWork(
+        *body, _behavior->velocity(), _behavior->accel(),
+        _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
 
-    // 転がり抵抗 -- rolling friction
-    double Froll
-        = (body->coeffRollingFriction() * body->bodyWeight() * GRA * cos(theta))
-        * _behavior->velocity() * (AppMates::getTimeManager().unit() / 1000.0);
-
-    // 空気抵抗 -- air friction
-    double Faero
-        = (RHO * body->coeffDrag() * body->frontalProjectedArea() * pow(_behavior->velocity(), 2.0) / 2.0)
-        * _behavior->velocity() * (AppMates::getTimeManager().unit() / 1000.0);
-
-    // 勾配抵抗 -- gradient
-    double Fhill
-        = (body->bodyWeight() * GRA * sin(theta))
-        * _behavior->velocity() * (AppMates::getTimeManager().unit() / 1000.0);
-
-    // 加速抵抗 -- inertial force
-    double KROT = 0.04 + 0.0025 * pow(body->finalGearRatio(), 2.0);
-    double Faccel
-        = ((1.0 + KROT) * body->bodyWeight() * _behavior->accel())
-        * _behavior->velocity() * (AppMates::getTimeManager().unit() / 1000.0);
-
-    // 運動方程式
-    // Chiara Fiori, Kyoungho Ahn, Hesham A. Rakha
-    // Power-based electric vehicle energy consumption model: Model development and validation
-    // ELSEVIER Applied Energy, Vol.168, 15 April 2016
-    // URL : https://www.sciencedirect.com/science/article/abs/pii/S030626191630085X
-    instantaneousValue += Froll + Faero + Fhill + Faccel;
-
-    double e = 1.0;
-    instantaneousValue *= e;
-
-    if (instantaneousValue >= 0)
+    if (workJ >= 0)
     {
         // 等価慣性重量推定式
         // Ricardo Maia, Marco Silva, Rui Araújo, Urbano Nunes
         // Electrical vehicle modeling: A fuzzy logic model for regenerative braking
         // ELSEVIER Expert Systems with Applications, Vol.42, Issue 22, 1 December 2015, pp.8504-8519
         // URL : https://www.sciencedirect.com/science/article/abs/pii/S0957417415004662
-        ev->addBatteryRemain( -instantaneousValue / body->mechanicalLoss());
+        ev->addBatteryRemain(-workJ / body->mechanicalLoss());
     }
     else
     {
@@ -371,7 +340,7 @@ void VehicleEVActor::act()
          * @todo SOCへの依存性があるかは要確認
          * 
          */
-        ev->addBatteryRemain( -instantaneousValue * ev->regenerativeRate());
+        ev->addBatteryRemain(-workJ * ev->regenerativeRate());
 
     }
 

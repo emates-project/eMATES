@@ -12,7 +12,8 @@ class ChargingTimelineTest(unittest.TestCase):
     def check_timeline(self, step_ms=200, leading=(1, 0.75), pause_ms=0):
         deficits = (*leading, 0.25, 0.5, 0.75)
         result = simulate(
-            DRIVER, duration_ms=230000, ev_capacity_kwh=50, stations=("12,2,60",),
+            # Include the extra service for energy used on the approach.
+            DRIVER, duration_ms=300000, ev_capacity_kwh=50, stations=("12,2,60",),
             vehicles=tuple(f"{1000 + 8000 * i},1,2,8-1,1,12" for i in range(len(deficits))),
             init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
             injection=" ".join(map(str, (step_ms, pause_ms, *deficits))),

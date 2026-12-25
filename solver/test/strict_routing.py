@@ -176,7 +176,23 @@ class StrictRoutingTest(RoutingTestCase):
             costs[node] = cost
         selected, = re.findall(r"selected CS Veh: 000003 CS: (\d+)", result.log)
         self.assertEqual(costs[selected].total, min(c.total for c in costs.values()))
-        return costs["000012"], selected
+        # Two 60 kW ports, one FIFO waiter, then the requesting EV. Compare
+        # with the measured deficits at the previous step, including approach work.
+        values, = re.findall(r"^ENERGY_J (.+)$", result.log, re.MULTILINE)
+        first, second, third, own = [
+            (0.8 * 50 * 3600000 - float(j)) / 60000 for j in values.split()
+        ]
+        early, late = sorted((first, second))
+        expected_wait = min(early + third, late)
+        cost = costs["000012"]
+        self.assertGreater(expected_wait, 0)
+        self.assertGreater(own, 0)
+        self.assertAlmostEqual(cost.seconds, own, delta=0.001)
+        if strategy in (None, "WAITING_SUM_COST"):
+            self.assertAlmostEqual(cost.wait, expected_wait, delta=0.001)
+        else:
+            self.assertEqual(cost.wait, 0)
+        return cost, selected
 
     def test_published_station_wait(self):
         # Exercise the default strategy and profiles without a parameter file.
@@ -184,8 +200,6 @@ class StrictRoutingTest(RoutingTestCase):
         for threads in (1, 2):
             cost, _ = self.station_costs(threads=threads)
             self.assertEqual((cost.charge, cost.wait_cost), (0, cost.wait))
-            self.assertAlmostEqual(cost.seconds, 61, delta=2)
-            self.assertAlmostEqual(cost.wait, 86, delta=2)
             waits.append(cost.wait)
         self.assertEqual(waits[0], waits[1])
 
@@ -197,7 +211,6 @@ class StrictRoutingTest(RoutingTestCase):
                 if wait is not None:
                     row += f",{wait}"
                 cost, _ = self.station_costs("WAITING_SUM_COST", (row,))
-                self.assertAlmostEqual(cost.wait, 86, delta=2)
                 self.assertAlmostEqual(cost.charge, cost.seconds * service, delta=0.001)
                 self.assertAlmostEqual(cost.wait_cost, cost.wait * (1 if wait is None else wait),
                                        delta=0.001)
@@ -211,12 +224,7 @@ class StrictRoutingTest(RoutingTestCase):
                     row = f"0,1,0,0,0,{weight},0,{weight}"
                     cost, selected = self.station_costs(strategy, (row,), step_ms=ms)
                     choices.append(selected)
-                    self.assertAlmostEqual(cost.seconds, 61, delta=2)
                     self.assertAlmostEqual(cost.charge, cost.seconds * weight, delta=0.001)
-                    if strategy == "WAITING_SUM_COST":
-                        self.assertAlmostEqual(cost.wait, 86, delta=2)
-                    else:
-                        self.assertEqual(cost.wait, 0)
                     self.assertAlmostEqual(cost.wait_cost, cost.wait * weight, delta=0.001)
                 self.assertEqual(choices[0], choices[1])
 
