@@ -13,6 +13,7 @@
 #include "Section.hpp"
 #include "TimeManager.hpp"
 #include "Vehicle.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <iostream>
@@ -138,6 +139,8 @@ void LinkFlowRecord::calcMacroQuantities()
     * */
     double sumDistances = _sumDistanceRecordsInSection; //[m]
     ulint  sumTimes     = _sumTimeRecordsInSection;     //[ms]
+    ulint  longestStay  = 0; //[ms]
+    const ulint now = AppMates::getTimeManager().time();
 
     /*
      * 現時点で単路部を走行中の車両の状態を参照する
@@ -166,32 +169,40 @@ void LinkFlowRecord::calcMacroQuantities()
             }
             sumDistances += d;
 
-            sumTimes += AppMates::getTimeManager().time()
+            const ulint stay = now
                 - max(_startTime, vehicle->location()->sectionInflowTime());
+            sumTimes += stay;
+            longestStay = max(longestStay, stay);
         }
     }
 
     // 時空間領域の面積 [m ms]
     // area of ​​spatiotemporal region [m ms]
-    double a
-        = _section->length() * (AppMates::getTimeManager().time() - _startTime);
+    const double area = _section->length() * (now - _startTime);
 
     // 交通量，空間平均速度，車両密度の算出
     // Calculate traffic volume, space mean speed, vehicle density
-    _volumeInSection = (a > 0.0 ? sumDistances / a : 0.0); //[veh/ms]
-    if (sumTimes == 0)
+    // 滞在時間を直接使えば、全車停止時にも密度を求められる。
+    // Occupancy time gives density even when every vehicle is stationary.
+    _densityInSection = area > 0 ? sumTimes / area : 0; //[veh/m]
+    _volumeInSection = area > 0 ? sumDistances / area : 0; //[veh/ms]
+    const double freeSpeed = _section->speedLimit(isUp) / 3600.0; //[m/ms]
+    _meanVelocityInSection = sumTimes > 0 ? sumDistances / sumTimes : freeSpeed;
+    if (_meanVelocityInSection > 0)
     {
-        _meanVelocityInSection = _section->speedLimit(isUp) / 3600.0; //[m/ms]
+        _estimatedTravelTimeInSection = _section->length() / _meanVelocityInSection;
     }
     else
     {
-        _meanVelocityInSection = sumDistances / sumTimes; //[m/ms]
+        // 全車停止時は自由流旅行時間に観測窓内の最長滞在時間を加える。
+        // At standstill add the longest observed stop in this window to free
+        // flow time. Stops overlap, so summing them would count the delay twice.
+        // 制限速度が正でないときは直前の推定値を基準にする。
+        // If the speed limit is nonpositive, retain the last estimate as base.
+        const double baseTime = freeSpeed > 0
+            ? _section->length() / freeSpeed : _estimatedTravelTimeInSection;
+        _estimatedTravelTimeInSection = baseTime + longestStay;
     }
-    _densityInSection = _volumeInSection / _meanVelocityInSection; //[veh/m]
-
-    // 単路部における予想リンク旅行時間の算出 [ms]
-    // Calculate estimated link travel time in section [ms]
-    _estimatedTravelTimeInSection = _section->length() / _meanVelocityInSection;
 
     /*
      * 交差点を含めた方向別予想リンク旅行時間 [ms]
