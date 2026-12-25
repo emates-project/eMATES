@@ -4,12 +4,16 @@
 
 Build the headless solver as described in the [README](../../README.md). Run the following blocks from the repository root in order. Each simulation starts at time zero with a fresh copy of the input files.
 
+この例では初期SoCを抽選します。乱数の割り当て順はビルド構成でも変わるため、シード16は標準構成と路面電車・歩行者の両方を有効にした構成で充電・到着を確認した値です。容量が小さいため初期SoCが変わると途中で電欠になることがあります。
+
+Initial SoC is sampled. Build options can change how random seeds are assigned. Seed 16 gives a charging stop and arrival in both the standard build and the build with trams and pedestrians enabled. With this small battery, a different initial SoC can lead to depletion on the road.
+
 ## 1. 充電して到着する / Charge and arrive
 
 ```bash
 mkdir -p build/ev-demo/full
 cp examples/EV01-SingleVehicle/*.txt build/ev-demo/full/
-./build/solver/advmates-calc -d build/ev-demo/full/ -r 1 -t 250000 -s -m -L --gen-ev --no-generate-random-vehicle --no-cache-routing-read --no-cache-routing-write
+./build/solver/advmates-calc -d build/ev-demo/full/ -r 16 -t 250000 -s -m -L --gen-ev --no-generate-random-vehicle --no-cache-routing-read --no-cache-routing-write
 ```
 
 `build/ev-demo/full/result/` を開きます。再実行時は `result2/` 以降の今回の出力を選んでください。`vehicleTrip.txt` はヘッダーなしです。IDを文字列として読み、同じ実行の `routeObservations.csv` の `vehicle_id` と照合します。
@@ -27,7 +31,7 @@ Open `build/ev-demo/full/result/`. For repeated runs choose the new output direc
 ```bash
 mkdir -p build/ev-demo/short
 cp examples/EV01-SingleVehicle/*.txt build/ev-demo/short/
-./build/solver/advmates-calc -d build/ev-demo/short/ -r 1 -t 30000 -s -m -L --gen-ev --no-generate-random-vehicle --no-cache-routing-read --no-cache-routing-write
+./build/solver/advmates-calc -d build/ev-demo/short/ -r 16 -t 30000 -s -m -L --gen-ev --no-generate-random-vehicle --no-cache-routing-read --no-cache-routing-write
 ```
 
 `build/ev-demo/short/result/` では `unfinished`、退出先は空欄です。`vehicleTrip.txt` はEVでも8列に短縮され、4列目の `******` は未到着を示します。7列目の終点は到着の証明には使えません。
@@ -40,8 +44,8 @@ In `build/ev-demo/short/result/` expect `unfinished` and a blank actual exit. Ev
 
 [コマンドライン / CLI](cli.md) · [設定と既定値 / Settings and defaults](settings.md) · [入力ファイル / Input formats](inputs.md)
 
-- `-d` は末尾に `/` を付けた入力ディレクトリ、`-r 1` は乱数シード、`-t` は終了時刻 [ms]。`-s` で時系列、`-m` で交通量感知器の出力を抑え、`-L` でトリップを記録します。`--gen-ev` はCSも有効にするため `csList.txt` が必要です。最後の3オプションでランダム発生と経路キャッシュの読み書きを止めます。
-- Pass a directory ending in `/` to `-d`. Use `-r 1` for the seed and `-t` for the end time [ms]. Use `-s` to suppress time series, `-m` to disable traffic counters and `-L` to record trips. `--gen-ev` also enables stations and requires `csList.txt`. The final three options disable random generation and route cache I/O.
+- `-d` は末尾に `/` を付けた入力ディレクトリ、`-r 16` は乱数シード、`-t` は終了時刻 [ms]。`-s` で時系列、`-m` で交通量感知器の出力を抑え、`-L` でトリップを記録します。`--gen-ev` はCSも有効にするため `csList.txt` が必要です。最後の3オプションでランダム発生と経路キャッシュの読み書きを止めます。
+- Pass a directory ending in `/` to `-d`. Use `-r 16` for the seed and `-t` for the end time [ms]. Use `-s` to suppress time series, `-m` to disable traffic counters and `-L` to record trips. `--gen-ev` also enables stations and requires `csList.txt`. The final three options disable random generation and route cache I/O.
 - `fixedGenerateTable.txt` は時刻1,000 msに車種 `8-1` を起点0から終点10へ1台指定します。経由地は0個です。`init.txt` で1スレッドと経路・補機の観測を指定します。
 - `fixedGenerateTable.txt` schedules one type `8-1` trip at 1,000 ms from node 0 to 10 with no mandatory waypoint. `init.txt` selects one thread and enables route and auxiliary observations.
 - [公称容量と利用可能容量](../ev-battery.md)は0.45 kWhと0.40 kWhです。短い経路で充電を観測するための仮想車両です。[補機](../ev-auxiliary.md)は基礎200 Wと空調1,800 W、[充電](../ev-charging.md)は1口あたり交流60 kW・効率0.9、電池側54 kWです。[駆動・回生特性](../ev-drivetrain.md)は省略時の計算です。
