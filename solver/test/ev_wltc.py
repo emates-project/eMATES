@@ -12,6 +12,8 @@ DRIVER = Path(sys.argv.pop(1)).resolve()
 TRACE = Path(__file__).with_name("wltc_kmh.txt").read_text(encoding="ascii")
 SPEED = [float(v) for v in TRACE.split()]
 FAMILY = "8-1,4.4,1.8,1.5,1780,3,-5,1,0.5,0,60,2.48,0.28,0.0129,0.87,8.193\n"
+# A second EV with the optional body articulation column.
+FAMILY += "8-2,4.4,1.8,1.5,1,1780,3,-5,1,0.5,0,60,2.48,0.28,0.0129,0.87,8.193\n"
 # end time [s], peak [km/h], sum of 1 Hz speeds [0.1 km/h], 100 ms baseline [Wh/km]
 PHASES = ((589, 56.5, 111403, 210.682), (1022, 76.6, 171212, 170.203),
           (1477, 97.4, 257822, 175.672))
@@ -47,12 +49,16 @@ class Replay(unittest.TestCase):
             self.assertEqual(sum(round(v * 10) for v in phase), total)
             start = end
 
-    def replay(self, ms):
+    def replay(self, ms, settings=None, watts=2000, other=2000):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
+            if settings is not None:
+                (path / "evAuxiliary.txt").write_text(settings)
             subprocess.run([str(DRIVER), str(ms)], cwd=tmp, input=TRACE, text=True,
                            env=dict(os.environ, OMP_NUM_THREADS="1"), check=True, timeout=20)
+            loads = (path / "loads.txt").read_text().split()
+            self.assertEqual(list(map(float, loads)), [watts, other])
             lines = (path / "steps.txt").read_text().splitlines()
 
         per_second = 1000 // ms
@@ -67,11 +73,11 @@ class Replay(unittest.TestCase):
             target = SPEED[t] + dv * (j + 1) / per_second
             seconds = ms / 1000
             distance += target / 3.6 * seconds
-            use = traction_j(target / 3.6, dv / 3.6, seconds) + 2000 * seconds
+            use = traction_j(target / 3.6, dv / 3.6, seconds) + watts * seconds
             self.assertEqual(time, step * ms)
             self.assertAlmostEqual(kmh, target, delta=1e-7, msg=step)
             self.assertAlmostEqual(metres, distance, delta=1e-6, msg=step)
-            self.assertAlmostEqual(aux, 2000 * seconds, delta=1e-6, msg=step)
+            self.assertAlmostEqual(aux, watts * seconds, delta=1e-6, msg=step)
             self.assertEqual((rejected, unmet), (0, 0), step)
             self.assertAlmostEqual(-change, use, delta=1e-5, msg=step)
             auxiliary += aux
@@ -80,7 +86,7 @@ class Replay(unittest.TestCase):
             phase_use -= change
             end, _, total, expected = PHASES[phase]
             if time == end * 1000:
-                if ms == 100:
+                if ms == 100 and watts == 2000:
                     self.assertAlmostEqual(phase_use / 3600 / (total / 36000), expected,
                                            delta=0.01, msg=end)
                 phase_use = 0.0
@@ -88,7 +94,7 @@ class Replay(unittest.TestCase):
 
         self.assertEqual(phase, 3)
         self.assertAlmostEqual(metres, 15012.139, delta=0.01)
-        self.assertAlmostEqual(auxiliary / 3600, 820.556, delta=0.001)
+        self.assertAlmostEqual(auxiliary / 3600, watts * 1477 / 3600, delta=0.001)
         return (initial - remaining) / 3600 / (metres / 1000)
 
     def test_compatibility(self):
@@ -96,6 +102,30 @@ class Replay(unittest.TestCase):
         for ms, expected in ((100, 181.156), (200, 182.104)):
             with self.subTest(ms=ms):
                 self.assertAlmostEqual(self.replay(ms), expected, delta=0.01)
+
+    def test_configured_loads(self):
+        for ms in (100, 200):
+            with self.subTest(ms=ms):
+                low = self.replay(ms, "8-1, 200 # watts\n\ndefault, 600\n", 200, 600)
+                off = self.replay(ms, "default,200\n8-1,0\n", 0, 200)
+                self.assertAlmostEqual(low - off, 200 * 1477 / 54043.7, delta=1e-6)
+                if ms == 100:
+                    self.assertAlmostEqual(low, 131.963, delta=0.001)
+        self.replay(100, "8-2,0\n", 2000, 0)
+        self.replay(100, "default,0\n8-2,350.5\n", 0, 350.5)
+
+    def test_invalid_loads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "vehicleFamily.txt").write_text(FAMILY)
+            for row in ("8-3,1", "2-1,1", "8-1x,1", "8-1,-1", "8-1,nan", "8-1,inf",
+                        "8-1,1e999", "8-1,1W", "8-1,1 2", "8-1,", "8-1,2,", "default,1"):
+                with self.subTest(row=row):
+                    (path / "evAuxiliary.txt").write_text("# comment\ndefault,0\n" + row)
+                    run = subprocess.run([str(DRIVER), "100"], cwd=tmp, input="0", text=True,
+                                         stderr=subprocess.PIPE, timeout=10)
+                    self.assertEqual(run.returncode, 1)
+                    self.assertIn("evAuxiliary.txt:3:", run.stderr)
 
 
 if __name__ == "__main__":

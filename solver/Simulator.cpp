@@ -220,7 +220,10 @@ bool Simulator::getReadyMonitors()
 bool Simulator::getReadyVehicles()
 {
     assert(_roadMap);
-    AppMates::getVehicleTypeManager().prepareVehicleType();
+    if (!AppMates::getVehicleTypeManager().prepareVehicleType())
+    {
+        return false;
+    }
 
     VehicleGeneratorBuilder builder(_roadMap);
     _vehicleGenerator = builder.buildVehicleGenerator();

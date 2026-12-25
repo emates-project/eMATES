@@ -40,6 +40,9 @@ constexpr double GRA = 9.80665;  //< g
 #ifndef RHO
 constexpr double RHO = 1.205;    //< Rho 20℃のとき
 #endif
+// 補機の互換値。従来の200 J / 100 msに相当し、実車の定格ではない。
+// Compatibility setting from 200 J per 100 ms, not a measured rating.
+constexpr double DEFAULT_EV_AUXILIARY_W = 2000.0;
 //@}
 
 //======================================================================

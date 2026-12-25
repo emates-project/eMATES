@@ -5,8 +5,8 @@
 #ifndef __VEHICLE_EV_HPP__
 #define __VEHICLE_EV_HPP__
 
+#include "Config.hpp"
 #include "Vehicle.hpp"
-#include "VehicleEV.hpp"
 
 // [EV]
 class RouterBase;
@@ -59,9 +59,7 @@ protected:
   /// 充電電力量[Wsec]
   double _chargingValue {0};
 
-  // 補機の既定電力 [W]。従来の200 J / 100 msを維持する換算値。
-  // Compatibility default from 200 J per 100 ms, not a measured power rating.
-  double _accessoryPowerW {2000.0};
+  double _accessoryPowerW {DEFAULT_EV_AUXILIARY_W};
 
   /// 充電走行開始時の閾値の設定
   double _threshold {0.2};
@@ -189,6 +187,11 @@ public:
   {
     return _swapTime;
   }
+
+  // 走行と単路・交差点の予測で同じ負荷を使う。
+  // Shared by driving and section/junction forecasts [W].
+  void setAccessoryPowerW(double watts) { _accessoryPowerW = watts; }
+  double accessoryPowerW() const { return _accessoryPowerW; }
 
   // 走行時の補機消費 [J/step] / Accessory energy per driving step [J].
   double accessory() const;

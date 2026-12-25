@@ -173,7 +173,7 @@ double VehicleEV::regenerativeRate() const
 //======================================================================
 double VehicleEV::accessory() const
 {
-    return _accessoryPowerW * (AppMates::getTimeManager().unit() / 1000.0);
+    return accessoryPowerW() * (AppMates::getTimeManager().unit() / 1000.0);
 }
 
 //======================================================================

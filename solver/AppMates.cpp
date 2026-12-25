@@ -897,7 +897,10 @@ void AppMates::getReadySimulator()
         _simulator->getReadyMonitors();
 
 #ifdef INCLUDE_VEHICLES
-        _simulator->getReadyVehicles();
+        if (!_simulator->getReadyVehicles())
+        {
+            exit(EXIT_FAILURE);
+        }
 #endif //INCLUDE_VEHICLES
 
 #ifdef INCLUDE_PEDESTRIANS

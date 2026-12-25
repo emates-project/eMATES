@@ -87,7 +87,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
         const double grade = amu::geometry::AmuLineSegment(from->center(), to->center()).gradient();
         const double travelMs = metres / speed;
         const double useJ = ev_energy::cruiseDemandJ(
-            body, speed, grade, travelMs, _accessoryPowerW);
+            body, speed, grade, travelMs, accessoryPowerW());
         if (!std::isfinite(useJ))
         {
             return Status::MissingForecast;
@@ -130,7 +130,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             }
             const double crossingMs = to->length(in, out) / speed;
             const double crossingJ = ev_energy::cruiseDemandJ(
-                body, speed, 0, crossingMs, _accessoryPowerW);
+                body, speed, 0, crossingMs, accessoryPowerW());
             if (!std::isfinite(crossingJ))
             {
                 return Status::MissingForecast;

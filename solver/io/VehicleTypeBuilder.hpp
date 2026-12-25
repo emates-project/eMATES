@@ -37,6 +37,9 @@ public:
      * them to VehicleTypeManager
      */
     void buildVehicleTypes(VehicleTypeManager* vtm);
+
+    // Load optional EV loads after all vehicle types are registered.
+    bool readEVAuxiliary(VehicleTypeManager& types) const;
 };
 
 #endif //__VEHICLE_TYPE_BUILDER_HPP__

@@ -879,6 +879,7 @@ void VehicleGenerator::_setVehicleBodyAttributes(
             finalGearRatio);
 
         VehicleEV* ev = static_cast<VehicleEV*>(vehicle);
+        ev->setAccessoryPowerW(vtpEV->accessoryPowerW);
         // 初期SOCを設定する
         ev->setInitialSOC();
     }

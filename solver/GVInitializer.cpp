@@ -215,6 +215,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // 車種に関する入力ファイル
     // Input file to give vehicle type
     gv.setNewString("VEHICLE_FAMILY_FILE", dataPath + "vehicleFamily.txt");
+    gv.setNewString("EV_AUXILIARY_FILE", dataPath + "evAuxiliary.txt");
 
     // 自動車の経路探索の効用のパラメータに関する入力ファイル
     // Input file for parameters of vehicle routing utility

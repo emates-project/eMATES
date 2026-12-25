@@ -28,7 +28,7 @@ VehicleTypeManager::VehicleTypeManager()
 }
 
 //======================================================================
-void VehicleTypeManager::prepareVehicleType()
+bool VehicleTypeManager::prepareVehicleType()
 {
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // デフォルトで普通車, 大型車を作成する
@@ -74,6 +74,8 @@ void VehicleTypeManager::prepareVehicleType()
     // Read vehicle type setting from file
     VehicleTypeBuilder builder;
     builder.buildVehicleTypes(this);
+    return !AppMates::getGVManager().getFlag("FLAG_GEN_EV")
+        || builder.readEVAuxiliary(*this);
 }
 
 //======================================================================
