@@ -37,6 +37,42 @@ namespace
             }
         }
     }
+
+    void checkBounds(Checks& check)
+    {
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        EV car;
+        const VehicleEV& observer = car;
+        car.prepare(station, 50, 49);
+        const auto gain = car.addBatteryRemain(2 * joulesPerKWh);
+        check.near(car.batteryRemain(), 50 * joulesPerKWh, "clip before reading SoC");
+        check.near(gain.deltaJ, joulesPerKWh, "accepted");
+        check.near(gain.rejectedJ, joulesPerKWh, "excess");
+        check.near(gain.unmetJ, 0, "no deficit");
+        for (int i = 0; i < 3; ++i)
+        {
+            check.near(observer.SOC(), 1, "full");
+            check.near(station.chargingTimeForRouting(&car), 0, "no charge required");
+            check.near(observer.batteryRemain(), 50 * joulesPerKWh, "stable after reads");
+        }
+        car.prepare(station, 50, 1);
+        const auto draw = car.addBatteryRemain(-2 * joulesPerKWh);
+        check.near(car.batteryRemain(), 0, "depleted before reading SoC");
+        check.near(draw.deltaJ, -joulesPerKWh, "discharged");
+        check.near(draw.unmetJ, joulesPerKWh, "unmet demand");
+        check.near(draw.rejectedJ, 0, "no excess");
+        check.near(observer.SOC(), 0, "empty");
+        check.near(observer.batteryRemain(), 0, "still depleted");
+        check.near(observer.lastBatteryChange().unmetJ, joulesPerKWh, "deficit after reads");
+
+        // Last 100 J of headroom, with 6,000 J available at the plug.
+        car.addBatteryRemain(50 * joulesPerKWh - 100);
+        car.setChargingInCS(true);
+        check.expect(station.applyChargingStep(&car), "complete");
+        check.near(car.chargingValue(), 100, "station excludes rejected energy");
+        check.near(observer.SOC(), 1, "saturated");
+    }
 }
 
 int main()
@@ -45,5 +81,6 @@ int main()
     initialize(app);
     Checks check;
     checkWork(check);
+    checkBounds(check);
     return check.failures != 0;
 }

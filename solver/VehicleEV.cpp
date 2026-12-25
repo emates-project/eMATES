@@ -87,21 +87,24 @@ void VehicleEV::setChargingInCS(bool state)
 }
 
 //====================================================================
-double VehicleEV::SOC()
+VehicleEV::BatteryChange VehicleEV::addBatteryRemain(double requestedJ)
 {
-    VehicleEVBodyProperty* body = static_cast<VehicleEVBodyProperty*>(_body.get());
-    double soc = _batteryRemain / body->batteryCapacityWs();
-    if (soc > 1)
-    {
-        _batteryRemain = body->batteryCapacityWs();
-        soc = 1;
-    }
-    else if (soc < 0)
-    {
-        _batteryRemain = 0;
-        soc = 0;
-    }
-    return soc;
+    const double capacityJ
+        = static_cast<const VehicleEVBodyProperty*>(_body.get())->batteryCapacityWs();
+    const double beforeJ = _batteryRemain;
+    const double targetJ = beforeJ + requestedJ;
+    _batteryRemain = std::max(0.0, std::min(targetJ, capacityJ));
+    _lastBatteryChange = {_batteryRemain - beforeJ, std::max(0.0, targetJ - capacityJ),
+                          std::max(0.0, -targetJ)};
+    return _lastBatteryChange;
+}
+
+//====================================================================
+double VehicleEV::SOC() const
+{
+    const double capacityJ
+        = static_cast<const VehicleEVBodyProperty*>(_body.get())->batteryCapacityWs();
+    return capacityJ > 0 ? _batteryRemain / capacityJ : 0.0;
 }
 
 //====================================================================
@@ -146,6 +149,7 @@ void VehicleEV::setInitialSOC()
 
     // 初期SOCに基づいて、電力残量を計算
     _batteryRemain = static_cast<VehicleEVBodyProperty*>(_body.get())->batteryCapacityWs() * _initialSOC;
+    _lastBatteryChange = {};
 }
 
 //======================================================================

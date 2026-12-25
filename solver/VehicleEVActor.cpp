@@ -315,6 +315,7 @@ void VehicleEVActor::act()
         *body, _behavior->velocity(), _behavior->accel(),
         _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
 
+    double tractionJ;
     if (workJ >= 0)
     {
         // 等価慣性重量推定式
@@ -322,7 +323,7 @@ void VehicleEVActor::act()
         // Electrical vehicle modeling: A fuzzy logic model for regenerative braking
         // ELSEVIER Expert Systems with Applications, Vol.42, Issue 22, 1 December 2015, pp.8504-8519
         // URL : https://www.sciencedirect.com/science/article/abs/pii/S0957417415004662
-        ev->addBatteryRemain(-workJ / body->mechanicalLoss());
+        tractionJ = workJ / body->mechanicalLoss();
     }
     else
     {
@@ -340,13 +341,15 @@ void VehicleEVActor::act()
          * @todo SOCへの依存性があるかは要確認
          * 
          */
-        ev->addBatteryRemain(-workJ * ev->regenerativeRate());
+        tractionJ = workJ * ev->regenerativeRate();
 
     }
 
     // 消費電力に関係なく電装品分の電力は消費される
     // waitingLineに存在する車両は電力を消費しない
-    ev->addBatteryRemain( -ev->accessory());
+    // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
+    // Apply the battery limits once after balancing regeneration and accessories.
+    ev->addBatteryRemain(-tractionJ - ev->accessory());
 
     // 電池残量は既定値内となる
     // SOCが一定値以下ならば経路探索のフラグを立てる

@@ -164,13 +164,12 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
     {
         return false;
     }
-    // 今回の残量変化を記録する。SOC() が上限で残量を補正する場合もある。
-    // Record this step's battery gain, including any clipping performed by SOC().
+    // 定格から求めた要求量のうち、実際に電池が受け入れた量だけを記録する。
+    // Count only the delivered energy accepted by the battery.
     const auto unitMs = AppMates::getTimeManager().unit();
-    const double before = vehicle->batteryRemain();
-    vehicle->addBatteryRemain(outPower() * 1000.0 * (unitMs / 1000.0));
+    const auto change = vehicle->addBatteryRemain(outPower() * 1000.0 * (unitMs / 1000.0));
     const bool complete = vehicle->SOC() >= 0.8;
-    const double deliveredJ = vehicle->batteryRemain() - before;
+    const double deliveredJ = change.deltaJ;
     vehicle->setChargingValue(deliveredJ);
     _instantaneousCharge += deliveredJ;
     _occupancy += unitMs;
@@ -194,8 +193,7 @@ double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
 {
     const double capacityJ
         = static_cast<const VehicleEVBodyProperty*>(ev->body())->batteryCapacityWs();
-    // Use current energy until an arrival forecast is available. SOC() can
-    // modify the battery, so take the energy directly from the requesting EV.
+    // Use current energy until an arrival forecast is available.
     return chargingDurationSeconds(
         capacityJ, ev->batteryRemain(), 0.8 * capacityJ, capacity() > 0 ? outPower() : 0.0);
 }
