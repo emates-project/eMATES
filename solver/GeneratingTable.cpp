@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <sstream>
 
 using namespace std;
@@ -33,7 +34,15 @@ bool GeneratingTableCell::scheduleNext(bool equalInterval, RandomNumberGenerator
     {
         // 初回は半間隔．累積誤差で境界上の予定がずれないよう行頭から求める．
         // Start at half a gap. Compute from the row origin to preserve exact boundaries.
-        next = _begin + (_numGeneratedVehicles + 0.5L) * 3600000.0L / _volume;
+        long double offset = (_numGeneratedVehicles + 0.5L) * 3600000.0L / _volume;
+        // 小数の発生率の表現誤差だけを除く。ステップへの丸めは行わない。
+        // Remove only representation noise near an integer ms, not a step's fraction.
+        const long double nearest = round(offset);
+        if (abs(offset - nearest) <= numeric_limits<double>::epsilon() * offset)
+        {
+            offset = nearest;
+        }
+        next = _begin + offset;
     }
     else
     {

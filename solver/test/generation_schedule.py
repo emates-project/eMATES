@@ -50,6 +50,15 @@ class GenerationTest(unittest.TestCase):
                     self.assertEqual(generated % 100, 0)
                     self.assertGreaterEqual(entered, generated)
 
+    def test_decimal_rate_at_inclusive_end(self):
+        # At 316.8 veh/h, the sixth arrival lands exactly on 62,500 ms.
+        for rate, expected in (("316.8", 6), ("316.799999", 5)):
+            with self.subTest(rate=rate):
+                events = observe(f"0,62500,1,3,{rate},2-1,0\n", 65000)
+                self.assertEqual(len(events), expected)
+                if expected == 6:
+                    self.assertEqual(events[-1][0], 62500)
+
     def test_windows_and_queue(self):
         # Four events at 20, 60, 100 and 140 ms. The inclusive end need not
         # lie on the grid. The next row is too short even for half a gap.
