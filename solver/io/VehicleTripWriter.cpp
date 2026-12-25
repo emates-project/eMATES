@@ -18,7 +18,10 @@
 #include "../VehicleLocation.hpp"
 #include <cassert>
 #include <cstdlib>
+#include <iomanip>
 #include <iostream>
+#include <limits>
+#include <sys/stat.h>
 #include <vector>
 
 using namespace std;
@@ -35,6 +38,41 @@ namespace
     {
         return node ? node->id() : "";
     }
+
+    bool sameFile(const string& a, const string& b)
+    {
+        if (a == b) return true;
+#ifndef _WIN32
+        // Protect existing inputs reached through alternate paths or links.
+        struct stat x, y;
+        return stat(a.c_str(), &x) == 0 && stat(b.c_str(), &y) == 0
+            && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+#else
+        return false;
+#endif
+    }
+}
+
+//======================================================================
+void VehicleTripWriter::prepareEVAuxiliary()
+{
+    const auto& gv = AppMates::getGVManager();
+    const auto path = gv.getString("RESULT_EV_AUXILIARY_FILE");
+    for (const auto* key : {"EV_AUXILIARY_FILE", "VEHICLE_FAMILY_FILE", "GV_INIT_FILE",
+                            "RESULT_VEHICLE_TRIP_FILE", "RESULT_ROUTE_OBSERVATIONS_FILE",
+                            "RESULT_ROUTE_EVENTS_FILE"})
+    {
+        if (sameFile(path, gv.getString(key)))
+        {
+            cerr << "ERROR: RESULT_EV_AUXILIARY_FILE requires a distinct file from "
+                 << key << " - " << path << endl;
+            exit(EXIT_FAILURE);
+        }
+    }
+    observationFile("RESULT_EV_AUXILIARY_FILE")
+        << setprecision(numeric_limits<double>::max_digits10)
+        << "vehicle_id,vehicle_type,recorded_ms,mode,base_J,hvac_J,total_J,"
+           "stopped_base_J,stopped_hvac_J\n";
 }
 
 //======================================================================
@@ -62,6 +100,22 @@ void VehicleTripWriter::prepareRouteObservations()
 void VehicleTripWriter::writeRouteObservation(
     Vehicle* vehicle, const Intersection* exitNode)
 {
+    // 退出時または計算終了時に1回だけ、経路観測の設定と独立に記録する。
+    // Record once on removal or at shutdown, independently of route observations.
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
+    {
+        if (const auto* ev = dynamic_cast<const VehicleEV*>(vehicle))
+        {
+            const auto& energy = ev->auxiliaryEnergy();
+            observationFile("RESULT_EV_AUXILIARY_FILE")
+                << ev->id() << ',' << *ev->body()->type() << ','
+                << AppMates::getTimeManager().time() << ','
+                << (ev->hasSplitAuxiliary() ? "split" : "combined") << ','
+                << energy.baseJ << ',' << energy.hvacJ << ','
+                << energy.baseJ + energy.hvacJ << ','
+                << energy.stoppedBaseJ << ',' << energy.stoppedHvacJ << '\n';
+        }
+    }
     const auto* obs = vehicle->routeObservation();
     if (!obs)
     {

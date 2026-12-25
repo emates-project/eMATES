@@ -5,8 +5,8 @@
 #ifndef __VEHICLE_EV_HPP__
 #define __VEHICLE_EV_HPP__
 
-#include "Config.hpp"
 #include "Vehicle.hpp"
+#include "VehicleEVAuxiliary.hpp"
 
 // [EV]
 class RouterBase;
@@ -59,7 +59,8 @@ protected:
   /// 充電電力量[Wsec]
   double _chargingValue {0};
 
-  double _accessoryPowerW {DEFAULT_EV_AUXILIARY_W};
+  ev_energy::AuxiliaryPower _auxiliaryPower;
+  ev_energy::AuxiliaryEnergy _auxiliaryEnergy;
 
   /// 充電走行開始時の閾値の設定
   double _threshold {0.2};
@@ -190,8 +191,18 @@ public:
 
   // 走行と単路・交差点の予測で同じ負荷を使う。
   // Shared by driving and section/junction forecasts [W].
-  void setAccessoryPowerW(double watts) { _accessoryPowerW = watts; }
-  double accessoryPowerW() const { return _accessoryPowerW; }
+  void setAccessoryPowerW(double watts)
+  {
+      _auxiliaryPower = ev_energy::AuxiliaryPower();
+      _auxiliaryPower.baseW = watts;
+  }
+  void setAuxiliaryPower(const ev_energy::AuxiliaryPower& power) { _auxiliaryPower = power; }
+  double accessoryPowerW() const { return _auxiliaryPower.totalW(); }
+  bool hasSplitAuxiliary() const { return _auxiliaryPower.split; }
+
+  // 道路上の補機需要の累計 [J]。停止中の値は内数。
+  // Cumulative on-road demand [J], including the stopped subset.
+  const ev_energy::AuxiliaryEnergy& auxiliaryEnergy() const { return _auxiliaryEnergy; }
 
   // 走行時の補機消費 [J/step] / Accessory energy per driving step [J].
   double accessory() const;

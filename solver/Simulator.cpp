@@ -233,7 +233,12 @@ bool Simulator::getReadyVehicles()
      */
     _vehicleGenerator->setSimulator(this);
 
-    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
+    const auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
+    {
+        VehicleTripWriter::prepareEVAuxiliary();
+    }
+    if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
     {
         VehicleTripWriter::prepareRouteObservations();
     }
@@ -719,7 +724,8 @@ void Simulator::writeStepResult() const
 //==============================================================================
 void Simulator::writeResultAtExit() const
 {
-    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
+    const auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS") || gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
     {
         for (auto* vehicle : AppMates::getObjectManager().vehicles())
         {
@@ -728,7 +734,7 @@ void Simulator::writeResultAtExit() const
     }
 
     if (!AppMates::getRouterManager().routingFailed()
-        && AppMates::getGVManager().getFlag("FLAG_CACHE_ROUTING_WRITE"))
+        && gv.getFlag("FLAG_CACHE_ROUTING_WRITE"))
     {
         RouteCacheWriter writer;
         writer.writeRouteCache(_roadMap);

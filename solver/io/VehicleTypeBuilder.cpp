@@ -170,7 +170,7 @@ bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
         }
     }
 
-    map<string, double> loads;
+    map<string, ev_energy::AuxiliaryPower> loads;
     string line;
     unsigned int number = 0;
     while (getline(input, line))
@@ -192,12 +192,21 @@ bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
         {
             return error("unknown EV type");
         }
-        double watts;
-        if (!(row >> watts) || !isfinite(watts) || watts < 0 || !(row >> ws).eof())
+        ev_energy::AuxiliaryPower load;
+        if (!(row >> load.baseW) || !isfinite(load.baseW) || load.baseW < 0)
         {
             return error("expected a finite nonnegative auxiliary load [W]");
         }
-        if (!loads.emplace(key, watts).second)
+        if (!(row >> ws).eof())
+        {
+            load.split = true;
+            if (row.get() != ',' || !(row >> load.hvacW) || !isfinite(load.hvacW)
+                || load.hvacW < 0 || !isfinite(load.totalW()) || !(row >> ws).eof())
+            {
+                return error("expected base and HVAC loads [W] with a finite nonnegative sum");
+            }
+        }
+        if (!loads.emplace(key, load).second)
         {
             return error("duplicate EV auxiliary setting");
         }
@@ -213,7 +222,7 @@ bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
     {
         auto value = loads.find(ev.first);
         if (value == loads.end()) value = fallback;
-        if (value != loads.end()) ev.second->accessoryPowerW = value->second;
+        if (value != loads.end()) ev.second->auxiliaryPower = value->second;
     }
     return true;
 }

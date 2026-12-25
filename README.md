@@ -27,6 +27,10 @@ Main executable:
 
 Set auxiliary power by scenario and vehicle type in the optional [`evAuxiliary.txt`](doc/ev-auxiliary.md). The compatibility default is 2,000 W.
 
+`8-1,200,800` は車種8-1に基礎200 W・空調800 Wを指定します。`init.txt` で `FLAG_OUTPUT_EV_AUXILIARY=true` とすると車両別の内訳を出力します。
+
+Use `8-1,200,800` for a 200 W base load and 800 W HVAC on type 8-1. Set `FLAG_OUTPUT_EV_AUXILIARY=true` in `init.txt` to report per-EV energy.
+
 ## 急速充電施設の通過設定 / Fast-station passage
 
 `csList.txt` の行ごとに、急速CSで充電しない車両の通過条件を指定できます。従来の3列は `AUTO` と同じです。従来の固定加算は廃止したため、同じ入力でも経路選択が変わる場合があります。

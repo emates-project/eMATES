@@ -182,9 +182,13 @@ VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
     const auto* body = static_cast<const VehicleEVBodyProperty*>(_body.get());
     const double tractionJ = workJ >= 0
         ? workJ / body->mechanicalLoss() : workJ * regenerativeRate();
+    // 記録は走行ステップだけ。参照・経路予測では積算しない。
+    // Record once on the driving path. Queries and forecasts are read-only.
+    const double seconds = AppMates::getTimeManager().unit() / 1000.0;
+    _auxiliaryEnergy.record(_auxiliaryPower, seconds, velocity() == 0);
     // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
     // Apply limits once, after balancing regeneration against accessories.
-    return addBatteryRemain(-tractionJ - accessory());
+    return addBatteryRemain(-tractionJ - accessoryPowerW() * seconds);
 }
 
 //======================================================================

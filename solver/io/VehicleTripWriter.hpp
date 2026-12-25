@@ -40,6 +40,7 @@ public:
      * @~english  Write per-vehicle outcomes and events separately from legacy trips.
      */
     static void prepareRouteObservations();
+    static void prepareEVAuxiliary();
     static void writeRouteObservation(
         Vehicle* vehicle, const Intersection* exitNode);
 
