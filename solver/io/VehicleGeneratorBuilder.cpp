@@ -817,7 +817,7 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
 //======================================================================
 double VehicleGeneratorBuilder::_str2volume(string str) const
 {
-    return stof(str)
+    return stod(str)
            * AppMates::getGVManager().getNumeric("TABLED_OD_FACTOR");
 }
 

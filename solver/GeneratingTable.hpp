@@ -17,6 +17,8 @@
 #include <vector>
 #include <deque>
 
+class RandomNumberGenerator;
+
 //##############################################################################
 /**
  * @~japanese GeneratingTableに格納される要素
@@ -53,6 +55,8 @@ public:
             _end         = end;
             _volume      = volume;
             _vehicleType = type;
+            _scheduledTime = begin;
+            _numGeneratedVehicles = 0;
         }
         else
         {
@@ -66,13 +70,10 @@ public:
     }
 
     /**
-     * @~japanese 発生済み車両台数をインクリメントする
-     * @~english  Increment the number of generated vehicles
+     * @~japanese 終了時刻以前に次の車両の発生を予定できれば true を戻す．
+     * @~english  Schedule one vehicle if it falls within the inclusive time window.
      */
-    void incrementGeneratedVehicles()
-    {
-        _numGeneratedVehicles++;
-    }
+    bool scheduleNext(bool equalInterval, RandomNumberGenerator& rng);
 
     /**
      * @~japanese 車両発生パラメータを @p out に出力する
@@ -128,10 +129,13 @@ protected:
     double _volume;
 
     /**
-     * @~japanese 発生済み車両台数 [veh./h]
-     * @~english  Number of vehicles already generated [veh./h]
+     * @~japanese 予定済み台数（出発待ちや実出発とは区別する）
+     * @~english  Scheduled count, independent of the origin queue and departures
      */
     ulint _numGeneratedVehicles;
+
+    // 丸め前の直近の発生予定時刻 [ms] / Latest unrounded event time [ms].
+    long double _scheduledTime = 0;
 
     /**
      * @~japanese 車種
@@ -205,6 +209,11 @@ public:
     unsigned int numGeneratedVehicles() const
     {
         return _numGeneratedVehicles;
+    }
+
+    long double scheduledTime() const
+    {
+        return _scheduledTime;
     }
 
     VehicleType vehicleType() const
@@ -322,7 +331,7 @@ public:
      * Extracted cells are removed from _table and added to _activatedCells.
      */
     void extractActiveGTCells(
-        std::vector<const GeneratingTableCell*>& result_cells);
+        std::vector<GeneratingTableCell*>& result_cells);
 
     /**
      * @~japanese 有効なセルを一度にすべて抽出する
@@ -332,7 +341,7 @@ public:
      * @note Used for debugging fixedGenerateTable.
      */
     void extractActiveGTCellsAllAtOnce(
-        std::vector<const GeneratingTableCell*>& result_cells);
+        std::vector<GeneratingTableCell*>& result_cells);
 
     /**
      * @~japanese
