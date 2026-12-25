@@ -570,6 +570,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // CSの待ち状況を確認できる車両の割合
     gv.setNewNumeric("RECEIVE_WAITING_INFO_RATE", 0.00);
 
+    // CS選択時に各区間の終点で確保する残量比 [0,1]。
+    // Minimum state of charge after each leg when comparing charging plans.
+    gv.setNewNumeric("EV_ROUTING_RESERVE_SOC", 0.0);
+
     // 履歴の時間スロット数
     gv.setNewNumeric("EV_COMM_PREDICTION_TIME_SLOT", 3);
 

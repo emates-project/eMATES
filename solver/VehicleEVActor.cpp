@@ -447,18 +447,33 @@ void VehicleEVActor::_runIntersection2Section()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 選択と経路の確定を、車線の更新より先に行う。
     // Commit the chosen route before the local lane update.
+    const auto* rear = _location->intersection();
+    const auto* front = _location->section()->anotherIntersection(rear);
     if (ev->isRunningToCharge()
-        && (ev->canReceiveWaitingInfo() || !ev->targetCS()))
+        && (ev->canReceiveWaitingInfo() || !ev->targetCS()
+            || !ev->canKeepChargingRoute(rear, front)))
     {
         const auto strategy = _resolveStrategy(AppMates::getGVManager().getString(
             ev->canReceiveWaitingInfo() ? "CS_SEARCH_STRATEGY_RECV_INFO"
                                         : "CS_SEARCH_STRATEGY_ORDINAL"));
-        const auto* rear = _location->intersection();
-        const auto* front = _location->section()->anotherIntersection(rear);
         const auto trial = ev->selectChargingRoute(strategy, rear, front);
         if (ev->commitChargingRoute(trial))
         {
             _requiresReroute = false;
+        }
+        else if (trial.valid() ? !ev->canKeepChargingRoute(rear, front) : !trial.canKeepCurrent)
+        {
+            // 全案不可のとき、棄却した直行経路へ暗黙に戻さない。
+            // A failed decision must not silently reinstate an infeasible direct trip.
+            const char* reason = trial.valid() ? "stale_charging_route" : trial.reason();
+            const auto* section = trial.failedSection;
+#pragma omp critical(out_critical)
+            {
+                cerr << "ERROR: no feasible charging plan: vehicle=" << ev->id()
+                     << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
+                     << " section=" << (section ? section->id() : "-") << endl;
+            }
+            ev->stopRouting(rear, nullptr, front, reason);
         }
     }
     // [EV] ここまで

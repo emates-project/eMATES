@@ -1,5 +1,6 @@
 #include "charging_fixture.hpp"
 #include "../VehicleEVEnergy.hpp"
+#include <limits>
 
 using namespace charging_test;
 
@@ -18,6 +19,10 @@ namespace
         check.near(flat.gradeJ, 0, "flat road");
         check.near(flat.inertiaJ, 1800, "acceleration at 1 m/s²");
         check.near(step(-1e-6, 0, 100).inertiaJ, -1800, "braking");
+        check.near(ev_energy::cruiseDemandJ(body, 0.01, 0, 100, 2000),
+                   (147.09975 + 39.765) / 0.9 + 200, "cruise with auxiliary load");
+        check.near(ev_energy::cruiseDemandJ(body, 0.01, -10, 100, 2000),
+                   200, "no downhill credit at zero acceleration");
         check.near(ev_energy::wheelWork(body, 0, 1e-6, 10, 100).totalJ(), 0,
                    "no displacement");
         for (int unit : {100, 200})
@@ -36,6 +41,26 @@ namespace
                 check.near(work, expected, "constant-speed work over 100 m");
             }
         }
+    }
+
+    void checkRouteBudget(Checks& check)
+    {
+        // kWh converted to J. A later descent cannot rescue a failed climb.
+        const double k = joulesPerKWh;
+        ev_energy::RouteBudget climb {4 * k, 6 * k, 0};
+        check.expect(!climb.consume(5 * k), "climb before descent");
+        check.expect(!climb.consume(-3 * k), "no recovery after depletion");
+
+        ev_energy::RouteBudget reserve {4 * k, 6 * k, k};
+        check.expect(reserve.consume(3 * k), "exactly at positive reserve");
+        check.expect(reserve.consume(-7 * k), "descent before climb");
+        check.near(reserve.remainingJ, 6 * k, "recovery bounded by capacity");
+        check.expect(!reserve.consume(5 * k + 1), "one joule below reserve");
+        ev_energy::RouteBudget empty {k, 2 * k, 0};
+        check.expect(!empty.consume(k), "zero cannot power the next driving step");
+        ev_energy::RouteBudget missing {k, 2 * k, 0};
+        check.expect(!missing.consume(std::numeric_limits<double>::quiet_NaN()),
+                     "unknown demand is not zero");
     }
 
     void checkBounds(Checks& check)
@@ -145,6 +170,7 @@ int main()
     initialize(app);
     Checks check;
     checkWork(check);
+    checkRouteBudget(check);
     checkBounds(check);
     checkDriving(check);
     return check.failures != 0;

@@ -419,6 +419,36 @@ namespace
             }
             if (mode == "open")
             {
+                // An earlier proposal and the current (possibly cached) path
+                // both expire when the battery cannot reach the first station.
+                const auto plan = ev.trialChargingRoute(rear, front, a);
+                ev.addBatteryRemain(1 - battery);
+                const auto rejected = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
+                if (!plan.valid() || ev.commitChargingRoute(plan)
+                    || rejected.status != Status::BatteryInfeasible
+                    || rejected.failedSection != rear->nextSection(front)
+                    || rejected.target || rejected.canKeepCurrent || rejected.route.isValid()
+                    || ev.randomNumberGenerator()->numCalled() != draws)
+                {
+                    return false;
+                }
+                ev.addBatteryRemain(battery - ev.batteryRemain());
+                if (!unchanged())
+                {
+                    return false;
+                }
+                // An unknown forecast is distinct from a depleted battery.
+                Section* first = rear->nextSection(front);
+                const bool up = first->isUp(rear, front);
+                const double speed = first->speedLimit(up);
+                first->setSpeedLimit(up, 0);
+                const auto missing = ev.trialChargingRoute(rear, front, a);
+                first->setSpeedLimit(up, speed);
+                if (missing.status != Status::MissingForecast || missing.canKeepCurrent
+                    || missing.failedSection != first || !unchanged())
+                {
+                    return false;
+                }
                 auto stale = ev.trialChargingRoute(rear, front, b);
                 if (!stale.valid() || stale.gates.size() != 4)
                 {

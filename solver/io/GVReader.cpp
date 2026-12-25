@@ -12,6 +12,7 @@
 #include <AmuStringOperator.hpp>
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -53,6 +54,19 @@ bool GVReader::readGV(GVManager* gv)
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
+        if (!tokens.empty() && tokens[0] == "EV_ROUTING_RESERVE_SOC")
+        {
+            const char* value = tokens.size() == 2 ? tokens[1].c_str() : "";
+            char* end;
+            const double reserve = std::strtod(value, &end);
+            if (end == value || *end || !std::isfinite(reserve) || reserve < 0 || reserve > 1)
+            {
+                cerr << "ERROR: EV_ROUTING_RESERVE_SOC must be in [0,1] - " << line << endl;
+                exit(EXIT_FAILURE);
+            }
+            gv->resetNumeric(tokens[0], reserve);
+            continue;
+        }
         if (tokens.size() != 2)
         {
             cerr << "WARNING: invalid global variable format - " << line
