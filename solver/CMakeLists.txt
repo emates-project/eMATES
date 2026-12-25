@@ -548,6 +548,14 @@ if(BUILD_MATES_CALC)
               $<TARGET_FILE:advmates-calc> StrictRoutingTest.test_preferred_network_rank)
     set_tests_properties(astar-queue horizontal-expansion preferred-rank
       PROPERTIES LABELS "short;routing" TIMEOUT 60)
+
+    add_executable(link-flow-test test/link_flow.cpp)
+    target_link_libraries(link-flow-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(link-flow-test)
+    UseModules_target_link_libraries_for_xsadd(link-flow-test)
+    UseModules_target_link_libraries_for_zlib(link-flow-test)
+    add_test(NAME link-flow COMMAND link-flow-test)
+    set_tests_properties(link-flow PROPERTIES LABELS "short;routing" TIMEOUT 60)
   endif()
 endif()
 

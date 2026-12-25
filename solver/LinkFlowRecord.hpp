@@ -205,12 +205,14 @@ private:
     /**
      * @~japanese 単路部の予想リンク旅行時間 [ms]
      * 
-     * 直前の計測時間帯の空間平均速度から求める
+     * 直前の計測時間帯の空間平均速度から求める。未観測時は自由流旅行時間、
+     * 全車停止時は自由流旅行時間に窓内の最長停止時間を加えた値を用いる。
      * 
      * @~english  Estimated link travel time in  section [ms]
      *
      * Calculated from the space mean speed of the previous observation
-     * period.
+     * period. Use free-flow time for an empty window. At standstill, add the
+     * longest stop observed within the window to free-flow time.
      */
     double _estimatedTravelTimeInSection;
 
@@ -249,7 +251,7 @@ private:
      * @~japanese @name 巨視的諸量
      * 
      * <div style="font-style:normal;">
-     * 観測結果をもとに，交通量 @f(q@f) [veh/km]，車両密度 @f(k@f) [veh/km]，
+     * 観測結果をもとに，交通量 @f(q@f) [veh/h]，車両密度 @f(k@f) [veh/km]，
      * 空間平均速度 @f(v_s@f) [km/h] を以下の式によって求める．@f(|A|@f) は
      * 時空間領域 @f(A@f) の面積 [h km]，@f(d_i(A)@f)，@f(\tau_i​​(A)@f) は
      * それぞれ車両@f(i@f)の領域@f(A@f) 内の走行距離 [km]，走行時間 [h]を表す．
@@ -257,14 +259,14 @@ private:
      * @f[
      * q(A)=\frac{1}{|A|}\sum_i{d_i(A)}\\
      * v_s(A)=\frac{\sum_i{d_i(A)}}{\sum_i{\tau_i(A)}}\\
-     * k(A)=\frac{q(A)}{v_s(A)}
+     * k(A)=\frac{1}{|A|}\sum_i{\tau_i(A)}
      * @f]
      * </div>
      * 
      * @~english  @name Macroscopic quantities
      *
      * <div style="font-style:normal;">
-     * Based on the observation results, the traffic volume @f(q@f) [veh/km],
+     * Based on the observation results, the traffic volume @f(q@f) [veh/h],
      * vehicle density @f(k@f) [veh/km], and space mean speed @f(v_s@f) [km/h]
      * using the following formula. Where @f(|A|@f) is the area [h km] of the
      * spatiotemporal region @f(A@f), @f(d_i(A)@f), @f(\tau_i​​(A)@f) represents
@@ -274,7 +276,7 @@ private:
      * @f[
      * q(A)=\frac{1}{|A|}\sum_i{d_i(A)},\\
      * v_s(A)=\frac{\sum_i{d_i(A)}}{\sum_i{\tau_i(A)}},\\
-     * k(A)=\frac{q(A)}{v_s(A)}
+     * k(A)=\frac{1}{|A|}\sum_i{\tau_i(A)}
      * @f]
      * </div>
      */
