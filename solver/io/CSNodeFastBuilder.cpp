@@ -30,12 +30,7 @@ CSNodeFastBuilder::CSNodeFastBuilder(RoadMapBuilder* roadMapBuilder) : Intersect
 }
 
 //======================================================================
-CSNodeFastBuilder::~CSNodeFastBuilder()
-{
-#ifdef INCLUDE_TRAMS
-    delete _builderTramExt;
-#endif //INCLUDE_TRAMS
-}
+CSNodeFastBuilder::~CSNodeFastBuilder() = default;
 
 //======================================================================
 Intersection* CSNodeFastBuilder::build(
@@ -45,7 +40,7 @@ Intersection* CSNodeFastBuilder::build(
     _bundle = _inter;
 
 #ifdef INCLUDE_TRAMS
-    _builderTramExt = new IntersectionBuilderTramExt(_inter);
+    _builderTramExt = new IntersectionBuilderTramExt(_inter, _roadMapBuilder);
 #endif //INCLUDE_TRAMS
 
     return _inter;
