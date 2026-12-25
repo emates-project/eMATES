@@ -625,7 +625,7 @@ void VehicleGeneratorBuilder::_readVehicleRoutingPrefRank()
             remain -= prob;
         }
         // rank==1
-        _generator->addRoutingPrefRank(rank, remain);
+        _generator->addRoutingPrefRank(1, remain);
         return;
     }
     amu::msg::status(cout, ss.str());
@@ -652,7 +652,13 @@ void VehicleGeneratorBuilder::_readVehicleRoutingPrefRank()
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 正常な行の処理
         // Valid line handling
-        int    rank = stoi(tokens[0]);
+        const int rank = parsePreferredNetworkRank(tokens[0]);
+        if (!rank)
+        {
+            cerr << "ERROR: invalid preferred network rank in " << fname
+                 << " (expected a positive integer) - " << line << endl;
+            exit(EXIT_FAILURE);
+        }
         double prob = stof(tokens[1]);
         _generator->addRoutingPrefRank(rank, prob);
     }

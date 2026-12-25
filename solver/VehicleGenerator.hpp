@@ -9,6 +9,7 @@
 #define __VEHICLE_GENERATOR_HPP__
 #include "Config.hpp"
 #include "GeneratingTable.hpp"
+#include "PreferredNetworkRank.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "VehicleType.hpp"
 #include "VehicleTypeManager.hpp"
@@ -604,6 +605,7 @@ public:
      */
     void addRoutingPrefRank(int rank, double prob)
     {
+        checkedPreferredNetworkRank(rank);
         if (_routingPrefRank.find(rank) != _routingPrefRank.end())
         {
             std::cerr << "WARNING: selection probability of rank[" << rank

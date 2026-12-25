@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -305,10 +306,6 @@ namespace
             {
                 return false;
             }
-            if (badRank)
-            {
-                ev.setPreferredNetworkRank(0);
-            }
             if (noB)
             {
                 // Even a failed trial for B must preserve an existing stop.
@@ -333,12 +330,30 @@ namespace
                     && !ev.isChargingInCS() && !ev.isWaiting() && ev.batteryRemain() == battery
                     && ev.randomNumberGenerator()->numCalled() == draws;
             };
+            if (badRank)
+            {
+                try
+                {
+                    ev.setPreferredNetworkRank(0);
+                    return false;
+                }
+                catch (const std::invalid_argument&)
+                {
+                    // Reject the setting before it corrupts subsequent valid trials.
+                }
+                const auto invalid = ev.trialChargingRoute(rear, front, nullptr);
+                if (invalid.status != Status::InvalidInput || !invalid.canKeepCurrent
+                    || ev.commitChargingRoute(invalid) || !unchanged())
+                {
+                    return false;
+                }
+            }
             const Path candidates = noDirect ? Path{b, goal} : Path{a, b, goal};
             for (const auto* candidate : candidates)
             {
                 const Trial trial = ev.trialChargingRoute(rear, front, candidate);
-                const Status expected = badRank ? Status::InvalidInput
-                    : blocked || (noB && candidate == b) || (noDirect && candidate == goal)
+                const Status expected = blocked || (noB && candidate == b)
+                    || (noDirect && candidate == goal)
                         ? Status::NoRoute : Status::Valid;
                 std::cerr << "CS_TRIAL " << candidate->id()
                           << " status=" << static_cast<int>(trial.status)
@@ -387,7 +402,8 @@ namespace
             }
             if (blocked || badRank)
             {
-                const auto selection = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
+                const auto selection = ev.selectChargingRoute(
+                    badRank ? nullptr : &VehicleEV::evalByRandom, rear, front);
                 if (selection.valid() || selection.canKeepCurrent != !blocked || !unchanged())
                 {
                     return false;

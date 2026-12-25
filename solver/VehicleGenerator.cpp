@@ -380,6 +380,12 @@ void VehicleGenerator::generateVehicleManually(
     std::vector<std::string>* gateIds, VehicleType vehicleType,
     std::vector<double> params, unsigned int prefRank)
 {
+    if (prefRank == 0 || prefRank > INT_MAX)
+    {
+        cerr << "ERROR: invalid preferred network rank " << prefRank << endl;
+        return;
+    }
+
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 出発地・目的地・経由地の決定
     // Determine origin, destination, and way-points

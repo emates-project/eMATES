@@ -7,6 +7,7 @@
  */
 #ifndef __ROUTER_ASTAR_HIERARCHY_HPP__
 #define __ROUTER_ASTAR_HIERARCHY_HPP__
+#include "PreferredNetworkRank.hpp"
 #include "RouterAStar.hpp"
 #include "RouterBase.hpp"
 #include <map>
@@ -161,7 +162,7 @@ public:
 
     void setPreferredNetworkRank(int networkRank)
     {
-        _preferredNetworkRank = networkRank;
+        _preferredNetworkRank = checkedPreferredNetworkRank(networkRank);
     }
 
     ///@}

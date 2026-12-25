@@ -543,7 +543,10 @@ if(BUILD_MATES_CALC)
     add_test(NAME astar-queue COMMAND astar-queue-test)
     set_target_properties(horizontal-expansion-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME horizontal-expansion COMMAND horizontal-expansion-test)
-    set_tests_properties(astar-queue horizontal-expansion
+    add_test(NAME preferred-rank
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
+              $<TARGET_FILE:advmates-calc> StrictRoutingTest.test_preferred_network_rank)
+    set_tests_properties(astar-queue horizontal-expansion preferred-rank
       PROPERTIES LABELS "short;routing" TIMEOUT 60)
   endif()
 endif()
