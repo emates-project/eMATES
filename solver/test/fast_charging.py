@@ -13,7 +13,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data3"
 
 
-def first_choice(time_weight, power_kw=60):
+def first_choice(time_weight, power_kw=60, *, settings=""):
     """Insert a vacant two-port station between 16 and 10 on Data3."""
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
@@ -32,7 +32,7 @@ def first_choice(time_weight, power_kw=60):
         (case / "init.txt").write_text(
             "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\nCS_SEARCH_STRATEGY_ORDINAL=COST\n"
         )
-        (case / "csList.txt").write_text(f"19,2,{power_kw}\n")
+        (case / "csList.txt").write_text(f"19,2,{power_kw}{settings}\n")
         (case / "vehicleFamily.txt").write_text(
             "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n"
         )
@@ -66,6 +66,20 @@ class FastChargingTest(unittest.TestCase):
                 self.assertIsNotNone(charge, log)
                 self.assertAlmostEqual(float(charge[1]), weight * 1800, delta=weight * 10)
                 self.assertRegex(log, rf"selected CS Veh: \d+ CS: {target}\b")
+
+    def test_power_reference(self):
+        # 60 kW AC at 90% efficiency and 54 kW battery-side both supply
+        # the same 30 kWh in 2,000 s, plus the small approach energy.
+        forecasts = []
+        for kw, settings in ((54, ""), (60, ",AUTO,0,0,AC,0.9"),
+                             (54, ",AUTO,0,0,BATTERY,0.9")):
+            with self.subTest(settings=settings):
+                log = first_choice(1, kw, settings=settings)
+                charge = re.search(r"search CS .* CS 000019 .* ChgTime (\S+)", log)
+                self.assertIsNotNone(charge, log)
+                forecasts.append(float(charge[1]))
+                self.assertAlmostEqual(forecasts[-1], 2000, delta=12)
+        self.assertEqual(len(set(forecasts)), 1)
 
     def test_no_power_even_with_zero_weight(self):
         log = first_choice(0, power_kw=0)

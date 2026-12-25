@@ -25,6 +25,19 @@ public:
     double unmetJ;
   };
 
+  // 直近の充電1刻みの実績 [J]。Whへの換算は集計・表示用。
+  // Actual energy for the last charging step [J], with Wh for reporting.
+  struct ChargingEnergy
+  {
+    double inputJ;
+    double batteryJ;
+    double lossJ;
+
+    double inputWh() const { return inputJ / 3600.0; }
+    double batteryWh() const { return batteryJ / 3600.0; }
+    double lossWh() const { return lossJ / 3600.0; }
+  };
+
 protected:
 
   // CS候補の評価値の上限。到達不能・給電不能にも使用する。
@@ -56,8 +69,7 @@ protected:
   /// 初期充電率
   double _initialSOC {0};
 
-  /// 充電電力量[Wsec]
-  double _chargingValue {0};
+  ChargingEnergy _lastChargingEnergy {};
 
   ev_energy::AuxiliaryPower _auxiliaryPower;
   ev_energy::AuxiliaryEnergy _auxiliaryEnergy;
@@ -88,11 +100,19 @@ public:
 
   double chargingValue() const
   {
-    return _chargingValue;
+    return _lastChargingEnergy.batteryJ;
   }
   void setChargingValue(double value)
   {
-    _chargingValue = value;
+    setChargingEnergy(value, value);
+  }
+  void setChargingEnergy(double inputJ, double batteryJ)
+  {
+    _lastChargingEnergy = {inputJ, batteryJ, inputJ - batteryJ};
+  }
+  ChargingEnergy lastChargingEnergy() const
+  {
+    return _lastChargingEnergy;
   }
   BatteryChange addBatteryRemain(double requestedJ);
   BatteryChange lastBatteryChange() const

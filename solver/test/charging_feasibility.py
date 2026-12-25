@@ -124,6 +124,13 @@ class ChargingFeasibilityTest(unittest.TestCase):
         # the auxiliaries alone require more than an 80% departure provides.
         self.check_trip(limits=("150000,300000,3,10,3",), infeasible=True)
 
+    def test_power_basis_changes_onward_arrival(self):
+        # A synthetic low efficiency moves only the AC-limited service into
+        # the restrictive time window on the final section.
+        limits = ("210000,400000,3,10,3",)
+        self.check_trip(limits=limits, station="19,2,60,AUTO,0,0,BATTERY,0.12")
+        self.check_trip(limits=limits, station="19,2,60,AUTO,0,0,AC,0.12", infeasible=True)
+
     def test_invalid_reserve(self):
         for value in ("-0.01", "1.01", "nan", "inf", "2%", "invalid", "", "0=2"):
             with self.subTest(value=value):

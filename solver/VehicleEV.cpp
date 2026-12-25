@@ -570,7 +570,7 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
 
     // 目標到達済みでも休止中の施設では給電できない。
     // A zero duration at the target does not imply an available port.
-    if (cs->capacity() <= 0 || !std::isfinite(cs->outPower()) || cs->outPower() <= 0)
+    if (cs->capacity() <= 0 || cs->batteryPowerKW() <= 0)
     {
         return CSCost(MAX_COST);
     }

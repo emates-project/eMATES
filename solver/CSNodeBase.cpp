@@ -164,16 +164,35 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
     {
         return false;
     }
-    // 定格から求めた要求量のうち、実際に電池が受け入れた量だけを記録する。
-    // Count only the delivered energy accepted by the battery.
+    // 目標までの実受入量だけを交流側に換算し、未使用枠を損失に含めない。
+    // Convert only accepted energy back to AC. Unused power is not a loss.
     const auto unitMs = AppMates::getTimeManager().unit();
-    const auto change = vehicle->addBatteryRemain(outPower() * 1000.0 * (unitMs / 1000.0));
-    const bool complete = vehicle->SOC() >= 0.8;
-    const double deliveredJ = change.deltaJ;
-    vehicle->setChargingValue(deliveredJ);
+    const auto& body = *static_cast<const VehicleEVBodyProperty*>(vehicle->body());
+    const double targetJ = body.energyAtSOC(chargingTargetSOC());
+    const double neededJ = std::max(0.0, targetJ - vehicle->batteryRemain());
+    const double availableJ = batteryPowerKW() * unitMs; // kW × ms = J
+    const double deliveredJ = vehicle->addBatteryRemain(std::min(neededJ, availableJ)).deltaJ;
+    vehicle->setChargingEnergy(deliveredJ / _chargingEfficiency, deliveredJ);
     _instantaneousCharge += deliveredJ;
     _occupancy += unitMs;
-    return complete;
+    return vehicle->batteryRemain() >= targetJ;
+}
+
+//======================================================================
+bool CSNodeBase::setChargingConversion(PowerBasis basis, double efficiency)
+{
+    if (!validEfficiency(efficiency)) return false;
+    _powerBasis = basis;
+    _chargingEfficiency = efficiency;
+    return true;
+}
+
+//======================================================================
+double CSNodeBase::batteryPowerKW() const
+{
+    const double limit = outPower();
+    if (!std::isfinite(limit) || limit <= 0) return 0;
+    return _powerBasis == PowerBasis::AC ? limit * _chargingEfficiency : limit;
 }
 
 ////======================================================================
@@ -194,8 +213,8 @@ double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
     const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev->body());
     // Use current energy until an arrival forecast is available.
     return chargingDurationSeconds(
-        body.batteryCapacityWs(), ev->batteryRemain(), body.energyAtSOC(0.8),
-        capacity() > 0 ? outPower() : 0.0);
+        body.batteryCapacityWs(), ev->batteryRemain(), body.energyAtSOC(chargingTargetSOC()),
+        capacity() > 0 ? batteryPowerKW() : 0.0);
 }
 
 //======================================================================
