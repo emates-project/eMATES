@@ -8,8 +8,9 @@
 #ifndef __ROUTER_DIJKSTRA_HPP__
 #define __ROUTER_DIJKSTRA_HPP__
 #include "RouterBase.hpp"
+#include "RoutingPriorityQueue.hpp"
+#include <cstddef>
 #include <map>
-#include <queue>
 #include <string>
 
 class RouterManager;
@@ -34,6 +35,11 @@ public:
         NodeStatusDijkstra() {}
         NodeStatusDijkstra(RoutingNode* node) : NodeStatusBase(node) {}
         virtual ~NodeStatusDijkstra() {}
+
+    private:
+        friend class RoutingPriorityQueue<NodeStatusDijkstra>;
+        double _queuePriority() const { return cost(); }
+        std::size_t _queueTicket = 0;
     };
 
     //==================================================================
@@ -50,6 +56,8 @@ public:
     virtual void initialize(const RoutingNetwork* network) override;
 
 protected:
+    using PriorityQueue = RoutingPriorityQueue<NodeStatusDijkstra>;
+
     virtual double _search(
         std::vector<RoutingNode*>& result_nodes) override;
 
@@ -91,20 +99,14 @@ protected:
      */
     virtual void _visitNode(
         NodeStatusDijkstra* nextNode, const RoutingLink* nextLink,
-        std::string prevId, double cost,
-        std::priority_queue<
-            NodeStatusDijkstra*, std::vector<NodeStatusDijkstra*>,
-            bool (*)(NodeStatusDijkstra*, NodeStatusDijkstra*)>& pq);
+        std::string prevId, double cost, PriorityQueue& pq);
 
     /**
      * @~japanese @p nextNode を更新する
      * @~english  Update @p nextNode
      */
     virtual void _updateNode(
-        NodeStatusDijkstra* nextNode, std::string prevId, double cost,
-        std::priority_queue<
-            NodeStatusDijkstra*, std::vector<NodeStatusDijkstra*>,
-            bool (*)(NodeStatusDijkstra*, NodeStatusDijkstra*)>& pq);
+        NodeStatusDijkstra* nextNode, std::string prevId, double cost, PriorityQueue& pq);
 
     /**
      * @~japanese

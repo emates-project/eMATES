@@ -541,12 +541,18 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_xsadd(astar-queue-test)
     UseModules_target_link_libraries_for_zlib(astar-queue-test)
     add_test(NAME astar-queue COMMAND astar-queue-test)
+    add_executable(dijkstra-queue-test test/dijkstra_queue.cpp)
+    target_link_libraries(dijkstra-queue-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(dijkstra-queue-test)
+    UseModules_target_link_libraries_for_xsadd(dijkstra-queue-test)
+    UseModules_target_link_libraries_for_zlib(dijkstra-queue-test)
+    add_test(NAME dijkstra-queue COMMAND dijkstra-queue-test)
     set_target_properties(horizontal-expansion-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME horizontal-expansion COMMAND horizontal-expansion-test)
     add_test(NAME preferred-rank
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
               $<TARGET_FILE:advmates-calc> StrictRoutingTest.test_preferred_network_rank)
-    set_tests_properties(astar-queue horizontal-expansion preferred-rank
+    set_tests_properties(astar-queue dijkstra-queue horizontal-expansion preferred-rank
       PROPERTIES LABELS "short;routing" TIMEOUT 60)
 
     add_executable(link-flow-test test/link_flow.cpp)

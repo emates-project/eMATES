@@ -25,32 +25,6 @@ using NodeStatus    = RouterAStar::NodeStatusAStar;
 using Label         = RouterBase::NodeStatusBase::NodeLabel;
 
 //======================================================================
-void RouterAStar::PriorityQueue::push(NodeStatus* node)
-{
-    node->_queueTicket = ++_lastTicket;
-    _entries.push({node->estimatedCost(), node->_queueTicket, node});
-}
-
-//======================================================================
-NodeStatus* RouterAStar::PriorityQueue::pop()
-{
-    // 改善前の登録や上位層に委譲したノードを、ゴール判定・展開前に除外する。
-    // Skip superseded entries and nodes delegated to an upper rank before
-    // any goal checks, edge traversal or random draws.
-    while (!_entries.empty())
-    {
-        const Entry entry = _entries.top();
-        _entries.pop();
-        if (entry.ticket == entry.node->_queueTicket
-            && entry.node->label() == Label::LABELED)
-        {
-            return entry.node;
-        }
-    }
-    return nullptr;
-}
-
-//======================================================================
 RouterAStar::~RouterAStar()
 {
     for (auto itr : _snodes)
