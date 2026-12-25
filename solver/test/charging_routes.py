@@ -9,6 +9,20 @@ from routing_fixture import DETOUR, DIRECT, simulate
 
 
 class ChargingRoutesTest(unittest.TestCase):
+    def test_auxiliary_route_budget(self):
+        for rows, watts in (((), 2000), (("default,600",), 600),
+                            (("default,600", "8-1,200"), 200),
+                            (("8-1,0", "default,600"), 0)):
+            with self.subTest(rows=rows):
+                result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                                  auxiliary=rows, injection=f"aux-{watts}")
+                self.assertIn(f"AUX_ROUTE watts={watts}", result.log)
+
+    def test_invalid_auxiliary_file(self):
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,
+                          auxiliary=("default,600", "8-1,-1"), expected_exit=1)
+        self.assertRegex(result.log, r"ERROR: .+evAuxiliary\.txt:2:")
+
     def trials(self, mode, **rules):
         # End on the first section. Only the proposals should visit 12 or 21.
         result = simulate(

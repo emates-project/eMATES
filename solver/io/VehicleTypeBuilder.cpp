@@ -12,6 +12,8 @@
 #include "../VehicleTypeManager.hpp"
 #include "../VehicleEVTypeProperty.hpp"
 #include <AmuStringOperator.hpp>
+#include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -142,4 +144,76 @@ void VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
     ss << "done";
     amu::msg::status(cout, ss.str());
     return;
+}
+
+//======================================================================
+bool VehicleTypeBuilder::readEVAuxiliary(VehicleTypeManager& types) const
+{
+    const auto path = AppMates::getGVManager().getString("EV_AUXILIARY_FILE");
+    errno = 0;
+    ifstream input(path);
+    if (!input)
+    {
+        if (errno == ENOENT) return true;
+        cerr << "ERROR: " << path << ": cannot open EV auxiliary file\n";
+        return false;
+    }
+
+    // 登録済みのEV車種IDだけを許可し、全行の検証後に適用する。
+    // Resolve canonical EV IDs and validate the entire file before applying it.
+    map<string, VehicleEVTypeProperty*> evs;
+    for (const auto& entry : types.properties())
+    {
+        if (entry.first.category() == VehicleCategory::EV)
+        {
+            evs.emplace(entry.first.toString(), static_cast<VehicleEVTypeProperty*>(entry.second));
+        }
+    }
+
+    map<string, double> loads;
+    string line;
+    unsigned int number = 0;
+    while (getline(input, line))
+    {
+        ++number;
+        istringstream row(line.substr(0, line.find('#')));
+        row >> ws;
+        if (row.eof()) continue;
+
+        string key;
+        getline(row, key, ',');
+        key.erase(key.find_last_not_of(" \t\r") + 1);
+        const auto error = [&](const char* reason) {
+            cerr << "ERROR: " << path << ":" << number << ": " << reason
+                 << " - " << line << '\n';
+            return false;
+        };
+        if (key != "default" && !evs.count(key))
+        {
+            return error("unknown EV type");
+        }
+        double watts;
+        if (!(row >> watts) || !isfinite(watts) || watts < 0 || !(row >> ws).eof())
+        {
+            return error("expected a finite nonnegative auxiliary load [W]");
+        }
+        if (!loads.emplace(key, watts).second)
+        {
+            return error("duplicate EV auxiliary setting");
+        }
+    }
+    if (input.bad())
+    {
+        cerr << "ERROR: " << path << ": cannot read EV auxiliary file\n";
+        return false;
+    }
+
+    const auto fallback = loads.find("default");
+    for (const auto& ev : evs)
+    {
+        auto value = loads.find(ev.first);
+        if (value == loads.end()) value = fallback;
+        if (value != loads.end()) ev.second->accessoryPowerW = value->second;
+    }
+    return true;
 }

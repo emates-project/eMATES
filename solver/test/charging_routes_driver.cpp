@@ -15,10 +15,12 @@
 #include "../TimeManager.hpp"
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
+#include "../VehicleEVEnergy.hpp"
 #include "../VehicleGenerator.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include "route_measurements.hpp"
+#include "charging_fixture.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -39,6 +41,10 @@ namespace
     public:
         bool prepare(const std::string& mode)
         {
+            if (mode.compare(0, 4, "aux-") == 0)
+            {
+                return checkAuxiliary(std::stoi(mode.substr(4)));
+            }
             if (mode == "cache" || mode == "cache-via")
             {
                 // Run before any vehicle can populate the in-memory cache.
@@ -68,6 +74,53 @@ namespace
         }
 
     private:
+        bool checkAuxiliary(int watts)
+        {
+            charging_test::TypeGenerator generator;
+            struct Probe : VehicleEV
+            {
+                using VehicleEV::_checkRouteEnergy;
+            } ev;
+            generator._setVehicleBodyAttributes(&ev, VehicleType(VehicleCategory::EV, 1));
+
+            // At 10 m/s the two flat sections and the junction use the same J/m.
+            auto* map = _simulator->roadMap();
+            const Path path {map->intersection("000001"), map->intersection("000010"),
+                             map->intersection("000011")};
+            for (std::size_t i = 1; i < path.size(); ++i)
+            {
+                auto* section = path[i - 1]->nextSection(path[i]);
+                section->setSpeedLimit(section->isUp(path[i - 1], path[i]), 36);
+            }
+            Route route;
+            route.addIntersections(path);
+            const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
+            const double ms = getTimeManager().unit();
+            const double workJ = ev_energy::wheelWork(body, 0.01, 0, 0, ms).totalJ();
+            const double stepJ = -ev.applyDrivingEnergy(workJ).deltaJ;
+            const double expectedJ = workJ / body.mechanicalLoss() + watts * ms / 1000;
+            if (!std::isfinite(stepJ) || std::abs(stepJ - expectedJ) > 1e-6)
+            {
+                return false;
+            }
+            // Bracket the full forecast to one joule with the driving result.
+            const double demandJ = stepJ * metres(path, 2) / (0.01 * ms);
+            for (int margin : {-1, 1})
+            {
+                ev.addBatteryRemain(demandJ + margin - ev.batteryRemain());
+                const double before = ev.batteryRemain();
+                const Section* failed = nullptr;
+                const auto status = ev._checkRouteEnergy(route, 0, path.back(), {}, failed);
+                if (status != (margin < 0 ? Status::BatteryInfeasible : Status::Valid)
+                    || ev.batteryRemain() != before)
+                {
+                    return false;
+                }
+            }
+            std::cout << "AUX_ROUTE watts=" << watts << " demand_j=" << demandJ << '\n';
+            return true;
+        }
+
         bool checkReload(bool via)
         {
             // Re-inserting an identical route also increments its use count.

@@ -10,12 +10,20 @@
 #include "../VehicleEV.hpp"
 #include "../VehicleEVActor.hpp"
 #include "../VehicleEVBodyProperty.hpp"
+#include "../VehicleGenerator.hpp"
 #include <cmath>
 #include <iostream>
 
 namespace charging_test
 {
     constexpr double joulesPerKWh = 3600000.0;
+
+    // Use the production type-to-vehicle copy without generating network traffic.
+    struct TypeGenerator : VehicleGenerator
+    {
+        TypeGenerator() : VehicleGenerator(nullptr) {}
+        using VehicleGenerator::_setVehicleBodyAttributes;
+    };
 
     inline void initialize(AppMates& app)
     {

@@ -2,7 +2,6 @@
 #include "../Lane.hpp"
 #include "../VehicleBehavior.hpp"
 #include "../VehicleDecision.hpp"
-#include "../VehicleGenerator.hpp"
 #include "../VehicleLocation.hpp"
 #include "../VehicleTypeManager.hpp"
 #include <AmuLineSegment.hpp>
@@ -24,12 +23,6 @@ namespace
         }
         int beginDirection() const override { return 0; }
         int endDirection() const override { return 1; }
-    };
-
-    struct Generator : VehicleGenerator
-    {
-        Generator() : VehicleGenerator(nullptr) {}
-        using VehicleGenerator::_setVehicleBodyAttributes;
     };
 
     struct ReplayEV : VehicleEV
@@ -60,14 +53,18 @@ int main(int argc, char** argv)
     charging_test::initialize(app);
     app.getGVManager().resetFlag("FLAG_GEN_EV", true);
     app.getGVManager().resetFlag("VEHICLE_VELOCITY_HISTORY_RECORD", false);
-    app.getVehicleTypeManager().prepareVehicleType();
+    if (!app.getVehicleTypeManager().prepareVehicleType()) return 1;
     auto& clock = app.getTimeManager();
     clock.setUnit(ms);
-    Generator generator;
+    charging_test::TypeGenerator generator;
     Track track;
     ReplayEV car;
     generator._setVehicleBodyAttributes(&car, VehicleType(VehicleCategory::EV, 1));
     car.start(track);
+    ReplayEV other;
+    generator._setVehicleBodyAttributes(&other, VehicleType(VehicleCategory::EV, 2));
+    std::ofstream("loads.txt") << std::setprecision(16) << car.accessoryPowerW()
+                               << ' ' << other.accessoryPowerW() << '\n';
 
     std::ofstream log("steps.txt");
     log << std::setprecision(16);

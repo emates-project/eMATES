@@ -47,7 +47,7 @@ public:
      * @~japanese 車種を用意する
      * @~english  Prepare vehicle type
      */
-    void prepareVehicleType();
+    bool prepareVehicleType();
 
     /**
      * @~japanese 車種の属性 @p vtp を追加する
