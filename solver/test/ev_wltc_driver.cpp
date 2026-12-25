@@ -1,0 +1,93 @@
+#include "charging_fixture.hpp"
+#include "../Lane.hpp"
+#include "../VehicleBehavior.hpp"
+#include "../VehicleDecision.hpp"
+#include "../VehicleGenerator.hpp"
+#include "../VehicleLocation.hpp"
+#include "../VehicleTypeManager.hpp"
+#include <AmuLineSegment.hpp>
+#include <fstream>
+#include <iomanip>
+#include <string>
+
+namespace
+{
+    using namespace amu::geometry;
+
+    // One flat lane longer than the entire trace. No junction or routing events.
+    struct Track : Lane
+    {
+        Track()
+            : Lane("00000001", nullptr, nullptr,
+                   new AmuLineSegment(AmuPoint(0, 0, 0), AmuPoint(20000, 0, 0)), nullptr)
+        {
+        }
+        int beginDirection() const override { return 0; }
+        int endDirection() const override { return 1; }
+    };
+
+    struct Generator : VehicleGenerator
+    {
+        Generator() : VehicleGenerator(nullptr) {}
+        using VehicleGenerator::_setVehicleBodyAttributes;
+    };
+
+    struct ReplayEV : VehicleEV
+    {
+        void start(Track& track)
+        {
+            _location.setLane(&track);
+            _behavior.setVelocity(0);
+            addBatteryRemain(48 * charging_test::joulesPerKWh - batteryRemain());
+        }
+
+        void follow(double kmh, int ms)
+        {
+            _decision.setDecidedAccel((kmh / 3600.0 - velocity()) / ms);
+            act();
+        }
+    };
+}
+
+int main(int argc, char** argv)
+{
+    if (argc != 2 || (std::string(argv[1]) != "100" && std::string(argv[1]) != "200"))
+    {
+        return 1;
+    }
+    const int ms = std::stoi(argv[1]);
+    AppMates app(3600000);
+    charging_test::initialize(app);
+    app.getGVManager().resetFlag("FLAG_GEN_EV", true);
+    app.getGVManager().resetFlag("VEHICLE_VELOCITY_HISTORY_RECORD", false);
+    app.getVehicleTypeManager().prepareVehicleType();
+    auto& clock = app.getTimeManager();
+    clock.setUnit(ms);
+    Generator generator;
+    Track track;
+    ReplayEV car;
+    generator._setVehicleBodyAttributes(&car, VehicleType(VehicleCategory::EV, 1));
+    car.start(track);
+
+    std::ofstream log("steps.txt");
+    log << std::setprecision(16);
+    double previous, next;
+    if (!(std::cin >> previous)) return 1;
+    while (std::cin >> next)
+    {
+        for (int elapsed = ms; elapsed <= 1000; elapsed += ms)
+        {
+            clock.increment();
+            car.follow(previous + (next - previous) * elapsed / 1000.0, ms);
+            track.renewAgentOrder();
+            const auto change = car.lastBatteryChange();
+            log << clock.time() << ' ' << car.velocity() * 3600 << ' '
+                << car.location()->tripLength() << ' ' << car.accessory() << ' '
+                << change.deltaJ << ' ' << change.rejectedJ << ' ' << change.unmetJ
+                << ' ' << car.batteryRemain() << '\n';
+        }
+        previous = next;
+    }
+    log.close();
+    return std::cin.eof() && log ? 0 : 1;
+}

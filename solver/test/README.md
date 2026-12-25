@@ -12,6 +12,12 @@ Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failur
 
 ### EVの電池収支 / EV energy balance
 
+ビルド先で `ctest -R '^ev-wltc$' --output-on-failure` を実行する。#253 の合成EV（1,780 kg、60 kWh、初期SoC 80%）で日本向けWLTC相当の市街地・郊外・高速道路を平坦な車線で1周する。1秒ごとの車速を線形補間し、実際の走行処理で得た電池差と独立にSI単位で計算した値を各ステップで照合する。2 kWの互換条件で総合電費は100 msで181.156 Wh/km、200 msで182.104 Wh/km。どちらの補機積算も820.556 Wh。電池側の回帰試験であり、再充電時の交流電費や認証航続距離は合否に用いない。
+
+Run `ctest -R '^ev-wltc$' --output-on-failure` in the build directory. The synthetic EV in #253 (1,780 kg, 60 kWh, initially 80% charged) follows one flat Japanese WLTC-style Low, Medium and High cycle. The test linearly interpolates one-second speeds and checks the production actor against an independent SI calculation at each step. At the 2 kW compatibility setting the battery uses 181.156 Wh/km at 100 ms and 182.104 Wh/km at 200 ms, including 820.556 Wh of auxiliaries in either case. The test excludes AC recharging and certified range.
+
+速度データ / Speed data — [国土交通省「道路運送車両の保安基準の細目を定める告示」別添42](https://www.mlit.go.jp/jidosha/content/B042.pdf#page=65)（2024-09-20）表1・4・5の数値を時刻順に並べた。`wltc_kmh.txt` contains only the numerical speed samples from tables 1, 4 and 5 of MLIT Annex 42, reordered by second (Class 3b, 0–1,477 s, km/h). [国交省の利用条件 / MLIT terms](https://www.mlit.go.jp/link.html) · [公共データ利用規約 / PDL 1.0](https://www.digital.go.jp/resources/open_data/public_data_license_v1.0)
+
 ビルド後に `ctest -R '^ev-energy$' --output-on-failure` をビルドディレクトリで実行する。100/200 msでの100 m走行、平坦路の加減速、上り・下りと停止の車輪仕事をJで検証する。充電費用試験では、選択直前の各車の残量から2口の解放時刻と後続車の待ち時間を算出する。
 
 Run `ctest -R '^ev-energy$' --output-on-failure` in the build directory. The test checks wheel work in joules for 100 m at 100/200 ms, acceleration, braking, grades and rest. The charging-cost test derives release times for both ports and the following EV's wait from battery levels immediately before selection.
