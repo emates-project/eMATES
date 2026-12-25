@@ -1,5 +1,7 @@
 #include "charging_fixture.hpp"
+#include "../CSNodeNormal.hpp"
 #include "../VehicleEVEnergy.hpp"
+#include <algorithm>
 #include <limits>
 
 using namespace charging_test;
@@ -135,12 +137,84 @@ namespace
         check.near(observer.batteryRemain(), 0, "still depleted");
         check.near(observer.lastBatteryChange().unmetJ, joulesPerKWh, "deficit after reads");
 
-        // Last 100 J of headroom, with 6,000 J available at the plug.
+        // A nearly full battery is already above the station target.
         car.addBatteryRemain(50 * joulesPerKWh - 100);
         car.setChargingInCS(true);
-        check.expect(station.applyChargingStep(&car), "complete");
-        check.near(car.chargingValue(), 100, "station excludes rejected energy");
+        check.expect(station.applyChargingStep(&car), "already complete");
+        check.near(car.chargingValue(), 0, "no charging above target");
+        check.near(car.lastChargingEnergy().inputJ, 0, "no input above target");
+        check.near(station.instantaneousCharge(), 0, "station excludes unused power");
+        const auto top = car.addBatteryRemain(6000);
+        check.near(top.deltaJ, 100, "last 100 J of physical headroom");
+        check.near(top.rejectedJ, 5900, "physical overflow");
         check.near(observer.SOC(), 1, "saturated");
+    }
+
+    void checkChargingConversion(Checks& check, CSNodeBase& station)
+    {
+        using Basis = CSNodeBase::PowerBasis;
+        configure(station, 1, 10);
+        EV car;
+        car.prepare(station, 50, 39);
+        car.setChargingInCS(true);
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.unit();
+        clock.setUnit(1000);
+        const auto step = [&](double inputJ, double batteryJ, bool complete) {
+            station.initCharge();
+            const double before = car.batteryRemain();
+            const bool done = station.applyChargingStep(&car);
+            check.expect(done == complete, "target status");
+            const auto& energy = car.lastChargingEnergy();
+            check.near(energy.inputJ, inputJ, "AC input");
+            check.near(energy.batteryJ, batteryJ, "accepted energy");
+            check.near(energy.lossJ, inputJ - batteryJ, "conversion loss");
+            check.near(energy.inputWh(), inputJ / 3600, "input Wh");
+            check.near(energy.batteryWh(), batteryJ / 3600, "battery Wh");
+            check.near(energy.lossWh(), (inputJ - batteryJ) / 3600, "loss Wh");
+            check.near(car.batteryRemain() - before, batteryJ, "actual gain");
+            check.near(car.chargingValue(), batteryJ, "EV battery record");
+            check.near(station.instantaneousCharge(), batteryJ, "station battery record");
+            return done;
+        };
+        step(10000, 10000, false); // Legacy default.
+        check.expect(station.setChargingConversion(Basis::Battery, 0.9), "battery basis");
+        step(10000 / 0.9, 10000, false);
+        check.expect(station.setChargingConversion(Basis::AC, 1), "unit efficiency");
+        step(10000, 10000, false);
+        check.expect(station.setChargingConversion(Basis::AC, 0.9), "AC basis");
+        for (double invalid : {-0.1, 0.0, 1.01, std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN()})
+        {
+            check.expect(!station.setChargingConversion(Basis::Battery, invalid),
+                         "reject invalid efficiency");
+            check.near(station.batteryPowerKW(), 9, "retain valid conversion");
+        }
+        station.setOutPower(0);
+        check.expect(std::isinf(station.chargingTimeForRouting(&car)), "zero power forecast");
+        step(0, 0, false);
+        station.setOutPower(10);
+        for (int ms : {1000, 200})
+        {
+            clock.setUnit(ms);
+            car.addBatteryRemain(40 * joulesPerKWh - 13500 - car.batteryRemain());
+            const double predicted = station.chargingTimeForRouting(&car);
+            check.near(predicted, 1.5, "13.5 kJ at 9 kW");
+            int elapsed = 0;
+            bool done = false;
+            while (!done && elapsed < 1500)
+            {
+                // Only the last partial step draws less than 10 kW times the unit.
+                const int activeMs = std::min(ms, 1500 - elapsed);
+                elapsed += ms;
+                done = step(10 * activeMs, 9 * activeMs, elapsed >= 1500);
+            }
+            check.expect(done && std::abs(elapsed - predicted * 1000) <= ms,
+                         "forecast within one step");
+            check.near(car.batteryRemain(), 40 * joulesPerKWh, "exact target");
+            step(0, 0, true);
+        }
+        clock.setUnit(original);
     }
 
     struct DrivingEV : EV
@@ -250,6 +324,10 @@ int main()
     checkRouteBudget(check);
     checkBounds(check);
     checkUsableCapacity(check);
+    CSNodeNormal normal("000003", "11", nullptr);
+    CSNodeFast fast("000019", "1111", nullptr);
+    checkChargingConversion(check, normal);
+    checkChargingConversion(check, fast);
     checkDriving(check);
     checkAuxiliaryLoads(check);
     return check.failures != 0;

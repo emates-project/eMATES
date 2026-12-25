@@ -59,19 +59,44 @@ namespace
             act();
             track.renewAgentOrder();
             check.near(batteryRemain(), initial, "connection");
+            const double forecast = station.chargingTimeForRouting(this);
+            auto& clock = AppMates::getTimeManager();
+            const int ms = clock.unit();
+            clock.increment();
             act();
             track.renewAgentOrder();
-            check.near(batteryRemain() - initial, 60.0 * AppMates::getTimeManager().unit(),
+            check.near(batteryRemain() - initial, station.batteryPowerKW() * ms,
                        "charging without driving auxiliaries");
+
+            // Use the same charging step through the final partial tick. Calling
+            // act() at completion would require a road network for departure.
+            auto total = lastChargingEnergy();
+            int elapsedMs = ms;
+            bool complete = false;
+            while (!complete && elapsedMs < 3600000)
+            {
+                clock.increment();
+                complete = station.applyChargingStep(this);
+                elapsedMs += ms;
+                const auto step = lastChargingEnergy();
+                total.inputJ += step.inputJ;
+                total.batteryJ += step.batteryJ;
+                total.lossJ += step.lossJ;
+            }
+            check.expect(complete, "recharge did not finish within one hour");
+            check.near(SOC(), 0.8, "restore starting SoC");
             check.near(auxiliaryEnergy().baseJ, before.baseJ, "station base load");
             check.near(auxiliaryEnergy().hvacJ, before.hvacJ, "station HVAC");
+            std::ofstream("recharge.txt") << std::setprecision(16)
+                << total.inputJ << ' ' << total.batteryJ << ' ' << total.lossJ << ' '
+                << forecast << ' ' << elapsedMs / 1000.0 << ' ' << batteryRemain() << '\n';
         }
     };
 }
 
 int main(int argc, char** argv)
 {
-    if (argc != 2 || (std::string(argv[1]) != "100" && std::string(argv[1]) != "200"))
+    if ((argc != 2 && argc != 4) || (std::string(argv[1]) != "100" && std::string(argv[1]) != "200"))
     {
         return 1;
     }
@@ -87,6 +112,14 @@ int main(int argc, char** argv)
     Track track;
     CSNodeFast station("000019", "1111", nullptr);
     charging_test::configure(station, 1, 60);
+    if (argc == 4)
+    {
+        using Basis = CSNodeBase::PowerBasis;
+        const std::string basis = argv[2];
+        if (basis != "AC" && basis != "BATTERY") return 1;
+        if (!station.setChargingConversion(basis == "AC" ? Basis::AC : Basis::Battery,
+                                           std::stod(argv[3]))) return 1;
+    }
     ReplayEV car;
     generator._setVehicleBodyAttributes(&car, VehicleType(VehicleCategory::EV, 1));
     car.start(track);

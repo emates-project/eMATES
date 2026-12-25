@@ -523,6 +523,12 @@ if(BUILD_MATES_CALC)
 
     set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME charging-estimates COMMAND charging-test)
+    foreach(kind normal fast)
+      add_test(NAME ${kind}-charging
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${kind}_charging.py"
+                $<TARGET_FILE:advmates-calc>)
+      set_tests_properties(${kind}-charging PROPERTIES LABELS "short;charging;energy" TIMEOUT 240)
+    endforeach()
     add_test(NAME charging-costs
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
               $<TARGET_FILE:advmates-calc>

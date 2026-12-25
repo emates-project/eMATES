@@ -94,6 +94,14 @@ public:
     // Apply a charging step to both the battery and station, returning target status.
     bool applyChargingStep(VehicleEV* vehicle);
 
+    // 定格と制御上限の共通基準。設定は初期化時のみ。
+    // The rating and command share one power basis, fixed at initialization.
+    enum class PowerBasis { Battery, AC };
+    static bool validEfficiency(double value) { return value > 0 && value <= 1; }
+    bool setChargingConversion(PowerBasis basis, double efficiency);
+    double batteryPowerKW() const;
+    static constexpr double chargingTargetSOC() { return 0.8; }
+
     // 収容台数を設定する
     virtual void setCapacity(int capacity) = 0;
     // kW性能（定格）を設定する
@@ -104,14 +112,15 @@ public:
     // 収容台数を取得する
     int capacity() const;
 
-    // kW性能（制御値）を返す
+    // 設定した基準点での制御値 [kW]。既定は電池側。
+    // Effective limit [kW] on the configured side, battery by default.
     double outPower() const;
 
     // 自車の充電時間 [s]。待ち時間は含めない。
     virtual double chargingTimeForRouting(VehicleEV* ev) const;
 
     // 定出力で指定した目標まで充電する秒数。達成済みは0、給電不能は正の無限大。
-    // Pure calculation for a single port, including trials with a different target.
+    // Single port, powerKW measured at the battery, including alternative targets.
     static double chargingDurationSeconds(
         double capacityJ, double startJ, double targetJ, double powerKW);
 
@@ -161,11 +170,14 @@ protected:
     // 占有時間
     long long _occupancy;
 
-    // 充電電力量（瞬時）[Wsec]
+    // 電池側の充電電力量（瞬時）[J] / Actual battery gain, excluding losses.
     double _instantaneousCharge {0.0};
 
     // 充電電力量（積算）[Wsec]
     double _integratedCharge;
+
+    PowerBasis _powerBasis {PowerBasis::Battery};
+    double _chargingEfficiency {1.0};
 
     // kW性能
     // 定格 [kW]（CSリストから定まる）

@@ -50,7 +50,7 @@ class Replay(unittest.TestCase):
             start = end
 
     def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None, *,
-               battery=None, usable=60, other_usable=60):
+               battery=None, usable=60, other_usable=60, basis=None, efficiency=1):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
@@ -58,12 +58,16 @@ class Replay(unittest.TestCase):
                 (path / "evAuxiliary.txt").write_text(settings)
             if battery is not None:
                 (path / "evBattery.txt").write_text(battery)
-            subprocess.run([str(DRIVER), str(ms)], cwd=tmp, input=TRACE, text=True,
+            command = [str(DRIVER), str(ms)]
+            if basis is not None:
+                command.extend([basis, str(efficiency)])
+            subprocess.run(command, cwd=tmp, input=TRACE, text=True,
                            env=dict(os.environ, OMP_NUM_THREADS="1"), check=True, timeout=20)
             loads = (path / "loads.txt").read_text().split()
             self.assertEqual(list(map(float, loads)), [watts, other])
             components = (path / "components.txt").read_text().split()
             capacities = list(map(float, (path / "capacity.txt").read_text().split()))
+            recharge = (path / "recharge.txt").read_text().split()
             lines = (path / "steps.txt").read_text().splitlines()
 
         per_second = 1000 // ms
@@ -116,6 +120,20 @@ class Replay(unittest.TestCase):
         stopped_s = stopped_steps * ms / 1000
         self.assertAlmostEqual(stopped_base, (watts - hvac_w) * stopped_s, delta=1e-5)
         self.assertAlmostEqual(stopped_hvac, hvac_w * stopped_s, delta=1e-5)
+
+        # Recharging to the starting SoC must replace exactly the driving deficit.
+        input_j, battery_j, loss_j, forecast, elapsed, restored = map(float, recharge)
+        self.assertAlmostEqual(restored, initial, delta=1e-6)
+        self.assertAlmostEqual(battery_j, net, delta=0.001)
+        self.assertAlmostEqual(input_j, net / efficiency, delta=0.001)
+        self.assertAlmostEqual(input_j, battery_j + loss_j, delta=1e-5)
+        self.assertGreaterEqual(loss_j, 0)
+        battery_w = 60000 * (efficiency if basis == "AC" else 1)
+        self.assertAlmostEqual(forecast, net / battery_w, delta=1e-6)
+        self.assertGreaterEqual(elapsed, forecast - 1e-8)
+        self.assertLessEqual(elapsed, forecast + ms / 1000 + 1e-8)
+        if ms == 100 and watts == 2000 and efficiency == 0.9:
+            self.assertAlmostEqual(input_j / 3600 / (metres / 1000), 201.285, delta=0.01)
         return (initial - remaining) / 3600 / (metres / 1000)
 
     def test_compatibility(self):
@@ -131,6 +149,14 @@ class Replay(unittest.TestCase):
                 reduced = self.replay(ms, battery="8-1, 54 # usable kWh\n", usable=54)
                 self.assertAlmostEqual(reduced, baseline, delta=1e-8)
         self.replay(100, battery="8-2,49.5\n8-1,60\n", other_usable=49.5)
+
+    def test_recharge_conversion(self):
+        for ms, expected in ((100, 181.156), (200, 182.104)):
+            for basis in ("AC", "BATTERY"):
+                with self.subTest(ms=ms, basis=basis):
+                    capacity = dict(battery="8-1,54\n", usable=54) if ms == 100 else {}
+                    driving = self.replay(ms, basis=basis, efficiency=0.9, **capacity)
+                    self.assertAlmostEqual(driving, expected, delta=0.01)
 
     def test_configured_loads(self):
         for ms in (100, 200):

@@ -145,6 +145,8 @@ protected:
         CSNodeBase::PassagePolicy policy {CSNodeBase::PassagePolicy::Auto};
         double passageMetres {0};
         double passageSeconds {0};
+        CSNodeBase::PowerBasis powerBasis {CSNodeBase::PowerBasis::Battery};
+        double efficiency {1};
         std::size_t lineNumber;
     };
     std::unordered_map<std::string, CSListVal> _csList {};

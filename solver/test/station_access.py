@@ -100,7 +100,11 @@ class StationPolicyTest(AccessCase):
                     "12,2,60,ALLOW,-1,0", "12,2,60,ALLOW,0,-1", "12,2,60,ALLOW,nan,0",
                     "12,2,60,ALLOW,0,inf", "12,2,60,ALLOW,0,5s", "12,2,60,FORBID,1,0",
                     "12,2,60,ALLOW,,10", "2,1,5,ALLOW", "12,2,60,",
-                    "12,2,60,ALLOW,0,0,"):
+                    "12,2,60,ALLOW,0,0,", "12,2,60,AUTO,0,0,DC,0.9",
+                    "12,2,60,AUTO,0,0,AC,0", "12,2,60,AUTO,0,0,BATTERY,-0.1",
+                    "12,2,60,AUTO,0,0,AC,1.01", "12,2,60,AUTO,0,0,BATTERY,nan",
+                    "12,2,60,AUTO,0,0,AC,inf", "12,2,60,AUTO,0,0,AC,0.9x",
+                    "12,2,60,AUTO,0,0,AC,", "12,2,60,FORBID,1,0,AC,1"):
             with self.subTest(row=row):
                 result = simulate(EXE, stations=("# station policy", row),
                                   ev_capacity_kwh=50, duration_ms=1000, expected_exit=1)

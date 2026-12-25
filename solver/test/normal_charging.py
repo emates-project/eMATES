@@ -13,7 +13,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data1"
 
 
-def run_case(places, power_kw, strategy="COST", time_weight=0):
+def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings=""):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         for name in ("network.txt", "mapPosition.txt"):
@@ -23,7 +23,7 @@ def run_case(places, power_kw, strategy="COST", time_weight=0):
             "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\n"
             f"CS_SEARCH_STRATEGY_ORDINAL={strategy}\n"
         )
-        (case / "csList.txt").write_text(f"3,{places},{power_kw}\n")
+        (case / "csList.txt").write_text(f"3,{places},{power_kw}{settings}\n")
         # Allow for traction on the approach, even with regeneration disabled.
         (case / "vehicleFamily.txt").write_text(
             "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,1,2.2,0.3,0.01,0.9,8\n"
@@ -46,9 +46,13 @@ def run_case(places, power_kw, strategy="COST", time_weight=0):
 class NormalChargingTest(unittest.TestCase):
     def test_capacity_independent_completion(self):
         durations = []
-        for places in (1, 100, 200):
-            with self.subTest(places=places):
-                row, log = run_case(places, 5, time_weight=1)
+        forecasts = []
+        # Each station delivers 5 kW to the battery, including the AC-rated port.
+        for places, kw, settings in ((1, 5, ""), (100, 5, ""), (200, 5, ""),
+                                     (1, 6.25, ",AUTO,0,0,AC,0.8"),
+                                     (1, 5, ",AUTO,0,0,BATTERY,0.8")):
+            with self.subTest(places=places, settings=settings):
+                row, log = run_case(places, kw, time_weight=1, settings=settings)
                 self.assertEqual(len(row), 19, log)
                 self.assertEqual(row[13:15], ["000001", "000003"], row)
                 self.assertEqual(row[16], "000003")
@@ -56,12 +60,14 @@ class NormalChargingTest(unittest.TestCase):
                 # Seed 131 starts at 20%. Service from 20% to 80% at 5 kW
                 # takes 432 s, plus energy used before the decision.
                 charge_time, = re.findall(r"ChgTime (\S+)", log)
+                forecasts.append(float(charge_time))
                 self.assertGreaterEqual(float(charge_time), 432)
                 self.assertLess(float(charge_time), 576)
                 # Includes entry and exit processing. Check battery increments
                 # separately in charging-test.
                 durations.append(int(row[3]) - int(row[5]))
         self.assertEqual(len(set(durations)), 1)
+        self.assertEqual(len(set(forecasts)), 1)
         self.assertGreaterEqual(durations[0], 432000)
 
     def test_stopped_station(self):

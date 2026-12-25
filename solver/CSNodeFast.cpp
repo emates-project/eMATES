@@ -74,7 +74,7 @@ void CSNodeFast::renewEstimatedWaitingTime()
     // Between action phases, publish only seconds from one consistent set of ports and queue.
     std::lock_guard<std::mutex> lock(_stationMutex);
     const auto ports = _chargers.size();
-    if (ports == 0 || !std::isfinite(outPower()) || outPower() <= 0)
+    if (ports == 0 || batteryPowerKW() <= 0)
     {
         _estimatedWaitingTime = std::numeric_limits<double>::infinity();
         return;

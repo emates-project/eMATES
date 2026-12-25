@@ -37,6 +37,12 @@ Set auxiliary power by scenario and vehicle type in the optional [`evAuxiliary.t
 
 Use `8-1,200,800` for a 200 W base load and 800 W HVAC on type 8-1. Set `FLAG_OUTPUT_EV_AUXILIARY=true` in `init.txt` to report per-EV energy.
 
+## 充電電力と変換効率 / Charging power and efficiency
+
+普通・急速CSとも、`csList.txt` の7・8列目に電力の基準と効率を指定できます。`19,2,60,AUTO,0,0,AC,0.9` は1口あたり交流60 kW、電池側54 kWです。従来の3・4・6列は電池側定格・効率1です。[設定と電力量の定義](doc/ev-charging.md)
+
+For both station types, optional columns 7 and 8 of `csList.txt` specify power basis and efficiency. With `19,2,60,AUTO,0,0,AC,0.9` each port supplies 54 kW to the battery from 60 kW AC. Existing 3-, 4- and 6-field rows use battery-side power at unit efficiency. [Configuration and energy accounting](doc/ev-charging.md)
+
 ## 急速充電施設の通過設定 / Fast-station passage
 
 `csList.txt` の行ごとに、急速CSで充電しない車両の通過条件を指定できます。従来の3列は `AUTO` と同じです。従来の固定加算は廃止したため、同じ入力でも経路選択が変わる場合があります。
@@ -50,9 +56,9 @@ Set the through policy for each fast station in `csList.txt`. Three-column rows 
 | `19,2,60,ALLOW` | 道路に併設、追加費用ゼロ / Allow passage at zero extra cost |
 | `19,2,60,ALLOW,30,45` | 通過1回に距離30 m・時間45秒相当の費用 / Add the weighted equivalent of 30 m and 45 s per pass |
 
-先頭3列は施設ID、収容台数、定格出力（kW）。4列目は `AUTO`・`ALLOW`・`FORBID` のいずれかです。5・6列目は両方を省略するか、有限の非負値で指定します。通過禁止の施設では両方とも0とします。普通CSは終点用なので既定値だけを受け付けます。
+先頭3列は施設ID、収容台数、定格出力（kW）。4列目は `AUTO`・`ALLOW`・`FORBID` のいずれかです。5・6列目は両方を省略するか、有限の非負値で指定します。通過禁止の施設では両方とも0とします。普通CSは終点用なので、通過条件（4〜6列目）は既定値だけを受け付けます。
 
-The first three columns are station ID, capacity and rated power (kW). Column 4 accepts `AUTO`, `ALLOW` or `FORBID`. Omit columns 5 and 6 together or supply two finite nonnegative values. Both must be zero if passage is forbidden. Normal stations are destinations and accept only the defaults.
+The first three columns are station ID, capacity and rated power (kW). Column 4 accepts `AUTO`, `ALLOW` or `FORBID`. Omit columns 5 and 6 together or supply two finite nonnegative values. Both must be zero if passage is forbidden. Normal stations are destinations and require the default passage values in columns 4–6.
 
 `AUTO` は急速CSの隣接交差点の一方が道路の端（接続先が1つ）なら行き止まり型と判定します。道路端に近い通過型施設には `ALLOW` を指定できます。通過の指定は充電時の折り返し動作を変更しません。
 
