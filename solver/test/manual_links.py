@@ -22,7 +22,8 @@ def check():
             links += 1
         # Only the README build steps and the tested examples may use shell fences.
         blocks = re.findall(r"^```(?:bash|sh|shell)\s*$", page, re.M)
-        expected = {"README.md": 1, "doc/manual/quickstart.md": 2}
+        expected = {"README.md": 1, "doc/manual/quickstart.md": 2,
+                    "doc/manual/outputs.md": 1}
         if len(blocks) != expected.get(path.relative_to(ROOT).as_posix(), 0):
             raise AssertionError(f"{path}: register or update the example test")
     print(f"Verified {links} local links across {len(documents)} pages.")

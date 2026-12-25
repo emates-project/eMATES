@@ -38,6 +38,10 @@ cp examples/EV01-SingleVehicle/*.txt build/ev-demo/short/
 
 In `build/ev-demo/short/result/` expect `unfinished` and a blank actual exit. Even an EV has only eight fields in `vehicleTrip.txt` here. Field 4 contains `******`. The destination in field 7 alone cannot establish arrival.
 
+この2回の結果を使って、[到着と充電時間を集計](outputs.md)できます。
+
+Use these two runs to [summarize arrivals and service times](outputs.md).
+
 ## 入力を変更する前に / Before changing the inputs
 
 [シナリオ一式 / Scenario files](../../examples/EV01-SingleVehicle/)

@@ -469,7 +469,7 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_ev.py"
               $<TARGET_FILE:advmates-calc>)
     set_tests_properties(manual-ev PROPERTIES LABELS "manual;examples;charging" TIMEOUT 120)
-    foreach(reference IN ITEMS inputs settings cli links)
+    foreach(reference IN ITEMS inputs settings cli links outputs)
       add_test(NAME manual-${reference}
         COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_${reference}.py")
       set_tests_properties(manual-${reference} PROPERTIES LABELS "manual" TIMEOUT 30)
