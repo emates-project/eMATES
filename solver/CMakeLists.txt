@@ -494,6 +494,8 @@ if(BUILD_MATES_CALC)
     endfunction()
     add_charging_scenario(station-flow)
     add_charging_scenario(charging-routes)
+    add_charging_scenario(ev-wltc)
+    set_tests_properties(ev-wltc PROPERTIES LABELS "short;charging;energy" TIMEOUT 60)
     add_test(NAME charging-feasibility
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
               $<TARGET_FILE:advmates-calc>)
