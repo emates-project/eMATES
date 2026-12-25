@@ -19,6 +19,11 @@ def count(cache, path):
     return int(row[0])
 
 
+def has_path(cache, path):
+    return any(tuple(map(int, row.split(",")[13:])) == path
+               for row in cache.decode().splitlines()[1:])
+
+
 def saved(vehicle, *, cache=None, reuse=1, **rules):
     return simulate(EXE, vehicles=(vehicle,), observe=True, duration_ms=300000,
                     cache_probability=reuse, cache_input=cache, write_cache=True, **rules)
@@ -83,7 +88,11 @@ class CacheApproachTest(RoutingTestCase):
             with self.subTest(vehicle=vehicle, rules=rules):
                 result = saved(vehicle, cache=self.direct, **rules)
                 self.assertSingleTrip((result.trips, result.passages, result.log), path)
-                self.assertEqual(count(result.cache, DIRECT[1:-1]), 1)
+                if rules:
+                    self.assertIn("route cache is invalid", result.log)
+                    self.assertFalse(has_path(result.cache, DIRECT[1:-1]))
+                else:
+                    self.assertEqual(count(result.cache, DIRECT[1:-1]), 1)
                 self.assertEqual(count(result.cache, DETOUR[1:-1]), 1)
 
     def test_reload_no_route(self):
@@ -97,7 +106,8 @@ class CacheApproachTest(RoutingTestCase):
                     result = saved(vehicle, cache=cache, **{field: rules})
                     self.assertIn(f"search route(from:000001, to:{goal:06d}) failed.", result.log)
                     self.assertEqual(result.events[0]["event"], "search_failed")
-                    self.assertEqual(count(result.cache, path), 1)
+                    self.assertIn("route cache is invalid", result.log)
+                    self.assertFalse(has_path(result.cache, path))
 
     def test_reload_intermediate_probability(self):
         for p, cache, path in ((0.5, self.direct, DIRECT), (0.95, self.detour, DETOUR)):
@@ -108,10 +118,10 @@ class CacheApproachTest(RoutingTestCase):
                 self.assertEqual(result.events, [])
                 self.assertEqual(result.passages, fresh.passages)
                 self.assertEqual(result.trip_bytes, fresh.trip_bytes)
-                self.assertEqual(count(result.cache, path[1:-1]), 1)
-                if path == DIRECT:
-                    # The next leg must still use the draw carried across 13.
-                    self.assertEqual(count(result.cache, (13, 2)), 1)
+                self.assertIn("route cache is invalid", result.log)
+                # A stochastic approach is neither reused nor written again.
+                self.assertFalse(has_path(result.cache, path[1:-1]))
+                self.assertEqual(result.cache, fresh.cache)
 
 
 if __name__ == "__main__":

@@ -233,8 +233,8 @@ public:
     virtual bool generateRouteCache(
         RoadMap* roadMap, std::vector<std::string>& tokens) const;
 
-    // 通過条件が異なる経路ファイルを再利用しない。
-    // File caches must match both the router and the station policies.
+    // 保存形式、探索器、静的な道路網、CS通過条件を照合する。
+    // Check the format, router, static network and station policies before import.
     std::string cacheHeader(const RoadMap& roadMap) const;
 
     /**

@@ -10,6 +10,7 @@
 #include "CSNodeFast.hpp" // [EV]
 #include "RoadMap.hpp"
 #include "RouteCacheContainer.hpp"
+#include "RouteCacheFormat.hpp"
 #include "RouteKeyBase.hpp"
 #include "RoutingRecorder.hpp"
 #include "Section.hpp"
@@ -25,9 +26,6 @@
 #include "GVManager.hpp"
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
-#include <limits>
-#include <sstream>
 #include <typeinfo>
 #include <vector>
 #include <cassert>
@@ -61,99 +59,14 @@ RouterBase::~RouterBase()
 //======================================================================
 string RouterBase::cacheHeader(const RoadMap& roadMap) const
 {
-    // 経路を値付けし直すだけでは、条件変更後の安い迂回路を見落とす。
-    // Repricing alone would miss a cheaper alternative after a policy change.
-    ostringstream out;
-    // 旧経路は集約区間内の同じ転向を1回と数えて選んでいる。
-    // Routes optimized with per-link flags may no longer minimize movement costs.
-    out << typeid(*this).name() << "|movements:1";
-    auto stations = roadMap.csNodesFast();
-    sort(stations.begin(), stations.end(),
-         [](const CSNodeBase* a, const CSNodeBase* b) { return a->id() < b->id(); });
-    out << setprecision(numeric_limits<double>::max_digits10);
-    for (const auto* station : stations)
-    {
-        out << "|cs:" << station->id() << ':' << station->allowsPassage()
-            << ':' << station->passageMetres() << ':' << station->passageSeconds();
-    }
-    return out.str();
+    return route_cache::header(typeid(*this).name(), roadMap);
 }
 
 //======================================================================
 bool RouterBase::generateRouteCache(
     RoadMap* roadMap, vector<string>& tokens) const
 {
-    assert(tokens.size() > 5);
-
-    bool         isValidLine = true;
-    unsigned int index       = 0;
-
-    // 第1カラムは使用回数
-    // First column is number of use
-    int count = stoi(tokens[index]);
-    index++;
-
-    // 第2カラムは車種ID
-    // Second column is vehicle type
-    VehicleType type(tokens[index]);
-    index++;
-
-    // 第3カラムからは経路探索パラメータ
-    // Routing parameters are from the third column
-    double weights[VEHICLE_ROUTING_PARAMETER_SIZE];
-    for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; i++)
-    {
-        weights[i] = stod(tokens[index]);
-        index++;
-    }
-
-    /*
-     * 次のカラムは出発地に至る交差点の識別番号
-     *
-     * The next column is the Intersection ID number leading to the
-     * start point
-     */
-    const Intersection* past = roadMap->intersection(tokens[index]);
-    index++;
-
-    // 次のカラムは出発交差点の識別番号
-    // The next column is the start Intersection ID number
-    const Intersection* start = roadMap->intersection(tokens[index]);
-    index++;
-
-    // 次のカラムは目的交差点の識別番号
-    // The next column is the goal Intersection ID number
-    const Intersection* goal = roadMap->intersection(tokens[index]);
-    index++;
-
-    // 以降のカラムは経路
-    // Subsequent columns are route
-    Route route;
-    for (; index < tokens.size(); index++)
-    {
-        const Intersection* inter
-            = roadMap->intersection(tokens[index]);
-        if (!inter)
-        {
-            isValidLine = false;
-            break;
-        }
-        route.addIntersection(inter);
-    }
-
-    if (!past || !start || !goal || !isValidLine)
-    {
-        return false;
-    }
-
-    RouteKeyBase* key
-        = new RouteKeyBase(type, weights, past, start, goal);
-
-    const_cast<Intersection*>(past)
-        ->routeCacheContainer()
-        ->addRouteCacheDirectly(key, route, count);
-
-    return true;
+    return route_cache::registerRow(*roadMap, tokens, route_cache::Key::Base);
 }
 
 //======================================================================

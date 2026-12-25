@@ -212,6 +212,7 @@ set(MATES_COMMON_SRCS
   RouteObservation.cpp
   RouteCache.cpp
   RouteCacheContainer.cpp
+  RouteCacheFormat.cpp
   RouteKeyBase.cpp
   RouteKeyHierarchy.cpp
   RouterAStar.cpp
@@ -552,6 +553,10 @@ if(BUILD_MATES_CALC)
     add_test(NAME preferred-rank
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
               $<TARGET_FILE:advmates-calc> StrictRoutingTest.test_preferred_network_rank)
+    add_test(NAME cache-network
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/cache_network.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(cache-network PROPERTIES LABELS "short;routing" TIMEOUT 240)
     set_tests_properties(astar-queue dijkstra-queue horizontal-expansion preferred-rank
       PROPERTIES LABELS "short;routing" TIMEOUT 60)
 
