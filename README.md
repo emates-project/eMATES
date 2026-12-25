@@ -21,6 +21,12 @@ Main executable:
 ./build/solver/advmates-calc
 ```
 
+## EVの利用可能容量 / Usable EV capacity
+
+任意の [`evBattery.txt`](doc/ev-battery.md) で車種別の利用可能容量を指定できます。既定では `vehicleFamily.txt` の公称容量を全量使います。
+
+The optional [`evBattery.txt`](doc/ev-battery.md) sets usable capacity by EV type. By default the full nominal capacity in `vehicleFamily.txt` is available.
+
 ## EVの補機電力 / EV auxiliary power
 
 任意の [`evAuxiliary.txt`](doc/ev-auxiliary.md) でシナリオ・車種別の補機電力を指定できます。省略時は2,000 Wです。

@@ -44,7 +44,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     {
         return Status::MissingForecast;
     }
-    ev_energy::RouteBudget budget {_batteryRemain, capacity, reserve * capacity};
+    ev_energy::RouteBudget budget {_batteryRemain, capacity, body.energyAtSOC(reserve)};
     double timeMs = AppMates::getTimeManager().time();
     const auto* station = dynamic_cast<const CSNodeBase*>(target);
     if (station && (station->capacity() <= 0 || !std::isfinite(station->outPower())
@@ -104,7 +104,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
         {
             if (next == service)
             {
-                const double targetJ = 0.8 * capacity;
+                const double targetJ = body.energyAtSOC(0.8);
                 const double seconds = CSNodeBase::chargingDurationSeconds(
                     capacity, budget.remainingJ, targetJ, station->outPower());
                 const double wait = station->estimatedWaitingTime();

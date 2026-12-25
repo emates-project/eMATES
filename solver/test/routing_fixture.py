@@ -56,7 +56,7 @@ def run_case(exe, **options):
 
 def simulate(exe, *, probabilities=(), sections=(), turns=(),
              vehicles=("1000,1,2,2-1,0",), duration_ms=180000, cache_probability=0,
-             observe=False, trip_output=True, ev_capacity_kwh=None, auxiliary=(), init=(),
+             observe=False, trip_output=True, ev_capacity_kwh=None, auxiliary=(), battery=(), init=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
              loops=1, injection="", stations=(), routing_params=(), preferred_ranks=(),
              branch=("21,200,200,0", "22,600,200,0")):
@@ -95,6 +95,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
                             f"{ev_capacity_kwh},2.2,0.29,0.01,0.9,8")
         write("vehicleFamily.txt", families)
         write("evAuxiliary.txt", auxiliary)
+        write("evBattery.txt", battery)
         write("init.txt", [*settings, *init])
         write("fixedGenerateTable.txt", vehicles)
         write("vehicleRoutingProbability.txt", probabilities)

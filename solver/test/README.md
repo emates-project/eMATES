@@ -12,6 +12,10 @@ Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failur
 
 ### EVの電池収支 / EV energy balance
 
+[#256 利用可能容量 / Usable capacity](../../doc/ev-battery.md) — `ev-energy` は上下限と20→80%の充電、`ev-wltc` は公称60 kWh・利用可能54 kWhでのSoC、`charging-routes` は予備量を含む到達判定の前後1 Jと走行結果を検査する。
+
+Run `ctest -R '^(ev-energy|ev-wltc|charging-routes)$' --output-on-failure` to check both bounds, 20–80% charging, WLTC SoC with 54 of 60 kWh usable, route feasibility at ±1 J around the reserve and trip output.
+
 [#254 補機設定 / Auxiliary power](../../doc/ev-auxiliary.md) — `ev-wltc` は設定の優先順位・異なる車種・0 W・不正行・200 Wでの1周を検証する。`charging-routes` は走行時と同じ電力で、単路と交差点を含む経路の必要量の前後1 Jを試す。
 
 `ev-wltc` checks precedence, mixed types, explicit zero, invalid rows and a 200 W cycle. `charging-routes` brackets the energy required for two sections and a junction by ±1 J using the driving load.

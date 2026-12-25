@@ -27,11 +27,16 @@ namespace
 
     struct ReplayEV : VehicleEV
     {
+        const VehicleEVBodyProperty& spec() const
+        {
+            return *static_cast<const VehicleEVBodyProperty*>(body());
+        }
+
         void start(Track& track)
         {
             _location.setLane(&track);
             _behavior.setVelocity(0);
-            addBatteryRemain(48 * charging_test::joulesPerKWh - batteryRemain());
+            addBatteryRemain(spec().energyAtSOC(0.8) - batteryRemain());
         }
 
         void follow(double kmh, int ms)
@@ -89,6 +94,11 @@ int main(int argc, char** argv)
     generator._setVehicleBodyAttributes(&other, VehicleType(VehicleCategory::EV, 2));
     std::ofstream("loads.txt") << std::setprecision(16) << car.accessoryPowerW()
                                << ' ' << other.accessoryPowerW() << '\n';
+    std::ofstream capacity("capacity.txt");
+    capacity << std::setprecision(16)
+             << car.spec().nominalBatteryCapacityWs() << ' ' << car.spec().batteryCapacityWs()
+             << ' ' << other.spec().nominalBatteryCapacityWs() << ' ' << other.spec().batteryCapacityWs()
+             << ' ' << car.batteryRemain() << ' ' << car.SOC() << '\n';
 
     std::ofstream log("steps.txt");
     log << std::setprecision(16);
@@ -110,6 +120,7 @@ int main(int argc, char** argv)
         previous = next;
     }
     log.close();
+    capacity << car.SOC() << '\n';
     const auto& energy = car.auxiliaryEnergy();
     std::ofstream("components.txt") << std::setprecision(16) << car.hasSplitAuxiliary()
         << ' ' << energy.baseJ << ' ' << energy.hvacJ << ' ' << energy.stoppedBaseJ
