@@ -16,6 +16,10 @@ Run `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failur
 
 Run `ctest -R '^ev-energy$' --output-on-failure` in the build directory. The test checks wheel work in joules for 100 m at 100/200 ms, acceleration, braking, grades and rest. The charging-cost test derives release times for both ports and the following EV's wait from battery levels immediately before selection.
 
+同じ試験で50 kWhの電池の上限と下限、SoC再読取り、充電口からの実受入量、補機負荷と回生の収支も照合する。補機の既定負荷2,000 Wは、従来の100 msあたり200 Jを維持するための換算値で、実車の定格を示す値ではない。走行中のステップごとに計上し、CS待機中と充電中は従来どおり対象外とする。回生は車輪仕事が負の場合だけ対象とし、加速度0では回生率の極限値0を使う。
+
+The same test checks both limits of a 50 kWh battery, repeated SoC reads, accepted station energy and the balance of accessories and regeneration. The default 2,000 W preserves the former 200 J per 100 ms and is a compatibility setting, not a measured rating. It applies to driving steps, excluding queuing and charging as before. Recovery applies only to negative wheel work and uses the limiting rate of zero at zero acceleration.
+
 ### 充電の一括試験 / Charging suite
 
 Python 3.7以上を用意し、リポジトリのルートから実行する。通常のビルドでは `BUILD_TESTING` は無効。以下の設定では推定値・費用・道路観測・急速CSの通過と到着・同時入退庫・実績時刻を検証する。

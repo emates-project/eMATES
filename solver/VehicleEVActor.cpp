@@ -315,41 +315,9 @@ void VehicleEVActor::act()
         *body, _behavior->velocity(), _behavior->accel(),
         _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
 
-    double tractionJ;
-    if (workJ >= 0)
-    {
-        // 等価慣性重量推定式
-        // Ricardo Maia, Marco Silva, Rui Araújo, Urbano Nunes
-        // Electrical vehicle modeling: A fuzzy logic model for regenerative braking
-        // ELSEVIER Expert Systems with Applications, Vol.42, Issue 22, 1 December 2015, pp.8504-8519
-        // URL : https://www.sciencedirect.com/science/article/abs/pii/S0957417415004662
-        tractionJ = workJ / body->mechanicalLoss();
-    }
-    else
-    {
-        /**
-         * 消費電力が負の場合は回生率をかけてエネルギーを回収
-         * 
-         * 回生エネルギー効率推定式
-         * Chiara Fiori, Kyoungho Ahn, Hesham A. Rakha
-         * Power-based electric vehicle energy consumption model: Model development and validation
-         * URL : https://www.sciencedirect.com/science/article/abs/pii/S030626191630085X
-         * 
-         * 回生率は速度依存性を考慮すべき
-         * SOCとt-1要素のどちらが結果の精度向上につながったのか不明
-         * 
-         * @todo SOCへの依存性があるかは要確認
-         * 
-         */
-        tractionJ = workJ * ev->regenerativeRate();
-
-    }
-
-    // 消費電力に関係なく電装品分の電力は消費される
-    // waitingLineに存在する車両は電力を消費しない
-    // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
-    // Apply the battery limits once after balancing regeneration and accessories.
-    ev->addBatteryRemain(-tractionJ - ev->accessory());
+    // 待機列・充電中の車両はこの走行ステップを通らない。
+    // Queued and charging EVs return before this driving step.
+    ev->applyDrivingEnergy(workJ);
 
     // 電池残量は既定値内となる
     // SOCが一定値以下ならば経路探索のフラグを立てる

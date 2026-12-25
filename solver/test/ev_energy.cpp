@@ -73,6 +73,70 @@ namespace
         check.near(car.chargingValue(), 100, "station excludes rejected energy");
         check.near(observer.SOC(), 1, "saturated");
     }
+
+    struct DrivingEV : EV
+    {
+        void motion(double speedMps, double accelMps2)
+        {
+            _behavior.setVelocity(speedMps / 1000.0);
+            _behavior.setAccel(accelMps2 / 1e6);
+        }
+    };
+
+    void checkDriving(Checks& check)
+    {
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        DrivingEV car;
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.unit();
+        const double rate = std::exp(-0.0411);
+        for (int ms : {100, 200})
+        {
+            clock.setUnit(ms);
+            car.prepare(station, 50, 25);
+            car.motion(0, 0);
+            check.near(car.regenerativeRate(), 0, "zero acceleration");
+            check.near(car.accessory(), 2.0 * ms, "auxiliary joules per step");
+            const double before = car.batteryRemain();
+            for (int t = 0; t < 1000; t += ms)
+            {
+                car.applyDrivingEnergy(0);
+            }
+            check.near(before - car.batteryRemain(), 2000, "auxiliary joules per second");
+
+            // Integrate the same piecewise-constant speed and acceleration samples.
+            // Check components against #14's independent one-metre reference values.
+            for (int sign : {1, -1})
+            {
+                car.motion(10, sign);
+                const auto& body = *static_cast<const VehicleEVBodyProperty*>(car.body());
+                const auto step = ev_energy::wheelWork(body, 0.01, sign * 1e-6, 0, ms);
+                const double referenceJ = 147.09975 + 39.765 + sign * 1800;
+                const double expected = sign > 0 ? -referenceJ / 0.9 : -referenceJ * rate;
+                const double start = car.batteryRemain();
+                for (int t = 0; t < 1000; t += ms)
+                {
+                    const auto change = car.applyDrivingEnergy(step.totalJ());
+                    check.near(change.rejectedJ + change.unmetJ, 0, "unconstrained step");
+                }
+                check.near(car.batteryRemain() - start, expected * 10 - 2000,
+                           "traction or regeneration minus accessories");
+            }
+            check.near(car.regenerativeRate(), rate, "braking at -1 m/s²");
+            car.addBatteryRemain(50 * joulesPerKWh - 100 - car.batteryRemain());
+            const auto full = car.applyDrivingEnergy(-1000);
+            check.near(full.deltaJ, 100, "net recovery limited to headroom");
+            check.near(full.rejectedJ, 1000 * rate - car.accessory() - 100,
+                       "serve auxiliary load before rejecting excess");
+            check.near(car.SOC(), 1, "full after braking");
+            car.addBatteryRemain(50 - car.batteryRemain());
+            const auto empty = car.applyDrivingEnergy(90);
+            check.near(empty.deltaJ, -50, "discharge capped by available energy");
+            check.near(empty.unmetJ, 100 + car.accessory() - 50, "unmet driving load");
+        }
+        clock.setUnit(original);
+    }
 }
 
 int main()
@@ -82,5 +146,6 @@ int main()
     Checks check;
     checkWork(check);
     checkBounds(check);
+    checkDriving(check);
     return check.failures != 0;
 }

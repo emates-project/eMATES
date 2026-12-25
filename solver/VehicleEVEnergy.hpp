@@ -31,6 +31,7 @@ namespace ev_energy
         const double theta = std::atan(gradePercent / 100.0);
         const double mass = body.bodyWeight();
         const double gear = body.finalGearRatio();
+        // Equivalent rotating mass, Maia et al. (2015), S0957417415004662.
         const double rotation = 0.04 + 0.0025 * gear * gear;
         return {
             body.coeffRollingFriction() * mass * GRA * std::cos(theta) * distance,

@@ -59,8 +59,9 @@ protected:
   /// 充電電力量[Wsec]
   double _chargingValue {0};
 
-  /// 電装品＋空調等の消費電力[Wsec]
-  double _accessory {200.0};
+  // 補機の既定電力 [W]。従来の200 J / 100 msを維持する換算値。
+  // Compatibility default from 200 J per 100 ms, not a measured power rating.
+  double _accessoryPowerW {2000.0};
 
   /// 充電走行開始時の閾値の設定
   double _threshold {0.2};
@@ -189,10 +190,11 @@ public:
     return _swapTime;
   }
 
-  double accessory() const
-  {
-    return _accessory;
-  }
+  // 走行時の補機消費 [J/step] / Accessory energy per driving step [J].
+  double accessory() const;
+
+  // 車輪仕事から電池の実増減を求める / Update the battery from wheel work [J].
+  BatteryChange applyDrivingEnergy(double workJ);
 
   //--------------------------------------------------
   // 挙動・行動関連
