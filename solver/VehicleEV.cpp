@@ -10,6 +10,7 @@
 #include "VehicleEVBodyProperty.hpp"
 #include "RouterAStarHierarchy.hpp"
 #include "AppMates.hpp"
+#include "TimeManager.hpp"
 #include <AmuConverter.hpp>
 #include <algorithm>
 #include <cmath>
@@ -162,7 +163,28 @@ double VehicleEV::regenerativeRate() const
 {
     assert(_behavior.velocity() >= 0);
 
-    return exp(-1.0 * 0.0411/fabs(_behavior.accel()));
+    // Fiori et al. (2016), coefficient 0.0411 [m/s²].
+    // 加速度0では極限値を返し、0除算を避ける。
+    // Use the zero-acceleration limit without dividing by zero.
+    const double magnitude = std::abs(_behavior.accel()) * 1e6;
+    return magnitude > 0 ? std::exp(-0.0411 / magnitude) : 0.0;
+}
+
+//======================================================================
+double VehicleEV::accessory() const
+{
+    return _accessoryPowerW * (AppMates::getTimeManager().unit() / 1000.0);
+}
+
+//======================================================================
+VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
+{
+    const auto* body = static_cast<const VehicleEVBodyProperty*>(_body.get());
+    const double tractionJ = workJ >= 0
+        ? workJ / body->mechanicalLoss() : workJ * regenerativeRate();
+    // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
+    // Apply limits once, after balancing regeneration against accessories.
+    return addBatteryRemain(-tractionJ - accessory());
 }
 
 //======================================================================
