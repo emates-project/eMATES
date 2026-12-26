@@ -8,6 +8,7 @@
 #include "GVReader.hpp"
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
+#include "../VehicleEVActor.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <algorithm>
@@ -28,6 +29,11 @@ using namespace amu::string_operator;
 bool GVReader::readGV(GVManager* gv)
 {
     string fname = gv->getString("GV_INIT_FILE");
+    const string ordinary = "CS_SEARCH_STRATEGY_ORDINAL";
+    const string receiver = "CS_SEARCH_STRATEGY_RECV_INFO";
+    // Reinitialize both defaults on every run, including runs without init.txt.
+    VehicleEVActor::configureStrategy(false, gv->getString(ordinary), ordinary);
+    VehicleEVActor::configureStrategy(true, gv->getString(receiver), receiver);
 
     ostringstream ss;
     ss << "read init file (" << gv->stripDataDir(fname) << ") ... ";
@@ -43,13 +49,24 @@ bool GVReader::readGV(GVManager* gv)
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    size_t lineNumber = 0;
+    string line;
+    while (getline(fin, line))
     {
-        string         line;
+        ++lineNumber;
+        getAdjustString(&line);
+        if (line.empty()) continue;
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, '='))
+        getTokens(&tokens, line, '=');
+        if (!tokens.empty() && (tokens[0] == ordinary || tokens[0] == receiver))
         {
-            break;
+            const auto pos = line.find('=');
+            const string value = pos == string::npos ? "" : line.substr(pos + 1);
+            VehicleEVActor::configureStrategy(
+                tokens[0] == receiver, value,
+                fname + ":" + to_string(lineNumber) + ": " + tokens[0]);
+            gv->resetString(tokens[0], value);
+            continue;
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

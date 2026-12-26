@@ -31,7 +31,11 @@ Both `CS_SEARCH_STRATEGY_RECV_INFO` and `CS_SEARCH_STRATEGY_ORDINAL` in `init.tx
 | `COST` | 施設までの経路、給電、価格 / Route to the station, service and price |
 | `SUM_COST` | 施設経由で終点までの経路、給電、価格 / Route via the station to the goal, service and price |
 | `WAITING_SUM_COST` | `SUM_COST` に待ち費用を加算 / Add waiting cost to `SUM_COST` |
-| `FUTURE_WAITING_SUM_COST` | 現状は `WAITING_SUM_COST` と同じ / Currently falls back to `WAITING_SUM_COST` |
+| `FUTURE_WAITING_SUM_COST` | 未実装。警告して `WAITING_SUM_COST` を使用 / Not implemented. Warns and uses `WAITING_SUM_COST` |
+
+受信率が 0 や 1 でも両方の設定を起動時に検査します。上記以外の値や空欄はエラーです。
+
+Both settings are checked at startup, even at reception rates of 0 or 1. Empty or unknown names stop the run.
 
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 

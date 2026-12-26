@@ -85,8 +85,8 @@ Charging plans require a route and positive forecast energy meeting the reserve 
   `EUCLID` uses straight-line distance from the vehicle to the candidate's center.
 - `COST` は候補まで、`SUM_COST` は終点までの経路費用を使い、施設では給電時間と価格の重み付き費用を加えます。<br>
   `COST` scores the route to the candidate and `SUM_COST` the entire route to the destination. Both add weighted service time and price at a station.
-- `WAITING_SUM_COST` は `SUM_COST` に推定待ち時間の重み付き費用も加えます。`FUTURE_WAITING_SUM_COST` も現在は同じ計算です。<br>
-  `WAITING_SUM_COST` also adds weighted estimated waiting time to `SUM_COST`. `FUTURE_WAITING_SUM_COST` currently uses the same calculation.
+- `WAITING_SUM_COST` は `SUM_COST` に推定待ち時間の重み付き費用も加えます。起動時に両群の設定を検査し、未知名は拒否します。未実装の `FUTURE_WAITING_SUM_COST` は警告後に `WAITING_SUM_COST` として扱います。<br>
+  `WAITING_SUM_COST` also adds weighted estimated waiting time to `SUM_COST`. Both groups are validated at startup. Unknown names are rejected. The unimplemented `FUTURE_WAITING_SUM_COST` triggers a warning and selects `WAITING_SUM_COST`.
 
 `CS_TIME`（給電・第6列）、`CS_YEN`（価格・第7列）、`CS_WAIT_TIME`（待ち・第8列）は `vehicleRoutingParam.txt` の重みです。`init.txt` にこれらの名前を書いても重みは変わりません。給電と待ちは秒単位で独立に評価し、7列の場合の待ち重みは 1 です。
 

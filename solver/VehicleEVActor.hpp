@@ -25,8 +25,10 @@ public:
     // 充電中の処理
     void charge();
 
-    // CSの経路探索手法の方法決定
-    VehicleEV::CSSearchStrategyFnPtr  _resolveStrategy(const std::string& strStrategy);
+    // 起動時のみ設定し、走行中は読み取り専用とする。
+    // Configure before the first step, then read only during simulation.
+    static void configureStrategy(
+        bool receiver, const std::string& value, const std::string& source);
 
     // Vehicleの処理を上書き（CS再探索処理を追加）
     // Vehicle版を呼び出すこともあるので注意
@@ -34,6 +36,9 @@ public:
 
     /// 単路からCSに移る
     void _runSection2CS();
+
+private:
+    static VehicleEV::CSSearchStrategyFnPtr _ordinary, _receiver;
 };
 
 #endif // __VEHICLE_EV_ACTOR_HPP__
