@@ -1,5 +1,9 @@
 # ビューアーの回帰試験 / Viewer regression tests
 
+`resultTimeLine.rtl` は車両、信号の順に両方のヘッダーが必要です。各時刻に明示した0件は有効です。件数・列・時刻番号・終端を検証し、失敗時は元の圧縮時系列を読み直します。変換済みファイルは保持されます。元のデータが揃っていれば再変換で置き換えられます。
+
+`resultTimeLine.rtl` requires vehicle and signal headers in that order. Frames with explicit zero counts are valid. The reader checks counts, columns, step numbers and end of file before updating the model. On failure it retries the original compressed snapshots and keeps the converted file. Reconvert from complete snapshots to replace it.
+
 旧形式の `20` と現行の `2-0` は同一の車種です。`2-10` と `3-0` は区別し、一意に表せる場合だけ変換時に旧形式を使います。形状は `vehicleShape_2-0.txt`、`vehicleShape_20.txt`、`vehicleShape_default.txt` の順で探します。未知の車種はIDを保持し、既定の形状を使用します。
 
 Legacy `20` and current `2-0` refer to the same family. Conversion keeps `2-10` distinct from `3-0` and writes legacy numbers only where unambiguous. Shape lookup tries `vehicleShape_2-0.txt`, then `vehicleShape_20.txt`, then `vehicleShape_default.txt`. Unknown families retain their IDs and use the default shape.

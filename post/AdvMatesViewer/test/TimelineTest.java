@@ -83,13 +83,18 @@ public class TimelineTest {
       log.removeHandler(cancel);
     }
 
-    for (String fault : new String[] {"write", "close", "empty"}) {
+    for (String fault : new String[] {"write", "close", "empty", "truncated"}) {
       failed(new TimeLineConverter(root.toFile()) {
         @Override BufferedWriter openWriter(Path path) throws IOException {
           return new BufferedWriter(super.openWriter(path)) {
             @Override public void write(String text, int offset, int size) throws IOException {
               if (fault.equals("write")) throw new IOException("test write failure");
-              if (!fault.equals("empty")) super.write(text, offset, size);
+              if (fault.equals("truncated") && text.startsWith("nSignalFiles=")) {
+                String header = "nSignalFiles=1\n";
+                super.write(header, 0, header.length());
+              } else if (!fault.equals("empty")) {
+                super.write(text, offset, size);
+              }
             }
             @Override public void close() throws IOException {
               super.close();
@@ -210,12 +215,56 @@ public class TimelineTest {
     checkMixedTypes();
   }
 
+  private void testInvalidResults() throws IOException {
+    String good = new String(ORIGINAL, StandardCharsets.US_ASCII);
+    String vehicles = good.substring(0, good.indexOf("nSignalFiles="));
+    String signals = good.substring(vehicles.length());
+    RecordedModel model = new RecordedModel();
+    Files.writeString(output, good);
+    check(new ConvertedResultReader(root.toFile(), model).read(), "legacy file with no blank lines");
+    int[][] before = model.getVehicleID();
+    for (String bad : new String[] {
+        "", "unknown\n", vehicles, signals, vehicles + good, good + signals, good + "extra\n",
+        good.replace("step=0", "step=2"), good.replace("file=000_000_2800.txt.gz", "file="),
+        good.replace("nVehicleFiles=1", "nVehicleFiles=2147483647"),
+        good.replace("nVehicles=1", "nVehicles=-1"), good.replace("nVehicles=1", "nVehicles=2"),
+        good.replace("nSignals=1", "nSignals=2"), good.replace("nSignalFiles=1", "nSignalFiles=0"),
+        good.replace("1,2,9", "1,2"), good.replace("1,2,9", ""), good.replace("1,2,9", "1,2,9,0"),
+        good.replace("0,20,0", "0,20,NaN"), good.replace("0,20,0", "0,2-,0")}) {
+      Files.writeString(output, bad);
+      check(!new ConvertedResultReader(root.toFile(), model).read(), "accepted invalid data " + bad);
+      check(model.getVehicleID() == before && model.signalWrites == 1, "partial model update");
+    }
+    Files.writeString(output, good);
+    ConvertedResultReader canceled = new ConvertedResultReader(root.toFile(), model);
+    canceled.cancel();
+    check(!canceled.read() && model.getVehicleID() == before && model.signalWrites == 1, "canceled load");
+
+    String zero = "nVehicleFiles=1\nstep=0\nfile=v\nnVehicles=0\n\n"
+        + "nSignalFiles=1\nstep=0\nfile=s\nnSignals=0\n";
+    Files.writeString(output, zero);
+    check(new ConvertedResultReader(root.toFile(), model).read(), "explicit empty frame");
+    check(model.getNumVehicles()[0] == 0 && model.signals[0].length == 0, "empty counts");
+  }
+
+  private void testRecovery() throws IOException {
+    String partial = "nVehicleFiles=0\n";
+    Files.writeString(output, partial);
+    checkMixedTypes();
+    check(Files.readString(output).equals(partial), "fallback modified the file");
+    Files.writeString(signal, "broken gzip");
+    check(new IOControl().load(root.toFile()) == null, "fallback succeeded without signal input");
+  }
+
   public static void main(String[] args) throws Exception {
     VehicleFamily.loadDefault();
     TimelineTest t = new TimelineTest(Path.of(args[0], "sample run"));
     t.testPublication();
     t.testBoundary();
     t.testThresholds();
-    new TimelineTest(Path.of(args[0], "Data1")).testTypes();
+    t.testInvalidResults();
+    TimelineTest mixed = new TimelineTest(Path.of(args[0], "Data1"));
+    mixed.testTypes();
+    mixed.testRecovery();
   }
 }
