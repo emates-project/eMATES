@@ -80,6 +80,25 @@ class BatchInputTest(unittest.TestCase):
                 for message in messages:
                     self.assertIn(message, log)
 
+    def test_station_forecast_slots(self):
+        key = "EV_COMM_PREDICTION_TIME_SLOT"
+        # A normal destination and a two-way fast station, both with two ports.
+        for station in ("3", "7"):
+            case = dict(ev=True, csList=f"{station},2,60",
+                        network="1,11,5\n5,1111,1,7\n7,1111,5,6\n6,1111,7,3\n3,11,6",
+                        mapPosition="1,0,0,0\n5,50,0,0\n7,100,0,0\n6,150,0,0\n3,200,0,0",
+                        unsignalizedIntersection="5\n6\n7")
+            for value in ("1", "3", "3.0"):
+                with self.subTest(station=station, slots=value):
+                    self.simulate(init=f"NUM_THREAD=1\n{key}={value}", **case)
+            for value in ("0", "-1", "1.5", "nan", "inf", "2147483648",
+                          "1e999", "2abc", "", "1=2"):
+                with self.subTest(station=station, slots=value):
+                    log = self.simulate(code=1, progress=0, init=f"{key}={value}", **case)
+                    self.assertIn(f"{key}={value}", log)
+                    self.assertIn("expected a positive integer", log)
+                    self.assertNotIn("read network", log)
+
     def test_disconnected_lane_stops_batch(self):
         # #97. Build succeeds but running the first loop must fail.
         log = self.simulate(

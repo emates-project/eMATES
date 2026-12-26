@@ -68,7 +68,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
-| `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。正の整数 | Station history slot count, positive integer |
+| `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
 | `EV_BATTERY_FILE` | String | `D/evBattery.txt` | 車種別の電池設定。任意 | Optional battery settings by vehicle type |
 | `EV_DRIVETRAIN_FILE` | String | `D/evDrivetrain.txt` | 車種別の駆動・回生設定。任意 | Optional propulsion and regeneration settings by vehicle type |
