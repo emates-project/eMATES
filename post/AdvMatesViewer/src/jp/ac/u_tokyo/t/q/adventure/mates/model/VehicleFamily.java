@@ -7,17 +7,17 @@ import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 public class VehicleFamily {
   //@formatter:off
   // 普通車(VehicleFamily::passenger())のサイズ[m]など
-  private static final int    DEFAULT_VEHICLE_FAMILY_ID_PASSENGER         = 20;
+  private static final long   DEFAULT_VEHICLE_FAMILY_ID_PASSENGER         = VehicleFamilyId.parse("20");
   private static final float  DEFAULT_VEHICLE_LENGTH_PASSENGER            = 4.400f;
   private static final float  DEFAULT_VEHICLE_WIDTH_PASSENGER             = 1.830f;
   private static final float  DEFAULT_VEHICLE_HEIGHT_PASSENGER            = 1.315f;
   // バス(VehicleFamily::bus())のサイズ[m]など
-  private static final int    DEFAULT_VEHICLE_FAMILY_ID_BUS               = 30;
+  private static final long   DEFAULT_VEHICLE_FAMILY_ID_BUS               = VehicleFamilyId.parse("30");
   private static final float  DEFAULT_VEHICLE_LENGTH_BUS                  = 8.465f;
   private static final float  DEFAULT_VEHICLE_WIDTH_BUS                   = 2.230f;
   private static final float  DEFAULT_VEHICLE_HEIGHT_BUS                  = 3.420f;
   // 大型車(VehicleFamily::truck())のサイズ[m]など
-  private static final int    DEFAULT_VEHICLE_FAMILY_ID_TRUCK             = 50;
+  private static final long   DEFAULT_VEHICLE_FAMILY_ID_TRUCK             = VehicleFamilyId.parse("50");
   private static final float  DEFAULT_VEHICLE_LENGTH_TRUCK                = 8.465f;
   private static final float  DEFAULT_VEHICLE_WIDTH_TRUCK                 = 2.230f;
   private static final float  DEFAULT_VEHICLE_HEIGHT_TRUCK                = 3.420f;
@@ -38,7 +38,7 @@ public class VehicleFamily {
   
   private static VehicleFamily _defaultVehicleFamily = null;
   
-  private int _familyID;
+  private long _familyID;
   private float _length;
   private float _width;
   private float _height;
@@ -57,12 +57,12 @@ public class VehicleFamily {
         DEFAULT_COLOR[0], DEFAULT_COLOR[1], DEFAULT_COLOR[2], DEFAULT_COLOR[3]);
   }
   
-  public VehicleFamily(int familyID, float length, float width, float height, float dummy, float maxAcceleration,
+  public VehicleFamily(long familyID, float length, float width, float height, float dummy, float maxAcceleration,
       float maxDeceleration, float colorR, float colorG, float colorB) {
     init(familyID, length, width, height, colorR, colorG, colorB, Common.ALPHA_FOR_OPAQUE);
   }
   
-  private void init(int familyID, float length, float width, float height, float colorR, float colorG, float colorB,
+  private void init(long familyID, float length, float width, float height, float colorR, float colorG, float colorB,
       float colorA) {
     _familyID = familyID;
     _length = length;
@@ -84,7 +84,7 @@ public class VehicleFamily {
     
     _stackVechicleFamilies.clear();
     
-    int familyID = DEFAULT_VEHICLE_FAMILY_ID_PASSENGER;
+    long familyID = DEFAULT_VEHICLE_FAMILY_ID_PASSENGER;
     float length = DEFAULT_VEHICLE_LENGTH_PASSENGER;
     float width = DEFAULT_VEHICLE_WIDTH_PASSENGER;
     float height = DEFAULT_VEHICLE_HEIGHT_PASSENGER;
@@ -105,13 +105,13 @@ public class VehicleFamily {
     addVehicleFamily(familyID, length, width, height, dummy, maxAcceleration, maxDeceleration, color);
   }
   
-  public static void addVehicleFamily(int familyID, float length, float width, float height, float dummy,
+  public static void addVehicleFamily(long familyID, float length, float width, float height, float dummy,
       float maxAcceleration, float maxDeceleration, float[] color) {
     addVehicleFamily(familyID, length, width, height, dummy, maxAcceleration, maxDeceleration, color[0], color[1],
         color[2]);
   }
   
-  public static void addVehicleFamily(int familyID, float length, float width, float height, float dummy,
+  public static void addVehicleFamily(long familyID, float length, float width, float height, float dummy,
       float maxAcceleration, float maxDeceleration, float colorR, float colorG, float colorB) {
     boolean flgHit = false;
     for (int i = 0; i < _stackVechicleFamilies.size(); i++) {
@@ -202,7 +202,7 @@ public class VehicleFamily {
     }
   }
   
-  public static VehicleFamily getVehicleFamily(int familyID) {
+  public static VehicleFamily getVehicleFamily(long familyID) {
     VehicleFamily vehicleFamily = null;
     for (int i = 0; i < _stackVechicleFamilies.size(); i++) {
       VehicleFamily tmpVehicleFamily = _stackVechicleFamilies.get(i);
@@ -229,7 +229,7 @@ public class VehicleFamily {
     return _defaultVehicleFamily;
   }
   
-  public int getVehicleFamilyID() {
+  public long getVehicleFamilyID() {
     return _familyID;
   }
   

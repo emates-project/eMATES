@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.util.logging.Logger;
 import java.util.zip.GZIPInputStream;
 
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.resource.ResourceManager;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
@@ -42,7 +43,7 @@ public class VehicleResultReader {
   
   private int _nVehicles;
   private int[] _vehicleID;
-  private int[] _vehicleFamilyID;
+  private long[] _vehicleFamilyID;
   private float[] _vehiclePositionX;
   private float[] _vehiclePositionY;
   private float[] _vehiclePositionZ;
@@ -131,7 +132,7 @@ public class VehicleResultReader {
     if (isSuccess) {
       _nVehicles = countLines;
       _vehicleID = new int[_nVehicles];
-      _vehicleFamilyID = new int[_nVehicles];
+      _vehicleFamilyID = new long[_nVehicles];
       _vehiclePositionX = new float[_nVehicles];
       _vehiclePositionY = new float[_nVehicles];
       _vehiclePositionZ = new float[_nVehicles];
@@ -178,7 +179,7 @@ public class VehicleResultReader {
             String strRoadID = lineSplit[10];
             
             _vehicleID[countLines] = Integer.parseInt(strID);
-            _vehicleFamilyID[countLines] = Integer.parseInt(strFamilyID);
+            _vehicleFamilyID[countLines] = VehicleFamilyId.parse(strFamilyID);
             _vehiclePositionX[countLines] = Float.parseFloat(strPositionX);
             _vehiclePositionY[countLines] = Float.parseFloat(strPositionY);
             _vehiclePositionZ[countLines] = Float.parseFloat(strPositionZ);
@@ -272,7 +273,7 @@ public class VehicleResultReader {
     return _vehicleID;
   }
   
-  public int[] getVehicleFamilyID() {
+  public long[] getVehicleFamilyID() {
     return _vehicleFamilyID;
   }
   

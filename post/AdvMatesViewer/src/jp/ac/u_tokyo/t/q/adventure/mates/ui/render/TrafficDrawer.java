@@ -8,6 +8,7 @@ import javax.media.opengl.GLAutoDrawable;
 
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficModel;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.resource.ResourceManager;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
@@ -765,7 +766,7 @@ public class TrafficDrawer {
     if (timeStep >= 0 && timeStep < nTimeSteps) {
       int nVehicles = _trafficModel.getNumVehicles()[timeStep];
       int[] vehicleID = _trafficModel.getVehicleID()[timeStep];
-      int[] vehicleFamilyID = _trafficModel.getVehicleFamilyID()[timeStep];
+      long[] vehicleFamilyID = _trafficModel.getVehicleFamilyID()[timeStep];
       VehicleFamily[] vehicleFamily = _trafficModel.getVehicleFamily()[timeStep];
       float[] vehiclePositionX = _trafficModel.getVehiclePositionX()[timeStep];
       float[] vehiclePositionY = _trafficModel.getVehiclePositionY()[timeStep];
@@ -911,7 +912,7 @@ public class TrafficDrawer {
             float y = vehiclePositionY[i];
             float z = vehiclePositionZ[i];
             int tmpVehicleID = vehicleID[i];
-            int tmpFamilyID = vehicleFamilyID[i];
+            String tmpFamilyID = VehicleFamilyId.format(vehicleFamilyID[i]);
             float tmpHeight = vehicleFamily[i].getHeight() * 1.05f;
             _textDrawer.setText("[id=" + tmpVehicleID + ", family=" + tmpFamilyID + "]");
             _textDrawer.setPosition3D(x, y, z + tmpHeight);

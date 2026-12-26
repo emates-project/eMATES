@@ -18,6 +18,7 @@ import jp.ac.u_tokyo.t.q.adventure.mates.io.VehicleShapeReader;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficModel;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficParameters;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
 /**
@@ -273,10 +274,14 @@ public class IOControl {
     
     for (int i = 0; i < nVehicleFamilies; i++) {
       VehicleFamily vehicleFamily = VehicleFamily.getVehicleFamilyByIndex(i);
-      int vehicleFamilyID = vehicleFamily.getVehicleFamilyID();
-      
-      String fileNameVehicleShape = "vehicleShape_" + vehicleFamilyID + ".txt";
-      File file = new File(dirShape, fileNameVehicleShape);
+      long id = vehicleFamily.getVehicleFamilyID();
+      File file = new File(dirShape, "vehicleShape_" + VehicleFamilyId.format(id) + ".txt");
+      if (!file.isFile()) {
+        file = new File(dirShape, "vehicleShape_" + VehicleFamilyId.toTimeline(id) + ".txt");
+      }
+      if (!file.isFile()) {
+        file = new File(dirShape, "vehicleShape_default.txt");
+      }
       
       boolean tmpSuccess = loadVehicleShapeSub(file, trafficParameters, vehicleFamily);
       
@@ -418,7 +423,7 @@ public class IOControl {
       int nFiles = countFiles;
       int[] nVehicles = new int[nFiles];
       int[][] vehicleID = new int[nFiles][];
-      int[][] vehicleFamilyID = new int[nFiles][];
+      long[][] vehicleFamilyID = new long[nFiles][];
       float[][] vehiclePositionX = new float[nFiles][];
       float[][] vehiclePositionY = new float[nFiles][];
       float[][] vehiclePositionZ = new float[nFiles][];
