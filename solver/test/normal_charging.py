@@ -13,15 +13,17 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data1"
 
 
-def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings=""):
+def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings="",
+             rate=0, receiver="WAITING_SUM_COST", reject=False):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         for name in ("network.txt", "mapPosition.txt"):
             shutil.copy(DATA / name, case)
         shutil.copytree(DATA / "signals", case / "signals")
         (case / "init.txt").write_text(
-            "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\n"
+            f"NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE={rate}\n# strategies\n\n"
             f"CS_SEARCH_STRATEGY_ORDINAL={strategy}\n"
+            f"CS_SEARCH_STRATEGY_RECV_INFO={receiver}\n"
         )
         (case / "csList.txt").write_text(f"3,{places},{power_kw}{settings}\n")
         # Allow for traction on the approach, even with regeneration disabled.
@@ -37,6 +39,11 @@ def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings=""):
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
         )
+        if reject:
+            if (result.returncode != 1 or "Time: 1 [s]" in result.stdout
+                    or (case / "result" / "vehicleTrip.txt").exists()):
+                raise AssertionError(result.stdout)
+            return None, result.stdout
         if result.returncode:
             raise RuntimeError(result.stdout)
         trip, = (case / "result" / "vehicleTrip.txt").read_text().splitlines()
@@ -44,6 +51,24 @@ def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings=""):
 
 
 class NormalChargingTest(unittest.TestCase):
+    def test_strategy_validation(self):
+        for rate in (0, 1):
+            for line, key, argument in ((5, "ORDINAL", "strategy"), (6, "RECV_INFO", "receiver")):
+                for bad in ("COSTS", "1", ""):
+                    with self.subTest(rate=rate, key=key, bad=bad):
+                        _, log = run_case(1, 10, rate=rate, reject=True, **{argument: bad})
+                        self.assertIn(f"init.txt:{line}: CS_SEARCH_STRATEGY_{key}={bad} ", log)
+                        for option in ("COST", "EUCLID", "RANDOM", "SUM_COST", "WAITING_SUM_COST"):
+                            self.assertIn(" " + option, log)
+            valid, log = run_case(1, 10, "WAITING_SUM_COST", rate=rate)
+            self.assertNotIn("WARNING:", log)
+            self.assertEqual(valid[16], "000003")
+            self.assertGreaterEqual(float(valid[17]), 0.8)
+            option = "receiver" if rate else "strategy"
+            alias, log = run_case(1, 10, rate=rate, **{option: "FUTURE_WAITING_SUM_COST"})
+            self.assertIn("FUTURE_WAITING_SUM_COST is not implemented, using WAITING_SUM_COST", log)
+            self.assertEqual(alias, valid)
+
     def test_capacity_independent_completion(self):
         durations = []
         forecasts = []

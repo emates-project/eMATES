@@ -31,6 +31,8 @@
 #endif //INCLUDE_PEDESTRIANS
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <map>
 
 using std::cout;
 using std::cerr;
@@ -372,35 +374,36 @@ void VehicleEVActor::charge()
 }
 
 //======================================================================
-VehicleEV::CSSearchStrategyFnPtr VehicleEVActor::_resolveStrategy(const std::string& strStrategy)
+VehicleEV::CSSearchStrategyFnPtr VehicleEVActor::_ordinary = &VehicleEV::evalByWaitingTimeSumCost;
+VehicleEV::CSSearchStrategyFnPtr VehicleEVActor::_receiver = &VehicleEV::evalByWaitingTimeSumCost;
+
+void VehicleEVActor::configureStrategy(
+    bool receiver, const std::string& value, const std::string& source)
 {
-    if (strStrategy == "RANDOM") 
+    static const std::map<std::string, VehicleEV::CSSearchStrategyFnPtr> strategies {
+        {"RANDOM", &VehicleEV::evalByRandom},
+        {"EUCLID", &VehicleEV::evalByEuclid},
+        {"COST", &VehicleEV::evalByCost},
+        {"SUM_COST", &VehicleEV::evalBySumCost},
+        {"WAITING_SUM_COST", &VehicleEV::evalByWaitingTimeSumCost}
+    };
+    // 旧名は警告し、待ち予測を行わないことを明示する。
+    // Retain the legacy alias but make the lack of prediction explicit.
+    const bool legacy = value == "FUTURE_WAITING_SUM_COST";
+    const auto it = strategies.find(legacy ? "WAITING_SUM_COST" : value);
+    if (it == strategies.end())
     {
-        return &VehicleEV::evalByRandom;
+        cerr << "ERROR: " << source << "=" << value << " expected one of";
+        for (const auto& strategy : strategies) cerr << " " << strategy.first;
+        cerr << endl;
+        std::exit(EXIT_FAILURE);
     }
-    else if (strStrategy == "EUCLID") 
+    if (legacy)
     {
-        return &VehicleEV::evalByEuclid;
+        cerr << "WARNING: " << source << "=" << value
+             << " is not implemented, using WAITING_SUM_COST" << endl;
     }
-    else if (strStrategy == "COST") 
-    {
-        return &VehicleEV::evalByCost;
-    }
-    else if (strStrategy == "SUM_COST")
-    {
-        return &VehicleEV::evalBySumCost;
-    }
-    else if (strStrategy == "WAITING_SUM_COST")
-    {
-        return &VehicleEV::evalByWaitingTimeSumCost;
-    }
-    else if (strStrategy == "FUTURE_WAITING_SUM_COST") 
-    {
-        // TODO: 今後実装予定 デフォルトの設定へフォールバックする
-        return &VehicleEV::evalByWaitingTimeSumCost;
-    }
-    
-    return nullptr;
+    (receiver ? _receiver : _ordinary) = it->second;
 }
 
 //======================================================================
@@ -453,9 +456,7 @@ void VehicleEVActor::_runIntersection2Section()
         && (ev->canReceiveWaitingInfo() || !ev->targetCS()
             || !ev->canKeepChargingRoute(rear, front)))
     {
-        const auto strategy = _resolveStrategy(AppMates::getGVManager().getString(
-            ev->canReceiveWaitingInfo() ? "CS_SEARCH_STRATEGY_RECV_INFO"
-                                        : "CS_SEARCH_STRATEGY_ORDINAL"));
+        const auto strategy = ev->canReceiveWaitingInfo() ? _receiver : _ordinary;
         const auto trial = ev->selectChargingRoute(strategy, rear, front);
         if (ev->commitChargingRoute(trial))
         {
