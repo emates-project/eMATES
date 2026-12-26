@@ -8,13 +8,13 @@
 #ifndef __INFLOW_MONITOR_BUILDER_HPP__
 #define __INFLOW_MONITOR_BUILDER_HPP__
 #include "../RoadMap.hpp"
-#include "../ODNode.hpp"
-#include <vector>
+
+struct MonitorInput;
 
 //##############################################################################
 /**
- * @~japanese ファイルを読み込み流入車両検知器を生成する
- * @~english  Read file and generate inflow vehicle monitor
+ * @~japanese 検証済みの設定から流入車両検出器を生成する
+ * @~english  Build inflow vehicle monitors from validated definitions
  * @~ @ingroup Initialization IO Monitoring
  */
 class InflowMonitorBuilder
@@ -24,10 +24,10 @@ public:
     ~InflowMonitorBuilder() {};
 
     /**
-     * @~japanese ファイルを読み込み流入車両検出器を生成する
-     * @~english  Read file and generate inflow vehicle monitor
+     * @~japanese 検証済みの設定から流入車両検出器を生成する
+     * @~english  Build inflow vehicle monitors from validated definitions
      */
-    void buildInflowMonitors(RoadMap* roadMap);
+    void buildInflowMonitors(RoadMap* roadMap, const MonitorInput& input);
 };
 
 #endif //__INFLOW_MONITOR_BUILDER_HPP__

@@ -201,6 +201,10 @@ Reading defaults to on and writing to off. A missing file starts the simulation 
 
 A missing monitor file installs no monitors of that kind. Assign unique IDs within each kind and enable the corresponding outputs. A positive counter distance is measured from the upstream end, a negative one from the downstream end. Choose a position strictly inside the section away from lane boundaries and a positive interval in ms.
 
+断面交通量・方向別単路交通量・起点流入・車列の4種類では、同じ種類で `1` と `000001` は同じ ID です。種類が異なれば同じ番号を使えます。方向別単路交通量は同じ向きの単路に1台、起点流入は同じ起点に1台までです。逆方向の単路は別扱いです。これらの制約に違反すると、観測器の出力ファイルを開く前に両方の行番号とともに報告し、計算を中止します。同方向の単路に複数の断面感知器を置く場合は位置も変えてください。
+
+For counters, directed link flow, origin inflow and convoy monitors, `1` and `000001` are the same ID within a kind. Different kinds may share a number. Install at most one link monitor per direction of a section and one inflow monitor per origin. The reverse direction is a separate site. Violations stop startup with both line numbers before any monitor output files are opened. Place counters on the same directed section at distinct positions.
+
 `trafficCounter.txt` の第5列は、実際の計算刻みの正の整数倍（ms）にします。100 ms 刻みでは 30,000 ms は有効で、25,050 ms は無効です。50 ms 刻みならどちらも指定できます。明細・集計を両方とも無効にした場合も起動時に検査します。
 
 Column 5 of `trafficCounter.txt` must be a positive integer multiple of the simulation step in ms. A 100 ms step accepts 30,000 ms and rejects 25,050 ms. A 50 ms step accepts both. Validation runs at startup even when both detail and summary output are disabled.

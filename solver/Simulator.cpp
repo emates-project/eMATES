@@ -33,6 +33,7 @@
 #include "io/LinkFlowMonitorBuilder.hpp"
 #include "io/LinkFlowMonitorWriter.hpp"
 #include "io/Logger.hpp"
+#include "io/MonitorInput.hpp"
 #include "io/RoadMapBuilder.hpp"
 #include "io/RoadMapShapeWriter.hpp"
 #include "io/RouteCacheReader.hpp"
@@ -149,13 +150,18 @@ bool Simulator::getReadyMonitors()
 {
     assert(_roadMap);
 
+    // どの種類も生成・関連付け・出力準備の前に定義の重複を検査する。
+    // Detect conflicts before creating monitors, attaching them or opening files.
+    MonitorInput input;
+    input.read();
+
     ObjectManager& objManager = AppMates::getObjectManager();
 
     // 車両感知器
     // Traffic counters
     {
         TrafficCounterBuilder builder;
-        builder.buildTrafficCounters(_roadMap);
+        builder.buildTrafficCounters(_roadMap, input);
         TrafficCounterWriter writer;
         for (auto itr : objManager.trafficCounters())
         {
@@ -167,7 +173,7 @@ bool Simulator::getReadyMonitors()
     // Link travel time monitors
     {
         LinkFlowMonitorBuilder builder;
-        builder.buildLinkFlowMonitors(_roadMap);
+        builder.buildLinkFlowMonitors(_roadMap, input);
         LinkFlowMonitorWriter writer;
         for (auto itr : objManager.linkFlowMonitors())
         {
@@ -179,7 +185,7 @@ bool Simulator::getReadyMonitors()
     // Inflow vehicle monitors
     {
         InflowMonitorBuilder builder;
-        builder.buildInflowMonitors(_roadMap);
+        builder.buildInflowMonitors(_roadMap, input);
         InflowMonitorWriter writer;
         for (auto itr : objManager.inflowMonitors())
         {
@@ -191,7 +197,7 @@ bool Simulator::getReadyMonitors()
     // Vehicle convoy monitors
     {
         ConvoyMonitorBuilder builder;
-        builder.buildConvoyMonitors(_roadMap);
+        builder.buildConvoyMonitors(_roadMap, input);
         ConvoyMonitorWriter writer;
         for (auto itr : objManager.convoyMonitors())
         {

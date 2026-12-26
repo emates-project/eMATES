@@ -9,10 +9,12 @@
 #define __LINK_FLOW_MONITOR_BUILDER_HPP__
 #include "../RoadMap.hpp"
 
+struct MonitorInput;
+
 //######################################################################
 /**
- * @~japanese ファイルを読み込みリンク交通流観測器を生成する
- * @~english  Read file and generate link traffic flow monitors
+ * @~japanese 検証済みの設定からリンク旅行時間観測器を生成する
+ * @~english  Build link travel time monitors from validated definitions
  * @~ @ingroup Initialization IO Monitoring
  */
 class LinkFlowMonitorBuilder
@@ -22,10 +24,10 @@ public:
     ~LinkFlowMonitorBuilder() {}
 
     /**
-     * @~japanese ファイルを読み込みリンク旅行時間観測器を生成する
-     * @~english  Read file and generate link travel time monitors
+     * @~japanese 検証済みの設定からリンク旅行時間観測器を生成する
+     * @~english  Build link travel time monitors from validated definitions
      */
-    void buildLinkFlowMonitors(RoadMap* roadMap);
+    void buildLinkFlowMonitors(RoadMap* roadMap, const MonitorInput& input);
 };
 
 #endif //__LINK_FLOW_MONITOR_BUILDER_HPP__

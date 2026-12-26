@@ -6,89 +6,28 @@
  * @file LinkFlowMonitorBuilder.cpp
  */
 #include "LinkFlowMonitorBuilder.hpp"
+#include "MonitorInput.hpp"
 #include "../AppMates.hpp"
-#include "../Config.hpp"
 #include "../CustomMessage.hpp"
-#include "../GVManager.hpp"
-#include "../LinkFlowMonitor.hpp"
+#include "../ObjectManager.hpp"
 #include "../Section.hpp"
-#include <AmuConverter.hpp>
-#include <AmuStringOperator.hpp>
+#include "../LinkFlowMonitor.hpp"
 #include <cassert>
-#include <iostream>
-#include <fstream>
 #include <sstream>
 #include <string>
-#include <vector>
 
 using namespace std;
-using namespace amu::converter;
-using namespace amu::string_operator;
 
 //==============================================================================
-void LinkFlowMonitorBuilder::buildLinkFlowMonitors(RoadMap* roadMap)
+void LinkFlowMonitorBuilder::buildLinkFlowMonitors(
+    RoadMap* roadMap, const MonitorInput& input)
 {
     assert(roadMap);
-    GVManager& gv    = AppMates::getGVManager();
-    string     fname = gv.getString("LINK_FLOW_MONITOR_FILE");
-
-    ostringstream ss;
-    ss << "read link travel monitor file (" << gv.stripDataDir(fname)
-       << ") ... ";
-
-    // ファイルを読み込む
-    // Load file
-    ifstream fin(fname.c_str(), ios::in);
-    if (!fin)
+    for (const auto& row : input.links)
     {
-        ss << "not found";
-        amu::msg::status(cout, ss.str());
-        return;
-    }
-    amu::msg::status(cout, ss.str());
-
-    while (fin.good())
-    {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != 3)
-        {
-            ostringstream ssw;
-            ssw << "invalid link travel monitor file format - " << line;
-            amu::msg::warn(ssw.str());
-            continue;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        string id           = formatId(tokens[0], NUM_FIGURE_FOR_MONITOR);
-        string beginInterId = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
-        string endInterId   = formatId(tokens[2], NUM_FIGURE_FOR_INTERSECTION);
-
-        // 指定されたSectionが存在するかチェックする
-        // Check if the specified Section exists
-        string sectionId;
-        bool   isUp;
-        if (beginInterId < endInterId)
-        {
-            sectionId = beginInterId + endInterId;
-            isUp      = true;
-        }
-        else
-        {
-            sectionId = endInterId + beginInterId;
-            isUp      = false;
-        }
-
+        const string& id = row.id;
+        const string sectionId = row.sectionId();
+        const bool   isUp      = row.isUp();
         Section* section = roadMap->section(sectionId);
         if (!section)
         {
@@ -107,9 +46,4 @@ void LinkFlowMonitorBuilder::buildLinkFlowMonitors(RoadMap* roadMap)
         section->setLinkFlowMonitor(isUp, ptMonitor);
         AppMates::getObjectManager().addLinkFlowMonitor(ptMonitor);
     }
-    fin.close();
-
-    ss << "done";
-    amu::msg::status(cout, ss.str());
-    return;
 }

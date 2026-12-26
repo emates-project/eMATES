@@ -6,88 +6,31 @@
  * @file ConvoyMonitorBuilder.cpp
  */
 #include "ConvoyMonitorBuilder.hpp"
+#include "MonitorInput.hpp"
 #include "../AppMates.hpp"
-#include "../ConvoyMonitor.hpp"
 #include "../CustomMessage.hpp"
-#include "../GVManager.hpp"
+#include "../ObjectManager.hpp"
 #include "../Section.hpp"
+#include "../ConvoyMonitor.hpp"
 #ifdef INCLUDE_TRAMS
 #include "../tram/TramLaneInSection.hpp"
 #endif //INCLUDE_TRAMS
-#include <AmuConverter.hpp>
-#include <AmuStringOperator.hpp>
-#include <fstream>
-#include <iostream>
+#include <cassert>
 #include <sstream>
 #include <string>
 
 using namespace std;
-using namespace amu::converter;
-using namespace amu::string_operator;
 
-//======================================================================
-void ConvoyMonitorBuilder::buildConvoyMonitors(RoadMap* roadMap)
+//==============================================================================
+void ConvoyMonitorBuilder::buildConvoyMonitors(
+    RoadMap* roadMap, const MonitorInput& input)
 {
     assert(roadMap);
-    const GVManager& gv    = AppMates::getGVManager();
-    string           fname = gv.getString("CONVOY_MONITOR_FILE");
-
-    ostringstream ss;
-    ss << "read convoy monitor file (" << gv.stripDataDir(fname) << ") ... ";
-
-    // ファイルを読み込む
-    // Load file
-    ifstream fin(fname.c_str(), ios::in);
-    if (!fin)
+    for (const auto& row : input.convoys)
     {
-        ss << "not found";
-        amu::msg::status(cout, ss.str());
-        return;
-    }
-    amu::msg::status(cout, ss.str());
-
-    while (fin.good())
-    {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != 3)
-        {
-            ostringstream ssw;
-            ssw << "invalid convoy monitor file format - " << line;
-            amu::msg::warn(ssw.str());
-            continue;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        string id           = formatId(tokens[0], NUM_FIGURE_FOR_MONITOR);
-        string beginInterId = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
-        string endInterId   = formatId(tokens[2], NUM_FIGURE_FOR_INTERSECTION);
-
-        // 指定されたsectionが存在するかチェックする
-        // Check if the specified section exists
-        string sectionId;
-        bool   isUp;
-        if (beginInterId < endInterId)
-        {
-            sectionId = beginInterId + endInterId;
-            isUp      = true;
-        }
-        else
-        {
-            sectionId = endInterId + beginInterId;
-            isUp      = false;
-        }
-
+        const string& id = row.id;
+        const string sectionId = row.sectionId();
+        const bool   isUp      = row.isUp();
         Section* section = roadMap->section(sectionId);
         if (!section)
         {
@@ -117,9 +60,4 @@ void ConvoyMonitorBuilder::buildConvoyMonitors(RoadMap* roadMap)
         }
         AppMates::getObjectManager().addConvoyMonitor(ptMonitor);
     }
-    fin.close();
-
-    ss << "done";
-    amu::msg::status(cout, ss.str());
-    return;
 }
