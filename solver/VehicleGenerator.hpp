@@ -233,6 +233,14 @@ public:
      */
     void addODGroup(GroupingType type, ODNodeGroup* group);
 
+    // 未登録時は nullptr とし、グループを挿入しない。
+    // Look up a typed group without inserting a missing entry.
+    ODNodeGroup* odGroup(GroupingType type, const std::string& id) const;
+
+    // 起点を除く目的地の抽選重み。抽選不可の場合は0。
+    // Return the draw bound excluding the origin, or zero if unusable.
+    int randomGoalWeight(ODNode* start) const;
+
 private:
     /**
      * @~japanese
@@ -822,7 +830,7 @@ private:
      * @~english  Sum of standard generation volume
      * @note      used for random destination selection
      */
-    ulint _totalDefaultGoalTrafficVolume;
+    std::uint64_t _totalDefaultGoalTrafficVolume;
 
     /**
      * @~japanese 車両発生イベントキュー

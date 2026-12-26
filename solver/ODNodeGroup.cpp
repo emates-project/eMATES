@@ -8,10 +8,18 @@
 #include "ODNodeGroup.hpp"
 #include "CustomMessage.hpp"
 #include "ODNode.hpp"
+#include <climits>
+#include <cmath>
 #include <iomanip>
 #include <sstream>
 
 using namespace std;
+
+//======================================================================
+bool ODNodeGroup::hasUsableWeight() const
+{
+    return isfinite(_totalWeight) && _totalWeight >= 1 && _totalWeight <= INT_MAX;
+}
 
 //======================================================================
 void ODNodeGroup::addODSolo(ODNode* node, double weight)
@@ -33,21 +41,25 @@ void ODNodeGroup::addODSolo(ODNode* node, double weight)
 //======================================================================
 void ODNodeGroup::getODSolo(ODNode** result_node)
 {
-    double rnd   = _rng.uniform(0.0, _totalWeight);
     *result_node = nullptr;
+    if (_odSolos.empty() || !hasUsableWeight())
+    {
+        return;
+    }
+    double rnd = _rng.uniform(static_cast<int>(_totalWeight));
 
     for (auto itr : _odSolos)
     {
+        if (itr->weight() == 0)
+        {
+            continue;
+        }
         if (rnd <= itr->weight())
         {
             *result_node = itr->node();
             break;
         }
         rnd -= itr->weight();
-    }
-    if (!(*result_node))
-    {
-        *result_node = _odSolos[0]->node();
     }
 }
 
@@ -71,12 +83,20 @@ void ODNodeGroup::addODPair(ODNode* start, ODNode* goal, double weight)
 //======================================================================
 void ODNodeGroup::getODPair(ODNode** result_start, ODNode** result_goal)
 {
-    double rnd    = _rng.uniform(0.0, _totalWeight);
     *result_start = nullptr;
     *result_goal  = nullptr;
+    if (_odPairs.empty() || !hasUsableWeight())
+    {
+        return;
+    }
+    double rnd = _rng.uniform(static_cast<int>(_totalWeight));
 
     for (auto itr : _odPairs)
     {
+        if (itr->weight() == 0)
+        {
+            continue;
+        }
         if (rnd <= itr->weight())
         {
             *result_start = itr->start();
@@ -84,11 +104,6 @@ void ODNodeGroup::getODPair(ODNode** result_start, ODNode** result_goal)
             break;
         }
         rnd -= itr->weight();
-    }
-    if (!(*result_start) || !(*result_goal))
-    {
-        *result_start = _odPairs[0]->start();
-        *result_goal  = _odPairs[0]->goal();
     }
 }
 

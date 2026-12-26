@@ -272,6 +272,15 @@ public:
         return _id;
     }
 
+    // 整数乱数の上限として使用できるか。空集合では false。
+    // The integer sampler requires a positive, representable bound.
+    bool hasUsableWeight() const;
+
+    const std::vector<WeightedODSolo*>& solos() const
+    {
+        return _odSolos;
+    }
+
     ///@}
 };
 
