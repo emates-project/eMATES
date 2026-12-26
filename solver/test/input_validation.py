@@ -19,7 +19,8 @@ CAR = "1000,1,3,20,0"
 
 class BatchInputTest(unittest.TestCase):
     def simulate(self, *, ev=False, code=0, progress=30, expected_type="2-0",
-                 fallback=None, network_source="Data1", expected_waypoints=None, **files):
+                 fallback=None, network_source="Data1", expected_waypoints=None,
+                 expected_warnings=(), **files):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             source = EXAMPLES / network_source
@@ -49,6 +50,11 @@ class BatchInputTest(unittest.TestCase):
                 self.assertFalse(trips.exists() and trips.stat().st_size, files)
             else:
                 clean = log
+                for warning in expected_warnings:
+                    lines = [line for line in clean.splitlines()
+                             if "WARNING:" in line and warning in line]
+                    self.assertEqual(len(lines), 1, (warning, clean[-1800:]))
+                    clean = clean.replace(lines[0], "")
                 if fallback:
                     notice = (f"WARNING: undefined vehicle type {expected_type}, "
                               f"using properties of {fallback}")
@@ -80,7 +86,23 @@ class BatchInputTest(unittest.TestCase):
             with self.subTest(name=name):
                 profile = (EXAMPLES / name / "vehicleRoutingParam.txt").read_text().strip()
                 log = self.simulate(vehicleRoutingParam=profile)
-                self.assertIn("NumParams: 1, 8\n0: 0,1,0,0,0,0,0,0,", log)
+                self.assertIn("NumParams: 1, 8\n0: 0,1,0,0,0,0,0,1,", log)
+
+    def test_profile_width_and_fallback(self):
+        seven = "0,1,0,0,0,0,0"
+        for profile, wait in ((seven, 1), (seven + ",0", 0), (seven + ",2", 2)):
+            log = self.simulate(vehicleRoutingParam=profile)
+            self.assertIn(f"NumParams: 1, 8\n0: {seven},{wait},", log)
+        bad = "# comment\n\n1\n0,1,0,0,0\n0,1,0,0,0,0\n" + seven + ",0,1"
+        warnings = [f"vehicleRoutingParam.txt:{line}: invalid routing parameter file format, "
+                    f"got {width} columns" for line, width in enumerate((1, 5, 6, 9), 3)]
+        fallback = "vehicleRoutingParam.txt: no valid routing profiles"
+        log = self.simulate(vehicleRoutingParam=bad, expected_warnings=warnings + [fallback])
+        self.assertIn("NumParams: 2, 8", log)
+        log = self.simulate(vehicleRoutingParam=bad + "\n" + seven, expected_warnings=warnings)
+        self.assertIn(f"NumParams: 1, 8\n0: {seven},1,", log)
+        self.simulate(vehicleRoutingParam="# empty", expected_warnings=[fallback])
+        self.assertIn("NumParams: 2, 8", self.simulate())
 
     def test_rejected_before_first_step(self):
         # #96, #79, #80. No crash, successful exit, partial trip or late failure.
