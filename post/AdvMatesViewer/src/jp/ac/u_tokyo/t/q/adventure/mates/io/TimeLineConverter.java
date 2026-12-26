@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.util.logging.Logger;
 
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficParameters;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
 public class TimeLineConverter {
@@ -172,7 +173,7 @@ public class TimeLineConverter {
                 if (tmpisSuccess) {
                   int nVehicles = reader.getNumVehicles();
                   int[] vehicleID = reader.getVehicleID();
-                  int[] vehicleFamilyID = reader.getVehicleFamilyID();
+                  long[] vehicleFamilyID = reader.getVehicleFamilyID();
                   float[] vehiclePositionX = reader.getVehiclePositionX();
                   float[] vehiclePositionY = reader.getVehiclePositionY();
                   float[] vehiclePositionZ = reader.getVehiclePositionZ();
@@ -190,7 +191,7 @@ public class TimeLineConverter {
                   
                   for (int m = 0; m < nVehicles; m++) {
                     append(_buffer, bw, vehicleID[m] + Common.COMMA);
-                    append(_buffer, bw, vehicleFamilyID[m] + Common.COMMA);
+                    append(_buffer, bw, VehicleFamilyId.toTimeline(vehicleFamilyID[m]) + Common.COMMA);
                     append(_buffer, bw, vehiclePositionX[m] + Common.COMMA);
                     append(_buffer, bw, vehiclePositionY[m] + Common.COMMA);
                     append(_buffer, bw, vehiclePositionZ[m] + Common.COMMA);

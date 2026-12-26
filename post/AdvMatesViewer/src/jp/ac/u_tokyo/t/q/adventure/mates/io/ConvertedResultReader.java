@@ -7,6 +7,7 @@ import java.util.logging.Logger;
 
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficModel;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
 public class ConvertedResultReader {
@@ -70,7 +71,7 @@ public class ConvertedResultReader {
           int nVehicleFiles = Integer.parseInt(lineSplit[1].trim());
           int[] nVehicles = new int[nVehicleFiles];
           int[][] vehicleID = new int[nVehicleFiles][];
-          int[][] vehicleFamilyID = new int[nVehicleFiles][];
+          long[][] vehicleFamilyID = new long[nVehicleFiles][];
           float[][] vehiclePositionX = new float[nVehicleFiles][];
           float[][] vehiclePositionY = new float[nVehicleFiles][];
           float[][] vehiclePositionZ = new float[nVehicleFiles][];
@@ -104,7 +105,7 @@ public class ConvertedResultReader {
             
             nVehicles[i] = Integer.parseInt(lineSplit[1].trim());
             vehicleID[i] = new int[nVehicles[i]];
-            vehicleFamilyID[i] = new int[nVehicles[i]];
+            vehicleFamilyID[i] = new long[nVehicles[i]];
             vehiclePositionX[i] = new float[nVehicles[i]];
             vehiclePositionY[i] = new float[nVehicles[i]];
             vehiclePositionZ[i] = new float[nVehicles[i]];
@@ -124,7 +125,7 @@ public class ConvertedResultReader {
               lineCount++;
               lineSplit = line.split(Common.COMMA);
               vehicleID[i][j] = Integer.parseInt(lineSplit[0].trim());
-              vehicleFamilyID[i][j] = Integer.parseInt(lineSplit[1].trim());
+              vehicleFamilyID[i][j] = VehicleFamilyId.parse(lineSplit[1]);
               vehiclePositionX[i][j] = Float.parseFloat(lineSplit[2].trim());
               vehiclePositionY[i][j] = Float.parseFloat(lineSplit[3].trim());
               vehiclePositionZ[i][j] = Float.parseFloat(lineSplit[4].trim());

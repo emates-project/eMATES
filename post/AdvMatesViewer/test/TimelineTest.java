@@ -14,6 +14,8 @@ import java.util.zip.GZIPOutputStream;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficModel;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficParameters;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
+import jp.ac.u_tokyo.t.q.adventure.mates.control.IOControl;
 
 public class TimelineTest {
   private static final String VEHICLE = "000000,20,-140.671,3.5,0,270,0,4.86436,2.16336,NULL,000000000001\n";
@@ -162,11 +164,58 @@ public class TimelineTest {
     gzip(car, VEHICLE);
   }
 
+  private static final String[] TYPES = {"20", "2-0", "2-10", "3-0", "2-1", "8-1", "999-3", "5-0"};
+
+  private void checkMixedTypes() {
+    TrafficModel model = new IOControl().load(root.toFile());
+    check(model != null && model.getNumVehicles()[0] == TYPES.length, "mixed vehicle load");
+    long[] keys = model.getVehicleFamilyID()[0];
+    VehicleFamily[] types = model.getVehicleFamily()[0];
+    for (int i = 0; i < TYPES.length; i++) {
+      check(model.getVehicleID()[0][i] == i && keys[i] == VehicleFamilyId.parse(TYPES[i]), TYPES[i]);
+      check(types[i].getShapeConnectivity() != null, "shape for " + TYPES[i]);
+    }
+    check(types[0] == types[1] && types[2] != types[3], "legacy alias or model collision");
+    check(types[2].getLength() == 6 && types[3].getLength() == 7, "mixed dimensions");
+    check(types[5].getColorForBody()[2] == 0.6f, "articulated EV color");
+    check(types[6] == VehicleFamily.getDefaultVehicleFamily(), "unknown type fallback");
+  }
+
+  private void testTypes() throws IOException {
+    for (String id : new String[] {"0", "20", "2-0", "2-10", "3-0", "8-1", "999-3", "2-4294967295"}) {
+      long key = VehicleFamilyId.parse(id);
+      check(VehicleFamilyId.parse(VehicleFamilyId.format(key)) == key, "display " + id);
+      check(VehicleFamilyId.parse(VehicleFamilyId.toTimeline(key)) == key, "storage " + id);
+    }
+    for (String id : new String[] {"", "-1", "2-", "2--1", "2-1-2", "2-4294967296", "2-1x"}) {
+      try {
+        VehicleFamilyId.parse(id);
+        throw new AssertionError("accepted bad ID " + id);
+      } catch (NumberFormatException expected) {
+        // Invalid IDs must not be silently mapped to an existing type.
+      }
+    }
+    StringBuilder records = new StringBuilder();
+    for (int i = 0; i < TYPES.length; i++) {
+      records.append(VEHICLE.replace("000000,20,", i + "," + TYPES[i] + ","));
+    }
+    gzip(car, records.toString());
+    Files.writeString(root.resolve("vehicleFamily.txt"), "2-10,6,2,3,2000,3,-5,1,0,0\n  \n # Comment\n"
+        + "30,7,2,3,1,2000,3,-5,0,1,0\n8-1,5,2,3,1,1100,3,-4,0,1,0.6,55,2.2,0.3,0.01,0.9,8\n");
+    checkMixedTypes();
+    check(new TimeLineConverter(root.toFile()).convert(), "convert mixed types");
+    String converted = Files.readString(output);
+    check(converted.contains("1,20,-140.671,") && converted.contains("2,2-10,-140.671,"),
+        "ambiguous converted ID");
+    checkMixedTypes();
+  }
+
   public static void main(String[] args) throws Exception {
     VehicleFamily.loadDefault();
     TimelineTest t = new TimelineTest(Path.of(args[0], "sample run"));
     t.testPublication();
     t.testBoundary();
     t.testThresholds();
+    new TimelineTest(Path.of(args[0], "Data1")).testTypes();
   }
 }

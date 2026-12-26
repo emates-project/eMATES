@@ -37,7 +37,7 @@ public class TrafficModel {
   private int _nTimeSteps;
   private int[] _nVehicles;
   private int[][] _vehicleID;
-  private int[][] _vehicleFamilyID;
+  private long[][] _vehicleFamilyID;
   private VehicleFamily[][] _vehicleFamily;
   private float[][] _vehiclePositionX;
   private float[][] _vehiclePositionY;
@@ -205,7 +205,7 @@ public class TrafficModel {
     return _trafficParameters;
   }
   
-  public void setTrafficData(int nTimeSteps, int[] nVehicles, int[][] vehicleID, int[][] vehicleFamilyID,
+  public void setTrafficData(int nTimeSteps, int[] nVehicles, int[][] vehicleID, long[][] vehicleFamilyID,
       VehicleFamily[][] vehicleFamily, float[][] vehiclePositionX, float[][] vehiclePositionY,
       float[][] vehiclePositionZ, float[][] vehicleAngleXY, float[][] vehicleAngleZ, float[][] vehicleVelocity,
       float[][] vehicleAcceleration, int[][] vehicleIntersectionID, int[][] vehicleRoadID) {
@@ -716,7 +716,7 @@ public class TrafficModel {
     return _vehicleID;
   }
   
-  public int[][] getVehicleFamilyID() {
+  public long[][] getVehicleFamilyID() {
     return _vehicleFamilyID;
   }
   

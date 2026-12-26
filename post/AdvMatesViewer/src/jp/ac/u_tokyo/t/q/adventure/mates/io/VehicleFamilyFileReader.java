@@ -6,6 +6,7 @@ import java.io.FileReader;
 import java.util.logging.Logger;
 
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
+import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamilyId;
 import jp.ac.u_tokyo.t.q.adventure.mates.resource.ResourceManager;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
@@ -73,22 +74,28 @@ public class VehicleFamilyFileReader {
           if (line == null) break;
           lineNumber++;
           
-          if (line.trim().startsWith(START_OF_COMMENT)) {
+          if (line.trim().isEmpty() || line.trim().startsWith(START_OF_COMMENT)) {
             continue;
           }
           
-          lineSplit = line.split(Common.COMMA);
+          lineSplit = line.split(Common.COMMA, -1);
+          int fields = lineSplit.length;
+          if (fields != 10 && fields != 11 && fields != 16 && fields != 17) {
+            throw new IllegalArgumentException("Invalid vehicle family field count");
+          }
+          // Articulated vehicles insert one field after height. EV data follows RGB.
+          int offset = (fields == 11 || fields == 17) ? 1 : 0;
           
-          int vehicleFamilyID = Integer.parseInt(lineSplit[0].trim());
+          long vehicleFamilyID = VehicleFamilyId.parse(lineSplit[0]);
           float vehicleFamilyLength = Float.parseFloat(lineSplit[1].trim());
           float vehicleFamilyWidth = Float.parseFloat(lineSplit[2].trim());
           float vehicleFamilyHeight = Float.parseFloat(lineSplit[3].trim());
-          float vehicleFamilyDummy = Float.parseFloat(lineSplit[4].trim());
-          float vehicleFamilyMaxAcceleration = Float.parseFloat(lineSplit[5].trim());
-          float vehicleFamilyMaxDeceleration = Float.parseFloat(lineSplit[6].trim());
-          float vehicleFamilyColorR = Float.parseFloat(lineSplit[7].trim());
-          float vehicleFamilyColorG = Float.parseFloat(lineSplit[8].trim());
-          float vehicleFamilyColorB = Float.parseFloat(lineSplit[9].trim());
+          float vehicleFamilyDummy = Float.parseFloat(lineSplit[4 + offset].trim());
+          float vehicleFamilyMaxAcceleration = Float.parseFloat(lineSplit[5 + offset].trim());
+          float vehicleFamilyMaxDeceleration = Float.parseFloat(lineSplit[6 + offset].trim());
+          float vehicleFamilyColorR = Float.parseFloat(lineSplit[7 + offset].trim());
+          float vehicleFamilyColorG = Float.parseFloat(lineSplit[8 + offset].trim());
+          float vehicleFamilyColorB = Float.parseFloat(lineSplit[9 + offset].trim());
           
           VehicleFamily.addVehicleFamily(vehicleFamilyID, vehicleFamilyLength, vehicleFamilyWidth, vehicleFamilyHeight,
               vehicleFamilyDummy, vehicleFamilyMaxAcceleration, vehicleFamilyMaxDeceleration, vehicleFamilyColorR,

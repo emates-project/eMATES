@@ -1,5 +1,13 @@
 # ビューアーの回帰試験 / Viewer regression tests
 
+旧形式の `20` と現行の `2-0` は同一の車種です。`2-10` と `3-0` は区別し、一意に表せる場合だけ変換時に旧形式を使います。形状は `vehicleShape_2-0.txt`、`vehicleShape_20.txt`、`vehicleShape_default.txt` の順で探します。未知の車種はIDを保持し、既定の形状を使用します。
+
+Legacy `20` and current `2-0` refer to the same family. Conversion keeps `2-10` distinct from `3-0` and writes legacy numbers only where unambiguous. Shape lookup tries `vehicleShape_2-0.txt`, then `vehicleShape_20.txt`, then `vehicleShape_default.txt`. Unknown families retain their IDs and use the default shape.
+
+Java APIで車種IDを直接扱うコードは、配列の型を `int` から `long` に変更し、`VehicleFamilyId` で文字列との変換を行って再コンパイルしてください。
+
+Java API clients need to recompile, use `long` in place of `int` for family keys, and use `VehicleFamilyId` for conversion to and from text.
+
 車両ブロックが書込みしきい値の直前・一致・直後になる入力を生成し、信号ブロックの位置と再読込後の台数、ID、座標、信号現示を照合します。
 
 Vehicle blocks just below, exactly at and just above the flush threshold check signal block placement and the reloaded counts, IDs, coordinates and signal state.
