@@ -11,9 +11,12 @@
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../ObjectManager.hpp"
+#include "../TimeManager.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <sstream>
+#include <limits>
+#include <cstdlib>
 
 using namespace std;
 using namespace amu::converter;
@@ -40,24 +43,27 @@ void TrafficCounterBuilder::buildTrafficCounters(RoadMap* roadMap)
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    const ulint step = AppMates::getTimeManager().unit();
+    size_t lineNumber = 0;
+    string line;
+    while (getline(fin, line))
     {
-        string         line;
+        ++lineNumber;
+        getAdjustString(&line);
+        if (line.empty()) continue;
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        getTokens(&tokens, line, ',');
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
         if (tokens.size() != 5)
         {
-            ostringstream ssw;
-            ssw << "invalid traffic counter format - " << line;
-            amu::msg::warn(ssw.str());
-            continue;
+            cerr << "ERROR: " << fname << ":" << lineNumber
+                 << ": traffic counter ID=" << (tokens.empty() ? "?" : tokens[0])
+                 << " expected id,from,to,distance,interval_ms (step_ms=" << step
+                 << "), got " << line << endl;
+            exit(EXIT_FAILURE);
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -67,7 +73,26 @@ void TrafficCounterBuilder::buildTrafficCounters(RoadMap* roadMap)
         string beginInterId = tokens[1];
         string endInterId   = tokens[2];
         double distance     = stod(tokens[3]);
-        ulint  interval     = stoul(tokens[4]);
+        // 出力フラグにかかわらず、集計境界が計算刻みと一致することを確認する。
+        // Validate exact sampling boundaries even if both outputs are disabled.
+        ulint interval = 0;
+        for (const char c : tokens[4])
+        {
+            if (c < '0' || c > '9'
+                || interval > (numeric_limits<ulint>::max() - (c - '0')) / 10)
+            {
+                interval = 0;
+                break;
+            }
+            interval = interval * 10 + (c - '0');
+        }
+        if (!interval || !step || interval % step)
+        {
+            cerr << "ERROR: " << fname << ":" << lineNumber
+                 << ": traffic counter ID=" << id << " interval_ms=" << tokens[4]
+                 << " expected a positive integer multiple of step_ms=" << step << endl;
+            exit(EXIT_FAILURE);
+        }
 
         // 指定されたsectionが存在するかチェックする
         // Check if the specified section exists
