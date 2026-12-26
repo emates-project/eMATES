@@ -9,7 +9,7 @@
 #include "../AppMates.hpp"
 #include "../FileManager.hpp"
 #include "../GVManager.hpp"
-#include "../LinkFlowMonitor.cpp"
+#include "../LinkFlowMonitor.hpp"
 #include "../LinkFlowRecord.hpp"
 #include "../Section.hpp"
 #include "../TimeManager.hpp"

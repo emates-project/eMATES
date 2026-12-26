@@ -31,6 +31,14 @@ namespace
         plan.setGates(required);
         Route active;
         active.addIntersections({&o, &x, &y, &w, &d}, 123);
+        // 経路の代入は古い経路を置き換える。Assignment replaces a nonempty path.
+        Route copy;
+        copy.addIntersection(&a, 45);
+        copy = active;
+        check.expect(copy == active && copy.cost() == 123, "replace path and cost");
+        copy.clearIntersections();
+        check.expect(active.intersections().size() == 5 && active.cost() == 123,
+                     "independent paths after assignment");
         plan.setRoute(active);
         plan.setLastPassedIntersectionIndex(&o, &x);
         const auto first = plan.gatesForChargingStop(&x, &a);
