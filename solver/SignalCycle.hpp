@@ -151,6 +151,11 @@ public:
         return _cycleLength;
     }
 
+    std::size_t numSplits() const
+    {
+        return _splits.size();
+    }
+
     void setNextCycle(SignalCycle* cycle)
     {
         _nextCycle = cycle;

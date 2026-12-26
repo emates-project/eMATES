@@ -63,7 +63,9 @@ A three-field speed row applies from time zero. Even with five fields, the reade
 With `FLAG_INPUT_SIGNAL` off, all nodes are unsignalized. Otherwise the solver skips endpoints, explicitly unsignalized nodes and degree-two nodes without a node-specific `.msa`. Each remaining junction requires both files below. Fallback applies independently to each file.
 
 - `signals/NNNNNN.msf` → `signals/default.msf` — 時間帯ごとに `begin end cycle split1 ... splitK` を空白区切りで指定します（単位はすべて非負整数の ms）。周期は正で、1 個以上のスプリットの合計と一致させます。0 ms の現示にも現示表の行が必要ですが、表示せずに次の現示へ進みます。 / One whitespace-separated row per period, in nonnegative integer milliseconds. Supply at least one split. Their sum must equal the positive cycle length. Keep a corresponding aspect row for each zero-duration split, which the solver skips without displaying it.
-- `signals/NNNNNN.msa` → `signals/defaultInterN.msa` — 先頭にスプリット数 K、続いて各スプリットごとに方向順に N 組の `main arrow pedestrian` を空白区切りで記述します。全時間帯で K を統一します。 / Start with K, then supply N whitespace-separated triples per split in neighbor order. Use the same K in all periods.
+- `signals/NNNNNN.msa` → `signals/defaultInterN.msa` — 先頭行に全時間帯共通のスプリット数 K のみを記述します。続く K 行に、方向順に N 組の `main arrow pedestrian` を空白区切りで指定します（各行 3N 列）。行数・列数の不一致や下表にない符号は起動時にエラーになります。 / Put the split count K alone on the first line. It must match every timing plan. Follow with exactly K rows, each containing N whitespace-separated `main arrow pedestrian` triples in neighbor order (3N columns). Incorrect counts or codes outside the table below cause a startup error.
+
+両ファイルで空行と `#` 以降は読み飛ばします。エラーの行番号は空行・コメントを含めた元ファイルのものです。 / Both files allow blank lines and `#` comments. Diagnostics use physical line numbers including blanks and comments.
 
 | 灯火 / Field | 符号 / Codes |
 | --- | --- |
