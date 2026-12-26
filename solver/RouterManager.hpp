@@ -13,8 +13,11 @@
 #include "RoutingNetwork.hpp"
 #include "RoutingNode.hpp"
 #include "RouterBase.hpp"
+#include <array>
 #include <atomic>
 #include <iostream>
+#include <map>
+#include <string>
 #include <unordered_map>
 #include <vector>
 #ifdef _OPENMP
@@ -48,7 +51,7 @@ private:
      * @~japanese 親クラスの関数のオーバーライド
      * @~english  Override functions of parent class
      */
-    void _finalizeInside() override {};
+    void _finalizeInside() override;
 
     //==========================================================================
 public:
@@ -216,6 +219,10 @@ private:
     // Workers signal a failed driving request. The simulator stops after the barrier.
     std::atomic<bool> _routingFailed {false};
 
+    // 要求OD、変更前、変更後の組で同じ警告を集約する。
+    // Count identical substitutions by requested OD and old/new goals.
+    std::map<std::array<std::string, 4>, std::size_t> _goalChanges;
+
 #ifdef _OPENMP
     /**
      * @~japanese ロック変数
@@ -235,6 +242,10 @@ public:
     {
         _routingFailed.store(true);
     }
+
+    void reportGoalChange(const std::string& vehicle, const std::string& origin,
+                          const std::string& requested, const std::string& previous,
+                          const std::string& replacement);
 
     bool routingFailed() const
     {

@@ -361,7 +361,8 @@ bool IntersectionBuildDirector::_generateIntersections()
             cs->setCapacity(record.capacity);
             cs->setRatingPower(record.ratingPower);
             cs->setChargingConversion(record.powerBasis, record.efficiency);
-            cs->setPassagePolicy(record.policy, record.passageMetres, record.passageSeconds);
+            cs->setPassagePolicy(record.policy, record.passageMetres,
+                                 record.passageSeconds, record.lineNumber);
             if (record.capacity == 0 || record.ratingPower == 0)
             {
                 cerr << "WARNING: " << AppMates::getGVManager().getString("CS_LIST_FILE")
