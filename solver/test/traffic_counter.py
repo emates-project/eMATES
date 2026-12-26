@@ -15,7 +15,7 @@ NO_DETAIL = "--no-output-monitor-d"
 NO_SUMMARY = "--no-output-monitor-s"
 
 
-def run(vehicles, interval, *options):
+def run(vehicles, interval, *options, exe=None, invalid=False, duration=100000):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         for name in ("network.txt", "mapPosition.txt"):
@@ -23,13 +23,16 @@ def run(vehicles, interval, *options):
         shutil.copytree(DATA / "signals", case / "signals")
         (case / "init.txt").write_text("NUM_THREAD=1\n")
         (case / "fixedGenerateTable.txt").write_text(vehicles)
-        (case / "trafficCounter.txt").write_text(f"1,1,0,50,{interval}\n")
-        subprocess.run(
-            [EXE, "-d", tmp + "/", "-r", "1", "-t", "100000", "-s", "-L",
+        (case / "trafficCounter.txt").write_text(f"# detector\n\n1,1,0,50,{interval}\n")
+        process = subprocess.run(
+            [exe or EXE, "-d", tmp + "/", "-r", "1", "-t", str(duration), "-s", "-L",
              "--no-generate-random-vehicle", *options],
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case,
-            stdout=subprocess.DEVNULL, check=True, timeout=60,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
         )
+        if invalid:
+            return process
+        process.check_returncode()
         result = case / "result"
         detail = result / "inst" / "trcd000001.txt"
         summary = result / "inst" / "trcs000001.txt"
@@ -42,6 +45,27 @@ def rows(text):
 
 
 class TrafficCounterTest(unittest.TestCase):
+    def test_invalid_interval(self):
+        for value in ("0", "25050", "-100", "", "100.0", "100ms", "4294967300"):
+            for flags in ((), (NO_DETAIL, NO_SUMMARY)):
+                with self.subTest(value=value, flags=flags):
+                    proc = run("", value, *flags, invalid=True, duration=1000)
+                    self.assertEqual(proc.returncode, 1, proc.stdout[-1000:])
+                    self.assertIn(f"trafficCounter.txt:3: traffic counter ID=000001 "
+                                  f"interval_ms={value} ", proc.stdout)
+                    self.assertIn("step_ms=100", proc.stdout)
+                    self.assertNotRegex(proc.stdout, r"(?m)^Time:")
+
+    def test_actual_step(self):
+        for exe, interval in ((EXE, 30000), (HALF_STEP, 25050)):
+            if exe is None:
+                continue  # Direct invocation without the optional 50 ms driver.
+            with self.subTest(interval=interval):
+                detail, summary, _ = run("1000,1,3,20,0\n", interval, exe=exe, duration=60000)
+                self.assertEqual(len(rows(detail)), 1)
+                self.assertEqual([int(row[1]) for row in rows(summary)], [interval, 2 * interval])
+                self.assertEqual([int(row[6]) for row in rows(summary)], [1, 0])
+
     def test_lanes_and_classes(self):
         vehicles = "".join(f"{ms},1,3,{kind},0\n"
                            for ms in (1000, 6000, 12000) for kind in (20, 50))
@@ -89,4 +113,6 @@ class TrafficCounterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     EXE = Path(sys.argv.pop(1)).resolve()
+    HALF_STEP = (Path(sys.argv.pop(1)).resolve()
+                 if len(sys.argv) > 1 and Path(sys.argv[1]).is_file() else None)
     unittest.main()

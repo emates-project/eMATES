@@ -193,5 +193,9 @@ Reading defaults to on and writing to off. A missing file starts the simulation 
 
 A missing monitor file installs no monitors of that kind. Assign unique IDs within each kind and enable the corresponding outputs. A positive counter distance is measured from the upstream end, a negative one from the downstream end. Choose a position strictly inside the section away from lane boundaries and a positive interval in ms.
 
+`trafficCounter.txt` の第5列は、実際の計算刻みの正の整数倍（ms）にします。100 ms 刻みでは 30,000 ms は有効で、25,050 ms は無効です。50 ms 刻みならどちらも指定できます。明細・集計を両方とも無効にした場合も起動時に検査します。
+
+Column 5 of `trafficCounter.txt` must be a positive integer multiple of the simulation step in ms. A 100 ms step accepts 30,000 ms and rejects 25,050 ms. A 50 ms step accepts both. Validation runs at startup even when both detail and summary output are disabled.
+
 - `INCLUDE_PEDESTRIANS` を含むビルドだけが歩行者2表を使います。`border` は交差点の方向番号、`crossingDirection` は0か1です。各横断開始辺の発生量の初期値は100人/hです。 / Only builds with `INCLUDE_PEDESTRIANS` use the two pedestrian tables. Select a crosswalk by junction direction index and use crossing direction 0 or 1. Each departure edge starts at 100 persons/h.
 - `INCLUDE_TRAMS` を含むビルドでは路線ごとに1行で軌道位置を指定します。`N` はなし、`L` は左、`C` は中央、`R` は右です。 / Builds with `INCLUDE_TRAMS` accept one line per route. Track positions are `N` for none, `L` for left, `C` for center and `R` for right.

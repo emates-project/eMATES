@@ -461,11 +461,20 @@ if(BUILD_MATES_CALC)
 
   if(BUILD_TESTING)
     find_package(PythonInterp 3.7 REQUIRED)
+    add_executable(counter-step-driver ${MATES_CALC_SRCS} test/counter_step_driver.cpp)
+    target_link_libraries(counter-step-driver ${LIBMATES} m)
+    UseModules_target_link_libraries_for_matesutil(counter-step-driver)
+    UseModules_target_link_libraries_for_xsadd(counter-step-driver)
+    UseModules_target_link_libraries_for_zlib(counter-step-driver)
     foreach(scenario IN ITEMS traffic_counter input_validation)
       string(REPLACE "_" "-" test_name "${scenario}")
+      set(extra_driver)
+      if(scenario STREQUAL "traffic_counter")
+        set(extra_driver $<TARGET_FILE:counter-step-driver>)
+      endif()
       add_test(NAME ${test_name}
         COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${scenario}.py"
-                $<TARGET_FILE:advmates-calc> -v)
+                $<TARGET_FILE:advmates-calc> ${extra_driver} -v)
       set_tests_properties(${test_name} PROPERTIES LABELS "short" TIMEOUT 180)
     endforeach()
     add_test(NAME manual-samples
