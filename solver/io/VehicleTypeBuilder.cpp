@@ -30,6 +30,30 @@ using namespace amu::string_operator;
 //======================================================================
 namespace
 {
+    // 現行の category-model と旧形式（末尾1桁がモデル）を検査する。
+    // Validate category-model and the legacy compact ID before construction.
+    bool readFamilyType(const string& token, string& id, VehicleType& type)
+    {
+        istringstream input(token);
+        if (!(input >> id) || !(input >> ws).eof()) return false;
+        const size_t sep = id.find('-');
+        const bool compact = sep == string::npos;
+        const string category = compact
+            ? (id == "0" ? "0" : id.substr(0, id.size() - 1)) : id.substr(0, sep);
+        const string model = id.substr(compact ? id.size() - 1 : sep + 1);
+        auto number = [](const string& text, unsigned int& result) {
+            istringstream field(text);
+            return text.find_first_not_of("0123456789") == string::npos
+                && (field >> result) && field.eof();
+        };
+        unsigned int code, modelId;
+        if (!number(category, code) || !number(model, modelId)) return false;
+        auto kind = static_cast<VehicleCategory>(code);
+        if (!VehicleType::isValidCategory(kind)) return false;
+        type = VehicleType(kind, modelId);
+        return true;
+    }
+
     bool readCapacityJ(istream& row, double& capacityJ)
     {
         double kWh;
@@ -69,108 +93,111 @@ bool VehicleTypeBuilder::buildVehicleTypes(VehicleTypeManager* vtm)
         vector<string> tokens;
         getTokens(&tokens, line, ',');
 
-        if (tokens.size() != 10 && tokens.size() != 11
-            && tokens.size() != 16 && tokens.size() != 17) // [EV]
+        // 車種と列数を確定してから省略列の位置とEV専用列を参照する。
+        // Resolve category and width before indexing optional or EV fields.
+        string id;
+        VehicleType type;
+        if (!readFamilyType(tokens.front(), id, type))
         {
-            ostringstream ssw;
-            ssw << "invalid vehicle type format - " << line;
-            amu::msg::warn(ssw.str());
-            continue;
+            cerr << "ERROR: " << fname << ":" << number << ": vehicleType="
+                 << tokens.front() << ": invalid category or model ID" << endl;
+            return false;
+        }
+        const bool categoryEV = type.category() == VehicleCategory::EV;
+        const bool electric = categoryEV && gv.getFlag("FLAG_GEN_EV");
+        const size_t width = tokens.size();
+        const bool base = width == 10 || width == 11;
+        const bool extended = width == 16 || width == 17;
+        auto reject = [&](const string& reason) {
+            cerr << "ERROR: " << fname << ":" << number << ": vehicleType=" << id
+                 << " columns=" << width << " expected="
+                 << (electric ? "16 or 17" : categoryEV ? "10, 11, 16 or 17" : "10 or 11")
+                 << ": " << reason << endl;
+            return false;
+        };
+        // EV無効時にもカテゴリ8の旧来の通常車扱いを保つ。
+        // With EVs off, category 8 still uses just the common fields.
+        if (!(base && !electric) && !(extended && categoryEV))
+        {
+            return reject("invalid column count for this vehicle type");
         }
 
-        int         index = 0;
-        getAdjustString(&tokens[index]);
-        VehicleType type(tokens[index]);
-        index++;
-        double bodyLength = stof(tokens[index]);
-        index++;
-        double bodyWidth = stof(tokens[index]);
-        index++;
-        double bodyHeight = stof(tokens[index]);
-        index++;
-        int bodyArticulation = 1;
-        if (tokens.size() == 11
-            || tokens.size() == 17) // [EV]
+        size_t index = 1;
+        // 従来の単精度入力を維持し、非有限値や余分な文字を拒否する。
+        // Keep the original single precision. Reject nonfinite values and suffixes.
+        auto read = [&](float& value) {
+            istringstream field(tokens[index++]);
+            return (field >> value) && (field >> ws).eof() && isfinite(value);
+        };
+        float length, widthM, height;
+        if (!read(length) || length <= 0 || !read(widthM) || widthM <= 0
+            || !read(height) || height <= 0)
         {
-            bodyArticulation = stoi(tokens[index]);
-            if (bodyArticulation < 0 || bodyArticulation > 3)
+            return reject("expected positive length, width and height [m]");
+        }
+        int cars = 1;
+        if (width == 11 || width == 17)
+        {
+            istringstream count(tokens[index++]);
+            if (!(count >> cars) || !(count >> ws).eof())
+            {
+                return reject("expected an integer bodyArticulation");
+            }
+            if (cars < 0 || cars > 3)
             {
                 ostringstream ssw;
                 ssw << "invalid vehicle type format - " << line << endl
                     << "bodyArticulation must be 1, 2, or 3";
                 amu::msg::warn(ssw.str());
-                bodyArticulation = 1;
+                cars = 1;
             }
-            index++;
+        }
+        float mass, accel, decel, r, g, b;
+        if (!read(mass) || mass < 0 || (electric && mass == 0))
+        {
+            return reject(electric ? "expected positive EV mass [kg]"
+                                   : "expected nonnegative mass [kg]");
+        }
+        if (!read(accel) || accel <= 0 || !read(decel) || decel >= 0)
+        {
+            return reject("expected positive acceleration and negative deceleration [m/s^2]");
+        }
+        auto color = [&](float& value) {
+            return read(value) && value >= 0 && value <= 1;
+        };
+        if (!color(r) || !color(g) || !color(b))
+        {
+            return reject("expected RGB components in [0, 1]");
         }
 
-        double bodyWeight = stof(tokens[index]);
-        index++;
+        if (electric)
+        {
+            double capacityJ;
+            istringstream capacity(tokens[index++]);
+            if (!readCapacityJ(capacity, capacityJ))
+            {
+                return reject("expected a finite positive nominal EV capacity [kWh]");
+            }
+            float area, drag, rolling, efficiency, ratio;
+            if (!read(area) || area <= 0)
+                return reject("expected positive frontal area [m^2]");
+            if (!read(drag) || drag < 0 || !read(rolling) || rolling < 0)
+                return reject("expected nonnegative drag and rolling coefficients");
+            if (!read(efficiency) || efficiency <= 0 || efficiency > 1)
+                return reject("expected drive efficiency in (0, 1]");
+            if (!read(ratio) || ratio <= 0)
+                return reject("expected positive final gear ratio");
 
-        double maxAcceleration = stof(tokens[index]);
-        index++;
-        double maxDeceleration = stof(tokens[index]);
-        index++;
-
-        double bodyColorR = stof(tokens[index]);
-        index++;
-        double bodyColorG = stof(tokens[index]);
-        index++;
-        double bodyColorB = stof(tokens[index]);
-        index++;
-
-        VehicleTypeProperty* property;
-        if (gv.getFlag("FLAG_GEN_EV") && type.category() == VehicleCategory::EV)
-        { // [EV]
-          double batteryCapacityWs;
-          istringstream capacity(index < tokens.size() ? tokens[index] : "");
-          if (!readCapacityJ(capacity, batteryCapacityWs))
-          {
-              cerr << "ERROR: " << fname << ":" << number
-                   << ": expected a finite positive nominal EV capacity [kWh]\n";
-              return false;
-          }
-          index++;
-          double frontalProjectedArea = stof(tokens[index]);
-          index++;
-          double coeffDrag             = stof(tokens[index]);
-          index++;
-          double coeffRollingFriction  = stof(tokens[index]);
-          index++;
-          // Retain the historical single-precision input for the fallback efficiency.
-          istringstream efficiency(tokens[index]);
-          float mechanicalLoss;
-          if (!(efficiency >> mechanicalLoss) || !(efficiency >> ws).eof()
-              || !(mechanicalLoss > 0 && mechanicalLoss <= 1))
-          {
-              cerr << "ERROR: " << fname << ":" << number
-                   << ": expected drive efficiency in (0, 1]\n";
-              return false;
-          }
-          index++;
-          double finalGearRatio       = stof(tokens[index]);
-          index++;
-
-          property = new VehicleEVTypeProperty(
-              type, bodyLength, bodyWidth, bodyHeight, bodyWeight,
-              bodyArticulation, maxAcceleration, maxDeceleration,
-              bodyColorR, bodyColorG, bodyColorB,
-              batteryCapacityWs,
-              frontalProjectedArea,
-              coeffDrag,
-              coeffRollingFriction,
-              mechanicalLoss,
-              finalGearRatio);
+            vtm->addProperty(new VehicleEVTypeProperty(
+                type, length, widthM, height, mass, cars, accel, decel, r, g, b,
+                capacityJ, area, drag, rolling, efficiency, ratio));
         }
         else
-        { // ガソリン車
-          property = new VehicleTypeProperty(
-              type, bodyLength, bodyWidth, bodyHeight, 0.0,
-              bodyArticulation, maxAcceleration, maxDeceleration,
-              bodyColorR, bodyColorG, bodyColorB);
-
+        {
+            // 通常車の質量は従来どおり使用しない。 / Preserve the unused mass slot.
+            vtm->addProperty(new VehicleTypeProperty(
+                type, length, widthM, height, 0.0, cars, accel, decel, r, g, b));
         }
-        vtm->addProperty(property);
     }
     fin.close();
 

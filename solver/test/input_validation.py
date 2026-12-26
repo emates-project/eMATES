@@ -96,13 +96,63 @@ class BatchInputTest(unittest.TestCase):
             (True, dict(csList="3,2,nan"), "csList.txt line 1 CS[3]", "finite nonnegative"),
             (True, dict(csList="3,2,inf"), "csList.txt line 1 CS[3]", "finite nonnegative"),
             (True, dict(csList="", vehicleFamily=EV_BASE),
-             "vehicleFamily.txt:1:", "expected a finite positive nominal EV capacity"),
+             "vehicleFamily.txt:1:", "vehicleType=8-1 columns=10 expected=16 or 17"),
         )
         for ev, files, *messages in cases:
             with self.subTest(messages=messages):
                 log = self.simulate(ev=ev, code=1, progress=0, **files)
                 for message in messages:
                     self.assertIn(message, log)
+
+    def test_vehicle_definition_width(self):
+        # #80. Check definitions independently of generation-table references (#98).
+        regular = EV_BASE.replace("8-1", "2-7").replace("1500", "0")
+        articulated = EV.replace(",1500,", ",2,1500,")
+        for definition, ev, expected in (
+                (EV_BASE, True, "16 or 17"),
+                (EV_BASE.replace(",1500,", ",1,1500,"), True, "16 or 17"),
+                (EV.rsplit(",", 1)[0], True, "16 or 17"),
+                (articulated + ",0", True, "16 or 17"),
+                (EV.replace("8-1", "2-7"), True, "10 or 11"),
+                (articulated.replace("8-1", "2-7"), False, "10 or 11"),
+                (regular.rsplit(",", 1)[0], False, "10 or 11"),
+                (regular + ",0,0", False, "10 or 11")):
+            with self.subTest(definition=definition, ev=ev):
+                log = self.simulate(ev=ev, code=1, progress=0, csList="",
+                                    vehicleFamily="# comment\n\n" + definition)
+                columns = definition.split(",")
+                self.assertIn(f"vehicleFamily.txt:3: vehicleType={columns[0]} "
+                              f"columns={len(columns)} expected={expected}", log)
+
+        for definition, ev, kind, cars in (
+                (regular.replace("2-7", "27"), False, "2-7", 1),
+                (regular.replace(",0,3,", ",2,0,3,"), True, "2-7", 2),
+                (EV.replace("8-1", "81"), True, "8-1", 1),
+                (articulated, True, "8-1", 2),
+                (EV_BASE, False, "8-1", 1),
+                (EV_BASE.replace(",1500,", ",2,1500,"), False, "8-1", 2),
+                (articulated, False, "8-1", 2)):
+            with self.subTest(definition=definition, ev=ev):
+                log = self.simulate(ev=ev, vehicleFamily=definition + " # valid",
+                                    csList="", expected_type=kind,
+                                    fixedGenerateTable=f"1000,1,3,{kind},0")
+                self.assertIn(f"{kind}: (4.4, 1.83, 1.315/0), {cars}, (3, -5), (1, 0.5, 0)", log)
+
+    def test_vehicle_definition_values(self):
+        for column, invalid in (
+                (0, ("8-", "8-1x", "8--1", "8-4294967296", "")),
+                (1, ("0", "1m", "1e999")), (2, ("nan",)), (3, ("-1",)),
+                (4, ("0", "-1")), (5, ("0",)), (6, ("5",)),
+                (7, ("1.1",)), (8, ("",)), (9, ("-1",)),
+                (10, ("0", "50kWh")), (11, ("0", "2 2")), (12, ("-0.1",)),
+                (13, ("-0.01",)), (14, ("0", "1.1")), (15, ("0", "inf", "8x"))):
+            for value in invalid:
+                with self.subTest(column=column, value=value):
+                    fields = EV.split(",")
+                    fields[column] = value
+                    log = self.simulate(ev=True, code=1, progress=0, csList="",
+                                        vehicleFamily="\n" + ",".join(fields))
+                    self.assertIn("vehicleFamily.txt:2: vehicleType=", log)
 
     def test_station_forecast_slots(self):
         key = "EV_COMM_PREDICTION_TIME_SLOT"
