@@ -11,6 +11,7 @@
 #include "ScheduleManager.hpp"
 #include "Signal.hpp"
 #include "TimeManager.hpp"
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <typeinfo>
@@ -35,13 +36,29 @@ SignalSplit::SignalSplit(
 //==============================================================================
 void SignalSplit::activate()
 {
-    const_cast<Signal*>(_signal)->setCurrentAspect(&_aspect);
+    // 0 msの現示は再予約せず、最大1周で次の有効な現示へ進む。
+    // Skip zero-duration splits in at most one loop without requeueing.
+    auto* active      = this;
+    bool  beginsCycle = (_splitId == 0);
+    while (active->_duration == 0)
+    {
+        active = active->_nextSplit;
+        if (active == this)
+        {
+            cerr << "[ERROR] signal[" << _signal->id()
+                 << "]: no positive split in cycle " << _cycle->id() << endl;
+            exit(EXIT_FAILURE);
+        }
+        beginsCycle = beginsCycle || active->_splitId == 0;
+    }
+    const_cast<Signal*>(_signal)->setCurrentAspect(&active->_aspect);
 
-    ulint nextTransitionTime = AppMates::getTimeManager().time() + _duration;
-    if (nextTransitionTime < _cycle->endTime())
+    const ulint now = AppMates::getTimeManager().time();
+    const ulint end = _cycle->endTime();
+    if (now < end && active->_duration < end - now)
     {
         AppMates::getScheduleManager().addEnvironmentItem(
-            nextTransitionTime, _nextSplit);
+            now + active->_duration, active->_nextSplit);
     }
 
     /*
@@ -51,7 +68,7 @@ void SignalSplit::activate()
      * When the first split begins (the previous cycle ends), the macroscopic
      * quantities of traffic flow are updated and reflected in routing.
      */
-    if (_splitId == 0)
+    if (beginsCycle)
     {
         Intersection* inter
             = const_cast<Intersection*>(_signal->intersection());
