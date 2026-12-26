@@ -461,6 +461,13 @@ if(BUILD_MATES_CALC)
 
   if(BUILD_TESTING)
     find_package(PythonInterp 3.7 REQUIRED)
+    foreach(scenario IN ITEMS traffic_counter input_validation)
+      string(REPLACE "_" "-" test_name "${scenario}")
+      add_test(NAME ${test_name}
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${scenario}.py"
+                $<TARGET_FILE:advmates-calc> -v)
+      set_tests_properties(${test_name} PROPERTIES LABELS "short" TIMEOUT 180)
+    endforeach()
     add_test(NAME manual-samples
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_samples.py"
               $<TARGET_FILE:advmates-calc> "${INCLUDE_TRAMS}" "${INCLUDE_PEDESTRIANS}")

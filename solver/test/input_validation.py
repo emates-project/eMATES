@@ -1,0 +1,118 @@
+"""Batch input regressions. Keep known gaps narrow and observable."""
+import csv
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+EV_BASE = "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0"
+EV = EV_BASE + ",50,2.2,0.3,0.01,0.9,8"
+CAR = "1000,1,3,20,0"
+
+
+class BatchInputTest(unittest.TestCase):
+    def simulate(self, *, ev=False, code=0, progress=30, **files):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            for name in ("network.txt", "mapPosition.txt"):
+                shutil.copyfile(EXAMPLES / "Data1" / name, case / name)
+            shutil.copytree(EXAMPLES / "Data1" / "signals", case / "signals")
+            files.setdefault("init", "NUM_THREAD=1")
+            files.setdefault("fixedGenerateTable", CAR)
+            for key, value in files.items():
+                (case / (key + ".txt")).write_text(value + "\n", encoding="ascii")
+            args = [EXE, "-d", tmp + "/", "-r", "131", "-t", "30000", "-s", "-m", "-L",
+                    "--no-generate-random-vehicle", "--no-cache-routing-read",
+                    "--no-cache-routing-write"]
+            if ev:
+                args.append("--gen-ev")
+            result = subprocess.run(args, cwd=case, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=30,
+                                    env=dict(os.environ, OMP_NUM_THREADS="1"),
+                                    encoding="utf-8", errors="replace")
+            log = re.sub(r"\x1b\[[\d;]*m", "", result.stdout)
+            self.assertEqual(result.returncode, code, (files, log[-2000:]))
+            self.assertEqual([int(s) for s in re.findall(r"^Time: (\d+) \[s\]", log, re.M)],
+                             list(range(1, progress + 1)), (files, log[-2000:]))
+            trips = case / "result" / "vehicleTrip.txt"
+            if code:
+                self.assertFalse(trips.exists() and trips.stat().st_size, files)
+            else:
+                self.assertNotRegex(log, r"(?i)\[(?:warning|error)\]|(?:warning|error):")
+                with trips.open(newline="") as stream:
+                    row, = csv.reader(stream)
+                self.assertEqual(row[:3], ["000000", "2-0", "1000"])
+                self.assertEqual(len(row), 8)
+                self.assertEqual(row[5:7], ["000001", "000003"])
+                self.assertTrue(1000 < int(row[3]) <= 30000)
+                self.assertGreater(float(row[7]), 0)
+            return log
+
+    def test_valid_od_and_example_weights(self):
+        # #77. Isolate each shipped profile from the scenario's own OD tables.
+        for name in ("Data5", "Data6"):
+            with self.subTest(name=name):
+                profile = (EXAMPLES / name / "vehicleRoutingParam.txt").read_text().strip()
+                log = self.simulate(vehicleRoutingParam=profile)
+                self.assertIn("NumParams: 1, 8\n0: 0,1,0,0,0,0,0,0,", log)
+
+    def test_rejected_before_first_step(self):
+        # #96, #79, #80. No crash, successful exit, partial trip or late failure.
+        network = (EXAMPLES / "Data1" / "network.txt").read_text()
+        cases = (
+            (False, dict(network=network.replace("0,32323232", "0,11323232")),
+             "section[000000000001] not supported"),
+            (True, {}, "cannot open file", "csList.txt"),
+            (True, dict(csList="3,2"), "csList.txt line 1 CS[3]", "expected id,capacity,kW"),
+            (True, dict(csList="3,x,60"), "csList.txt line 1 CS[3]", "expected finite nonnegative"),
+            (True, dict(csList="", vehicleFamily=EV_BASE),
+             "vehicleFamily.txt:1:", "expected a finite positive nominal EV capacity"),
+        )
+        for ev, files, *messages in cases:
+            with self.subTest(messages=messages):
+                log = self.simulate(ev=ev, code=1, progress=0, **files)
+                for message in messages:
+                    self.assertIn(message, log)
+
+    def test_disconnected_lane_stops_batch(self):
+        # #97. Build succeeds but running the first loop must fail.
+        log = self.simulate(
+            code=1, progress=0, fixedGenerateTable="",
+            network="1,11,10\n2,11,13\n10,212121,1,11,12\n11,1111,10,13\n"
+                    "12,1111,13,10\n13,111111,11,2,12",
+            mapPosition="1,-300,0,0\n2,500,0,0\n10,0,0,0\n11,100,200,0\n"
+                        "12,100,-200,0\n13,200,0,0",
+            unsignalizedIntersection="10\n11\n12\n13")
+        self.assertIn("lane connectivity error occurred - cannot run simulation", log)
+        self.assertIn("Simulation failed in loop 1", log)
+
+    # These cases describe current gaps. Promote each to a rejection/diagnostic
+    # check when the corresponding issue is fixed. Never accept an arbitrary failure.
+    def test_known_station_diagnostic_gaps(self):
+        for issue, stations in ((79, "3,0,60"), (81, "99,2,60"), (81, "3,2,60\n3,1,30")):
+            with self.subTest(issue=issue, stations=stations):
+                self.simulate(ev=True, csList=stations)
+
+    def test_known_undefined_ev_not_rejected_at_startup(self):
+        # #98. The second request lies beyond the horizon. Exercise table validation
+        # without constructing an EV from an undefined type's fallback properties.
+        log = self.simulate(ev=True, vehicleFamily=EV, csList="",
+                            fixedGenerateTable=CAR + "\n31000,1,3,8-2,0")
+        self.assertIn("(fixedGenerateTable.txt) ... done", log)
+        self.assertNotIn("VehicleTypeProperty[8-2] not found", log)
+
+    def test_known_late_origin_rejection(self):
+        # #99. Currently rejected only at generation, exactly three seconds in.
+        log = self.simulate(code=1, progress=3, fixedGenerateTable="3000,99,3,20,0")
+        self.assertIn("Start[000099] not found", log)
+
+
+if __name__ == "__main__":
+    EXE = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

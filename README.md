@@ -16,6 +16,7 @@ eMATES simulates mobility and energy systems together. Use the same road network
 | EVを設定する / Configure EVs | [電池 / Battery](doc/ev-battery.md) · [駆動と回生 / Drivetrain](doc/ev-drivetrain.md) · [補機 / Auxiliary loads](doc/ev-auxiliary.md) · [充電 / Charging](doc/ev-charging.md) |
 | 指定終点と退出先を比較する / Compare requested and actual destinations | [経路観測 / Route observations](solver/route-observations.md) |
 | 到着・充電・待ち時間を集計する / Analyze arrivals, charging and queues | [出力形式と集計例 / Output formats and analysis](doc/manual/outputs.md) |
+| 変更を検証する / Verify changes | [回帰試験とCI / Regression testing and CI](doc/ci.md) · [ビューアー試験 / Viewer tests](post/AdvMatesViewer/test/README.md) |
 
 ## 計算専用版のビルド / Headless build
 
