@@ -47,7 +47,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     ev_energy::RouteBudget budget {_batteryRemain, capacity, body.energyAtSOC(reserve)};
     double timeMs = AppMates::getTimeManager().time();
     const auto* station = dynamic_cast<const CSNodeBase*>(target);
-    if (station && (station->capacity() <= 0 || station->batteryPowerKW() <= 0))
+    if (station && !station->availableForCharging())
     {
         failedSection = nullptr;
         return Status::Unavailable;

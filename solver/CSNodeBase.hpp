@@ -100,6 +100,9 @@ public:
     static bool validEfficiency(double value) { return value > 0 && value <= 1; }
     bool setChargingConversion(PowerBasis basis, double efficiency);
     double batteryPowerKW() const;
+    // 新規の給電先として利用可能か。既に接続中の車両や道路通過には適用しない。
+    // Availability for new charging visits, not existing connections or road access.
+    bool availableForCharging() const { return capacity() > 0 && batteryPowerKW() > 0; }
     static constexpr double chargingTargetSOC() { return 0.8; }
 
     // 収容台数を設定する

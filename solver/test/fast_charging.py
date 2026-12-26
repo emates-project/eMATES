@@ -13,7 +13,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data3"
 
 
-def first_choice(time_weight, power_kw=60, *, settings=""):
+def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="COST"):
     """Insert a vacant two-port station between 16 and 10 on Data3."""
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
@@ -30,9 +30,9 @@ def first_choice(time_weight, power_kw=60, *, settings=""):
         unsignaled = "unsignalizedIntersection.txt"
         (case / unsignaled).write_text((DATA / unsignaled).read_text().rstrip() + "\n19\n")
         (case / "init.txt").write_text(
-            "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\nCS_SEARCH_STRATEGY_ORDINAL=COST\n"
+            f"NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\nCS_SEARCH_STRATEGY_ORDINAL={strategy}\n"
         )
-        (case / "csList.txt").write_text(f"19,2,{power_kw}{settings}\n")
+        (case / "csList.txt").write_text(f"# station\n19,{ports},{power_kw}{settings}\n")
         (case / "vehicleFamily.txt").write_text(
             "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n"
         )
@@ -81,11 +81,17 @@ class FastChargingTest(unittest.TestCase):
                 self.assertAlmostEqual(forecasts[-1], 2000, delta=12)
         self.assertEqual(len(set(forecasts)), 1)
 
-    def test_no_power_even_with_zero_weight(self):
-        log = first_choice(0, power_kw=0)
-        self.assertRegex(log, r"search CS .* CS 000019 ")
-        self.assertRegex(log, r"selected CS Veh: \d+ CS: 000004\b")
-        self.assertNotRegex(log, re.compile(r"search CS .*\b(nan|inf)\b", re.I))
+    def test_unavailable_even_with_zero_weight(self):
+        for ports, power in ((2, 0), (0, 60)):
+            for strategy in ("COST", "SUM_COST", "WAITING_SUM_COST", "EUCLID", "RANDOM"):
+                with self.subTest(ports=ports, strategy=strategy):
+                    log = first_choice(0, power_kw=power, ports=ports, strategy=strategy)
+                    self.assertIn("csList.txt line 2 CS[000019]: charging unavailable "
+                                  f"(capacity={ports}, rated power={power} kW)", log)
+                    self.assertIn("CS 000019 reason=unavailable", log)
+                    target = "nullpt" if strategy == "RANDOM" else "000004"
+                    self.assertRegex(log, rf"selected CS Veh: \d+ CS: {target}\b")
+                    self.assertNotRegex(log, re.compile(r"search CS .*\b(nan|inf)\b", re.I))
 
 
 if __name__ == "__main__":

@@ -362,6 +362,13 @@ bool IntersectionBuildDirector::_generateIntersections()
             cs->setRatingPower(record.ratingPower);
             cs->setChargingConversion(record.powerBasis, record.efficiency);
             cs->setPassagePolicy(record.policy, record.passageMetres, record.passageSeconds);
+            if (record.capacity == 0 || record.ratingPower == 0)
+            {
+                cerr << "WARNING: " << AppMates::getGVManager().getString("CS_LIST_FILE")
+                     << " line " << record.lineNumber << " CS[" << fmtId
+                     << "]: charging unavailable (capacity=" << record.capacity
+                     << ", rated power=" << record.ratingPower << " kW)" << endl;
+            }
         }
 
         _roadMap->addIntersection(inter);

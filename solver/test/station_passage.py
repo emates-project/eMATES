@@ -16,11 +16,13 @@ REVERSE = ((20, 19, -10), (19, 16, 10), (16, 3, 10))
 
 
 class StationPassageTest(unittest.TestCase):
-    def check_trip(self, kind, start, goal, station=True, banned=False):
+    def check_trip(self, kind, start, goal, station=True, banned=False, unavailable=False):
         detectors = REVERSE if start == 10 else FORWARD
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare_station(case, 600 if station else None)
+            if unavailable:
+                (case / "csList.txt").write_text("19,0,60,ALLOW\n")
             with (case / "init.txt").open("a") as stream:
                 stream.write("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n")
                 if banned:
@@ -96,6 +98,9 @@ class StationPassageTest(unittest.TestCase):
                 for station in (False, True):
                     with self.subTest(kind=kind, start=start, station=station):
                         self.check_trip(kind, start, goal, station)
+
+    def test_pass_unavailable_station(self):
+        self.check_trip("8-1", 0, 10, unavailable=True)
 
     def test_station_as_destination(self):
         for kind in ("2-1", "8-1"):
