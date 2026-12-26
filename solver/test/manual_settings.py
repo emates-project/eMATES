@@ -85,6 +85,13 @@ def settings(solver):
 
 def check(solver, manual):
     expected = settings(solver)
+    # A late GUI registration or a disabled feature must still have a known type.
+    optional = dict(re.findall(r'\{"(\w+)", Type::(\w+)\}', source(solver / "io/GVReader.cpp")))
+    conditional = {"PEDESTRIAN_INFLOW_MONITOR_FILE", "GENERATE_PEDESTRIAN_FILE",
+                   "TRAM_LINE_FILE", "TRAM_SPEED_LIMIT"}
+    if optional != {k: t for k, (t, _) in expected.items()
+                    if k.startswith("VIS_") or k in conditional}:
+        raise SystemExit("Check delayed and build-specific setting types in GVReader.cpp")
     seen = set()
     problems = []
     for number, line in enumerate(manual.read_text(encoding="utf-8").splitlines(), 1):

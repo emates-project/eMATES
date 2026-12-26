@@ -20,7 +20,7 @@ CAR = "1000,1,3,20,0"
 class BatchInputTest(unittest.TestCase):
     def simulate(self, *, ev=False, code=0, progress=30, expected_type="2-0",
                  fallback=None, network_source="Data1", expected_waypoints=None,
-                 expected_warnings=(), **files):
+                 expected_warnings=(), counter_prefix=None, **files):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             source = EXAMPLES / network_source
@@ -37,6 +37,8 @@ class BatchInputTest(unittest.TestCase):
                     "--no-cache-routing-write"]
             if ev:
                 args.append("--gen-ev")
+            if counter_prefix is not None:
+                args.remove("-m")
             result = subprocess.run(args, cwd=case, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, timeout=30,
                                     env=dict(os.environ, OMP_NUM_THREADS="1"),
@@ -50,6 +52,10 @@ class BatchInputTest(unittest.TestCase):
                 self.assertFalse(trips.exists() and trips.stat().st_size, files)
             else:
                 clean = log
+                if counter_prefix is not None:
+                    path = case / "result" / "inst" / (counter_prefix + "000001.txt")
+                    self.assertTrue(path.is_file(), path)
+                    self.assertTrue(any(s[:1].isdigit() for s in path.read_text().splitlines()))
                 for warning in expected_warnings:
                     lines = [line for line in clean.splitlines()
                              if "WARNING:" in line and warning in line]
@@ -79,6 +85,29 @@ class BatchInputTest(unittest.TestCase):
                     soc = float(row[17])
                     self.assertTrue(math.isfinite(soc) and 0 < soc <= 1, row)
             return log
+
+    def test_typed_settings(self):
+        header = "NUM_THREAD=1\n\n# third line\n"
+        for bad in ("SPEED_LIMIT_SECTION=slow", "SPEED_LIMIT_SECTION=30km",
+                    "SPEED_LIMIT_SECTION=1e999", "SPEED_LIMIT_SECTION=nan",
+                    "SPEED_LIMIT_SECTION=2=3", "SPEED_LIMIT_SECTION=",
+                    "FLAG_GEN_EV=0", "FLAG_STRICT_ROUTING=1", "FLAG_STRICT_ROUTING=yes",
+                    "VIS_VIEW_SIZE=large", "NUM_THREAD=1.5", "MAX_TIME=-1", "MAX_TIME=1s",
+                    "MAX_TIME=18446744073709551616"):
+            with self.subTest(bad=bad):
+                log = self.simulate(init=header + bad, code=1, progress=0)
+                self.assertIn(f"init.txt:4: {bad}", log)
+        for typo in ("SPEED_LIMIT_SECTOIN=30", "FLAG_STRICT_ROUTNG=true", "VIS_VIEW_SZE=1"):
+            self.simulate(init=header + typo, expected_warnings=[f"init.txt:4: {typo} - unknown key"])
+        self.simulate(init=header + "DATA_DIRECTORY=elsewhere",
+                      expected_warnings=["init.txt:4: DATA_DIRECTORY=elsewhere - cannot reset"])
+        self.simulate(init=header + "VIS_VIEW_SIZE=250\nVIS_SHOW_ANALOG_CLOCK=TrUe\n"
+                      "VIS_BACKGROUND_CREDIT_STRING=123abc\nTRAM_SPEED_LIMIT=30\n"
+                      "FLAG_STRICT_ROUTING=FaLsE\nSPEED_LIMIT_SECTION=60\nMAX_TIME=30000")
+        for prefix in ("abc", "123abc", "001", "true"):
+            with self.subTest(prefix=prefix):
+                self.simulate(init=header + "RESULT_TRAFFIC_COUNTER_S_PREFIX=" + prefix,
+                              trafficCounter="1,1,0,50,10000", counter_prefix=prefix)
 
     def test_valid_od_and_example_weights(self):
         # #77. Isolate each shipped profile from the scenario's own OD tables.

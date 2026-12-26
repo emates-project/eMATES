@@ -12,6 +12,8 @@
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <algorithm>
+#include <cerrno>
+#include <cctype>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -20,7 +22,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
-#include <vector>
+#include <unordered_map>
 
 using namespace std;
 using namespace amu::string_operator;
@@ -49,6 +51,58 @@ bool GVReader::readGV(GVManager* gv)
     }
     amu::msg::status(cout, ss.str());
 
+    // 描画時に登録するキーとビルド依存のキー。manual-settings で照合する。
+    // Keys registered later by the GUI or in optional builds. Checked by manual-settings.
+    using Type = GVManager::Type;
+    static const unordered_map<string, Type> optional {
+        {"VIS_VIEW_SIZE", Type::Numeric},
+        {"VIS_VIEW_CENTER_X", Type::Numeric},
+        {"VIS_VIEW_CENTER_Y", Type::Numeric},
+        {"VIS_VIEW_CENTER_Z", Type::Numeric},
+        {"VIS_VIEW_DIRECTION_X", Type::Numeric},
+        {"VIS_VIEW_DIRECTION_Y", Type::Numeric},
+        {"VIS_VIEW_DIRECTION_Z", Type::Numeric},
+        {"VIS_VIEW_UPVECTOR_X", Type::Numeric},
+        {"VIS_VIEW_UPVECTOR_Y", Type::Numeric},
+        {"VIS_VIEW_UPVECTOR_Z", Type::Numeric},
+        {"VIS_SHOW_ANALOG_CLOCK", Type::Flag},
+        {"VIS_CLOCK_START_HOUR", Type::Numeric},
+        {"VIS_CLOCK_START_MINUTE", Type::Numeric},
+        {"VIS_TEXTURE_DIR", Type::String},
+        {"VIS_BACKGROUND_TEXTURE_FILE", Type::String},
+        {"VIS_BACKGROUND_TEXTURE_XMIN", Type::Numeric},
+        {"VIS_BACKGROUND_TEXTURE_XMAX", Type::Numeric},
+        {"VIS_BACKGROUND_TEXTURE_YMIN", Type::Numeric},
+        {"VIS_BACKGROUND_TEXTURE_YMAX", Type::Numeric},
+        {"VIS_BACKGROUND_CREDIT_STRING", Type::String},
+        {"VIS_SIMPLE_MAP", Type::Flag},
+        {"VIS_NO_MAP", Type::Flag},
+        {"VIS_SIGNAL", Type::Flag},
+        {"VIS_INTER_ID", Type::Flag},
+        {"VIS_LANE_INTER", Type::Flag},
+        {"VIS_LANE_SECTION", Type::Flag},
+        {"VIS_LANE_ID", Type::Flag},
+        {"VIS_CONNECTOR_ID_MODE", Type::Numeric},
+        {"VIS_CS_ID", Type::Flag},
+        {"VIS_CS_VALUE", Type::Flag},
+        {"VIS_VEHICLE_ID", Type::Flag},
+        {"VIS_VEHICLE_SOC", Type::Flag},
+        {"VIS_VEHICLE_COLOR_MODE", Type::Numeric},
+        {"VIS_VELOCITY_COLOR_MODE", Type::Numeric},
+        {"VIS_VELOCITY_RATE_THRESHOLD", Type::Numeric},
+        {"VIS_ROUTING_LINK_PROP_MODE", Type::Numeric},
+        {"VIS_ROUTING_NODE_PROP_MODE", Type::Numeric},
+        {"VIS_PEDESTRIAN_ID", Type::Flag},
+        {"VIS_PEDESTRIAN_VELOCITY", Type::Flag},
+        {"VIS_SUBNETWORK", Type::Flag},
+        {"VIS_SUBSECTION_ID", Type::Flag},
+        {"VIS_SUBSECTION_SHAPE", Type::Flag},
+        {"PEDESTRIAN_INFLOW_MONITOR_FILE", Type::String},
+        {"GENERATE_PEDESTRIAN_FILE", Type::String},
+        {"TRAM_LINE_FILE", Type::String},
+        {"TRAM_SPEED_LIMIT", Type::Numeric},
+    };
+
     size_t lineNumber = 0;
     string line;
     while (getline(fin, line))
@@ -56,115 +110,87 @@ bool GVReader::readGV(GVManager* gv)
         ++lineNumber;
         getAdjustString(&line);
         if (line.empty()) continue;
-        vector<string> tokens;
-        getTokens(&tokens, line, '=');
-        if (!tokens.empty() && (tokens[0] == ordinary || tokens[0] == receiver))
+        const size_t eq = line.find('=');
+        const string key = line.substr(0, eq);
+        const string value = eq == string::npos ? "" : line.substr(eq + 1);
+        const string source = fname + ":" + to_string(lineNumber) + ": " + line;
+        const auto invalid = [&](const string& expected) {
+            cerr << "ERROR: " << source << " - expected " << expected << endl;
+            exit(EXIT_FAILURE);
+        };
+        if (key == ordinary || key == receiver)
         {
-            const auto pos = line.find('=');
-            const string value = pos == string::npos ? "" : line.substr(pos + 1);
             VehicleEVActor::configureStrategy(
-                tokens[0] == receiver, value,
-                fname + ":" + to_string(lineNumber) + ": " + tokens[0]);
-            gv->resetString(tokens[0], value);
+                key == receiver, value, fname + ":" + to_string(lineNumber) + ": " + key);
+            gv->resetString(key, value);
             continue;
         }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        // 充電口の構築前に配列長を検証する。各配列の先頭は現在の値。
-        // Slot zero holds the current value in every charger array.
-        if (!tokens.empty() && tokens[0] == "EV_COMM_PREDICTION_TIME_SLOT")
+        if (key.find("DIRECTORY") != string::npos)
         {
-            const char* value = tokens.size() == 2 ? tokens[1].c_str() : "";
-            char* end;
-            const double slots = std::strtod(value, &end);
-            if (end == value || *end || !std::isfinite(slots) || slots < 1
-                || slots > std::numeric_limits<int>::max() || std::trunc(slots) != slots)
+            cerr << "WARNING: " << source << " - cannot reset a directory" << endl;
+            continue;
+        }
+        if (key == "MAX_TIME")
+        {
+            if (value.empty() || value.find_first_not_of("0123456789") != string::npos)
+                invalid("unsigned integer milliseconds");
+            errno = 0;
+            const unsigned long ms = strtoul(value.c_str(), nullptr, 10);
+            if (errno == ERANGE) invalid("unsigned integer milliseconds in range");
+            gv->resetMaxTime(ms);
+            continue;
+        }
+        Type type = gv->registeredType(key);
+        if (type == Type::Unknown)
+        {
+            const auto it = optional.find(key);
+            if (it == optional.end())
             {
-                cerr << "ERROR: " << fname << ": " << line
-                     << " - expected a positive integer in [1, "
-                     << std::numeric_limits<int>::max() << "]" << endl;
-                exit(EXIT_FAILURE);
+                cerr << "WARNING: " << source << " - unknown key, ignoring" << endl;
+                continue;
             }
-            gv->resetNumeric(tokens[0], slots);
+            type = it->second;
+        }
+        if (type == Type::String)
+        {
+            if (eq == string::npos || value.find('=') != string::npos)
+                invalid("key=value");
+            gv->resetString(key, value);
             continue;
         }
-        if (!tokens.empty() && tokens[0] == "EV_ROUTING_RESERVE_SOC")
+        if (type == Type::Flag)
         {
-            const char* value = tokens.size() == 2 ? tokens[1].c_str() : "";
-            char* end;
-            const double reserve = std::strtod(value, &end);
-            if (end == value || *end || !std::isfinite(reserve) || reserve < 0 || reserve > 1)
-            {
-                cerr << "ERROR: EV_ROUTING_RESERVE_SOC must be in [0,1] - " << line << endl;
-                exit(EXIT_FAILURE);
-            }
-            gv->resetNumeric(tokens[0], reserve);
-            continue;
-        }
-        if (tokens.size() != 2)
-        {
-            cerr << "WARNING: invalid global variable format - " << line
-                 << endl;
-            cerr << "format is <key = value>" << endl;
+            string lower = value;
+            transform(lower.begin(), lower.end(), lower.begin(),
+                      [](unsigned char c) { return std::tolower(c); });
+            if (lower != "true" && lower != "false") invalid("true or false");
+            gv->resetFlag(key, lower == "true");
             continue;
         }
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-
-        // DIRECTORYは再設定禁止
-        // Do not reset DIRECTORY
-        if (tokens[0].find("DIRECTORY") != string::npos)
+        // 数値は文字列の末尾まで読み、オーバーフロー・非有限値を拒否。
+        // Validate the entire numeric field, including range and finiteness.
+        char* end;
+        errno = 0;
+        const double number = std::strtod(value.c_str(), &end);
+        const bool valid = errno != ERANGE && end != value.c_str()
+            && end == value.c_str() + value.size() && std::isfinite(number);
+        if (key == "EV_COMM_PREDICTION_TIME_SLOT"
+            && (!valid || number < 1 || number > numeric_limits<int>::max()
+                || std::trunc(number) != number))
         {
-            cerr << "directory name cannot not be reset" << endl;
-            continue;
+            invalid("a positive integer in [1, " + to_string(numeric_limits<int>::max()) + "]");
         }
-
-        // MAX_TIME
-        if (tokens[0] == "MAX_TIME")
+        if (key == "EV_ROUTING_RESERVE_SOC" && (!valid || number < 0 || number > 1))
         {
-            gv->resetMaxTime(stoul(tokens[1]));
-            continue;
+            cerr << "ERROR: EV_ROUTING_RESERVE_SOC must be in [0,1] - " << source << endl;
+            exit(EXIT_FAILURE);
         }
-
-        /*
-         * 数値を登録する．tokens[1]が数値でなければ，例外処理として
-         * isNumeric が false に設定される．
-         *
-         * Register a numerical value. If tokens[1] is not numeric,
-         * isNumeric is set to false as an exception.
-         */
-        bool isNumeric = true;
-        try
-        {
-            double numeric = stod(tokens[1]);
-            gv->resetNumeric(tokens[0], numeric);
-        }
-        catch (const invalid_argument& e)
-        {
-            isNumeric = false;
-        }
-
-        // 文字列あるいはフラグを登録する
-        // Register a string or a flag
-        if (!isNumeric)
-        {
-            string lowerStr = tokens[1];
-            transform(
-                lowerStr.begin(), lowerStr.end(), lowerStr.begin(),
-                ::tolower);
-            if (lowerStr == "true" || lowerStr == "false")
-            {
-                gv->resetFlag(tokens[0], (lowerStr == "true"));
-            }
-            else
-            {
-                gv->resetString(tokens[0], tokens[1]);
-            }
-        }
+        if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "NUM_THREAD" && (number < 0 || number > numeric_limits<int>::max()
+                                   || trunc(number) != number))
+            invalid("a nonnegative integer thread count");
+        gv->resetNumeric(key, number);
     }
     fin.close();
 

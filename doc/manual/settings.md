@@ -17,8 +17,8 @@
   Write one `KEY=value` per line. Keys are case-sensitive. Comments starting with `#`, spaces and tabs are removed. Leave values unquoted and avoid paths containing spaces or `=`.
 - `Flag` は `true` / `false` を使います。真偽値の大文字・小文字は問いません。`Numeric` は単位記号を付けずに書き、`String` は文字列をそのまま書きます。同じキーと型なら後の行が有効です。<br>
   Use `true` or `false` for a `Flag` (case-insensitive), a number without units for `Numeric` and plain text for `String`. The last entry for the same key **and type** wins.
-- 通常は数値、真偽値、文字列の順に値から型を決めます。数値の先頭部分だけでも変換に成功し得ます。`FLAG_GEN_EV=1` は数値として登録され、EV のフラグは変わりません。未知のキーも登録できるので、入力が受理されても効果は保証されません。<br>
-  Ordinary entries are parsed as numbers first, then booleans, then strings. A numeric prefix can be enough for conversion. `FLAG_GEN_EV=1` creates a numeric entry and leaves the flag unchanged. An unknown key may be stored without influencing the run.
+- 登録型に従って検査します。真偽値の `1` / `0`、`30km` など単位付きの数値、非有限値と数値の範囲外は計算前に拒否します。文字列なら `001` や `true` も文字列のままです。未知キーはファイル名・行番号とともに警告し読み飛ばします。表示用・ビルド依存の設定も型を確認しますが、対応機能が無効なら使われません。<br>
+  Settings use their registered types. Numeric flags (`1` or `0`), unit suffixes such as `30km`, nonfinite numbers and numeric overflow stop startup. String fields preserve literal text such as `001` or `true`. Unknown keys produce a file and line warning and are skipped. Display and build-specific settings are type-checked even when their features are inactive.
 - `MAX_TIME` はミリ秒単位の符号なし整数です。`EV_ROUTING_RESERVE_SOC` は値全体が区間 [0, 1] の有限数でなければエラーで終了します。その他の値も表の単位・範囲を守ってください。<br>
   Use unsigned integer milliseconds for `MAX_TIME`. The entire `EV_ROUTING_RESERVE_SOC` value must parse as a finite number in [0, 1] or the run terminates. Observe the units and ranges below even where the parser does not enforce them.
 
