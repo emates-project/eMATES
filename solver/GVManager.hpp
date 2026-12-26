@@ -25,6 +25,19 @@ class GVManager : public ManagerBase
 {
     friend class ManagerPool;
 
+public:
+    enum class Type { Unknown, Flag, Numeric, String };
+
+    // 設定値の見た目に依存せず、登録時の型を使う。
+    // Resolve the declared type before inspecting a setting's value.
+    Type registeredType(const std::string& key) const
+    {
+        if (_isFlagKeyFound(key)) return Type::Flag;
+        if (_isNumericKeyFound(key)) return Type::Numeric;
+        if (_isStringKeyFound(key)) return Type::String;
+        return Type::Unknown;
+    }
+
 private:
     GVManager();
     ~GVManager() {};
