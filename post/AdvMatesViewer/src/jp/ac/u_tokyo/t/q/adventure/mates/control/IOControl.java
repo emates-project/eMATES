@@ -30,13 +30,13 @@ public class IOControl {
    */
   private Logger _logger;
   
-  private boolean _isCanceled;
+  private volatile boolean _isCanceled;
   
   private String _message1;
   private String _message2;
   
-  private ConvertedResultReader _convertedResultReader;
-  private TimeLineConverter _timeLineConverter;
+  private volatile ConvertedResultReader _convertedResultReader;
+  private volatile TimeLineConverter _timeLineConverter;
   
   public IOControl() {
     _logger = Logger.getLogger(IOControl.class.getName());
@@ -52,12 +52,10 @@ public class IOControl {
   
   public void cancel() {
     _isCanceled = true;
-    if (_convertedResultReader != null) {
-      _convertedResultReader.cancel();
-    }
-    if (_timeLineConverter != null) {
-      _timeLineConverter.cancel();
-    }
+    ConvertedResultReader reader = _convertedResultReader;
+    if (reader != null) reader.cancel();
+    TimeLineConverter converter = _timeLineConverter;
+    if (converter != null) converter.cancel();
   }
   
   public String getMessage1() {
@@ -150,12 +148,16 @@ public class IOControl {
       if (toUseConvertedResult) {
         //解析結果を1ファイルにコンバートしたものが存在する場合
         isSuccessConvertedResult = loadConvertedResult(dir, model);
-        isSuccess &= isSuccessConvertedResult;
-      } else {
+        if (!isSuccessConvertedResult && !_isCanceled) {
+          _logger.warning("Invalid converted timeline " + fileResultTimeLine
+              + ". Retrying original snapshots. Reconvert to replace the file.");
+        }
+      }
+      if (!isSuccessConvertedResult && !_isCanceled) {
         _message2 = "Load vehicle result data";
         isSuccessVehicleResult = loadVehicleResult(dir, model);
         _message2 = "Load signal result data";
-        isSuccessSignalResult = loadSignalResult(dir, model);
+        isSuccessSignalResult = !_isCanceled && loadSignalResult(dir, model);
         //boolean isSuccessMapPosition = loadMapPosition(dir, model);
         //boolean isSuccessNetwork = loadNetwork(dir, model);
         
@@ -170,7 +172,8 @@ public class IOControl {
       sb.append("# vehicle family   : " + isSuccessVehicleFamily).append(Common.EOL);
       if (toUseConvertedResult) {
         sb.append("# converted result : " + isSuccessConvertedResult).append(Common.EOL);
-      } else {
+      }
+      if (!isSuccessConvertedResult) {
         sb.append("# vehicle result   : " + isSuccessVehicleResult).append(Common.EOL);
         sb.append("# signal result    : " + isSuccessSignalResult).append(Common.EOL);
       }

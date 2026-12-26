@@ -2,7 +2,6 @@ package jp.ac.u_tokyo.t.q.adventure.mates.io;
 
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.BufferedReader;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -73,8 +72,7 @@ public class TimeLineConverter {
         }
       }
 
-      // Do not publish a truncated or empty result, even if close succeeded.
-      if (_isCanceled || !hasBothSections(pending)) return false;
+      if (_isCanceled || !ConvertedResultReader.validate(pending, () -> _isCanceled)) return false;
       synchronized (this) {
         if (_isCanceled) return false;
         // No delete/copy fallback if this filesystem cannot replace atomically.
@@ -98,17 +96,6 @@ public class TimeLineConverter {
 
   BufferedWriter openWriter(Path path) throws IOException {
     return Files.newBufferedWriter(path, Charset.defaultCharset());
-  }
-
-  private boolean hasBothSections(Path path) throws IOException {
-    try (BufferedReader reader = Files.newBufferedReader(path, Charset.defaultCharset())) {
-      String line = reader.readLine();
-      if (line == null || !line.startsWith(LABEL_NUM_VEHICLE_FILES + Common.EQUAL)) return false;
-      while (!_isCanceled && (line = reader.readLine()) != null) {
-        if (line.startsWith(LABEL_NUM_SIGNAL_FILES + Common.EQUAL)) return true;
-      }
-    }
-    return false;
   }
 
   private boolean loadVehicleResult(File dir, BufferedWriter bw, TrafficParameters trafficParameters)
