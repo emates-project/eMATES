@@ -53,6 +53,21 @@ add_subdirectory(lib/XSadd)
 add_subdirectory(solver)
 add_subdirectory(doc)
 
+if(BUILD_TESTING)
+  find_package(Java 11 QUIET COMPONENTS Development)
+  if(Java_FOUND)
+    add_test(NAME viewer-timeline
+      COMMAND "${CMAKE_COMMAND}"
+        "-DJAVAC=${Java_JAVAC_EXECUTABLE}" "-DJAVA=${Java_JAVA_EXECUTABLE}"
+        "-DVIEWER=${CMAKE_CURRENT_SOURCE_DIR}/post/AdvMatesViewer"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/viewer-test"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/post/AdvMatesViewer/test/run.cmake")
+    set_tests_properties(viewer-timeline PROPERTIES LABELS "viewer" TIMEOUT 120)
+  else()
+    message(STATUS "JDK 11+ not found, skipping headless viewer tests")
+  endif()
+endif()
+
 #----------------------------------------------------------------------
 # end cmake
 ProcessCMake_end_cmake()
