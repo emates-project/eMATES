@@ -97,7 +97,7 @@ public class Drawable3DPanel {
   public static final int     DEFAULT_SELECT_BUFFER_SIZE            = 1000000;
   
   public static final float   ALPHA_FOR_TRANCPARENT                 = 0.0f;
-  public static final float   ALPHA_FOR_OPAQUE                      = 1.0f;
+  public static final float   ALPHA_FOR_OPAQUE                      = Common.ALPHA_FOR_OPAQUE;
   
   private static final int    NUMBER_OF_MODEL_INFO                  = 5;
   
