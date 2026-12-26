@@ -1,4 +1,4 @@
-"""Batch input regressions. Keep known gaps narrow and observable."""
+"""Batch input regressions for startup diagnostics and valid controls."""
 import csv
 import math
 import os
@@ -19,12 +19,14 @@ CAR = "1000,1,3,20,0"
 
 class BatchInputTest(unittest.TestCase):
     def simulate(self, *, ev=False, code=0, progress=30, expected_type="2-0",
-                 fallback=None, **files):
+                 fallback=None, network_source="Data1", expected_waypoints=None, **files):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
-            for name in ("network.txt", "mapPosition.txt"):
-                shutil.copyfile(EXAMPLES / "Data1" / name, case / name)
-            shutil.copytree(EXAMPLES / "Data1" / "signals", case / "signals")
+            source = EXAMPLES / network_source
+            for name in ("network.txt", "mapPosition.txt", "unsignalizedIntersection.txt"):
+                if (source / name).exists():
+                    shutil.copyfile(source / name, case / name)
+            shutil.copytree(source / "signals", case / "signals")
             files.setdefault("init", "NUM_THREAD=1")
             files.setdefault("fixedGenerateTable", CAR)
             for key, value in files.items():
@@ -62,6 +64,11 @@ class BatchInputTest(unittest.TestCase):
                 self.assertEqual(row[start:start + 2], ["000001", "000003"])
                 self.assertTrue(1000 < int(row[3]) <= 30000)
                 self.assertGreater(float(row[start + 2]), 0)
+                if expected_waypoints is not None:
+                    with (case / "result" / "routeObservations.csv").open(newline="") as stream:
+                        observation, = csv.DictReader(stream)
+                    self.assertEqual(observation["requested_waypoints"], expected_waypoints)
+                    self.assertEqual(observation["status"], "exited")
                 if electric:
                     soc = float(row[17])
                     self.assertTrue(math.isfinite(soc) and 0 < soc <= 1, row)
@@ -200,10 +207,122 @@ class BatchInputTest(unittest.TestCase):
                 self.simulate(ev=True, csList="", expected_type=kind, fallback=fallback,
                               fixedGenerateTable=f"1000,1,3,{kind},0")
 
-    def test_known_late_origin_rejection(self):
-        # #99. Currently rejected only at generation, exactly three seconds in.
-        log = self.simulate(code=1, progress=3, fixedGenerateTable="3000,99,3,20,0")
-        self.assertIn("Start[000099] not found", log)
+    def test_generation_references_before_first_step(self):
+        # #99. Check the original four failures independently, including rows
+        # that would only be reached at the end of the run.
+        cases = (
+            (dict(fixedGenerateTable="30000,99,3,20,0"), "fixedGenerateTable.txt:1: origin=99:"),
+            (dict(fixedGenerateTable="1000,1,3,20,1,99"),
+             "fixedGenerateTable.txt:1: waypoint[1]=99:"),
+            (dict(groupedGenerateTable="0,60000,P,7,P,7,1800,20,0"),
+             "groupedGenerateTable.txt:1: pair=7:"),
+            (dict(odGroup="O,1,1\n99", groupedGenerateTable="0,60000,G,1,N,3,1800,20,0"),
+             "odGroup.txt:2: origin=99:"),
+        )
+        for files, message in cases:
+            with self.subTest(message=message):
+                self.assertIn(message, self.simulate(code=1, progress=0, **files))
+
+    def test_report_all_invalid_references(self):
+        log = self.simulate(
+            code=1, progress=0, ev=True, csList="", vehicleFamily=EV,
+            fixedGenerateTable="# comment\n\n1000,0,3,8-2,2,91,92\n31000,1,0,20,0",
+            defaultGenerateTable="0,60000,1,99,1800,20,0",
+            generateTable="0,60000,98,3,1800,20,0",
+            odGroup="OD,7,1\n99,0",
+            groupedGenerateTable="0,60000,G,1,G,2,1800,20,1,90")
+        for fragment in ("fixedGenerateTable.txt:3: origin=0:",
+                         "fixedGenerateTable.txt:3: waypoint[1]=91:",
+                         "fixedGenerateTable.txt:3: waypoint[2]=92:",
+                         "fixedGenerateTable.txt:3: vehicleType=8-2:",
+                         "fixedGenerateTable.txt:4: destination=0:",
+                         "defaultGenerateTable.txt:1: destination=99:",
+                         "generateTable.txt:1: origin=98:",
+                         "odGroup.txt:2: origin=99:", "odGroup.txt:2: destination=0:",
+                         "groupedGenerateTable.txt:1: originGroup=1:",
+                         "groupedGenerateTable.txt:1: destinationGroup=2:",
+                         "groupedGenerateTable.txt:1: waypoint[1]=90:"):
+            self.assertIn(fragment, log)
+
+    def test_historical_demand_errors(self):
+        # Restore the old invalid rows in temporary copies only.
+        cases = (
+            ("Data3", "0,300000,4,1,300,2-1,1,21\n0,300000,9,1,300,2-1,2,13,14",
+             "1: destination=1:", "1: waypoint[1]=21:", "2: destination=1:"),
+            ("Data5", "# comment\n# comment\n0,86400000,30,49,500,20,0",
+             "3: origin=30:", "3: destination=49:"),
+        )
+        for source, rows, *messages in cases:
+            with self.subTest(source=source):
+                log = self.simulate(code=1, progress=0, network_source=source,
+                                    generateTable=rows, fixedGenerateTable="")
+                for message in messages:
+                    self.assertIn("generateTable.txt:" + message, log)
+
+    def test_group_kinds_pairs_and_weights(self):
+        cases = (
+            (dict(odGroup="D,1,1\n3", groupedGenerateTable="0,2000,G,1,N,3,1800,20,0"),
+             "originGroup=1:"),
+            (dict(odGroup="O,1,1\n1", groupedGenerateTable="0,2000,N,1,G,1,1800,20,0"),
+             "destinationGroup=1:"),
+            (dict(odGroup="OD,7,1\n1,3", groupedGenerateTable="0,2000,P,7,P,8,1800,20,0"),
+             "pair=P,7,P,8:"),
+            (dict(odGroup="OD,7,1\n1,3", groupedGenerateTable="0,2000,N,1,P,7,1800,20,0"),
+             "pair=N,1,P,7:"),
+            (dict(groupedGenerateTable="0,2000,X,1,N,3,1800,20,0"), "originMode=X:"),
+            (dict(odGroup="X,1,1\n1"), "kind=X:"),
+            (dict(odGroup="O,1,2\n1\nD,2,1\n3"), "missing 1 member"),
+            (dict(odGroup="D,3,0"), "memberCount=0:"),
+            (dict(odGroup="OD,1,1\n1,3\nOD,000001,1\n2,4"), "duplicate group"),
+            (dict(odGroup="O,1,1\n1", init="NUM_THREAD=1\nDEFAULT_TRAFFIC_VOLUME_NORMAL=0"),
+             "no usable selection weight"),
+            (dict(odGroup="OD,1,1\n1,3", init="NUM_THREAD=1\nDEFAULT_TRAFFIC_VOLUME_WIDE=0"),
+             "no usable selection weight"),
+            (dict(odGroup="O,1,2\n1\n2", init="NUM_THREAD=1\nDEFAULT_TRAFFIC_VOLUME_NORMAL=1500000000"),
+             "no usable selection weight"),
+            (dict(odNodeExclusion="D,2\nD,3\nD,4", fixedGenerateTable="1000,1,******,20,0"),
+             "no usable destination weight"),
+        )
+        for files, message in cases:
+            with self.subTest(files=files):
+                self.assertIn(message, self.simulate(code=1, progress=0, **files))
+
+    def test_valid_demand_references(self):
+        self.simulate(fixedGenerateTable="1000,1,3,20,1,0")
+        self.simulate(fixedGenerateTable="1000,1,******,20,0", odNodeExclusion="D,2\nD,4")
+        for od in ("G,1,N,3", "g,1,g,1", "p,7,P,000007", "G,1,N,******"):
+            with self.subTest(od=od):
+                self.simulate(fixedGenerateTable="", odGroup="O,1,1\n1\nD,1,1\n3\nOD,7,1\n1,3",
+                              odNodeExclusion="D,2\nD,4",
+                              init="NUM_THREAD=1\nFLAG_GEN_VEHICLE_EQUAL_INTERVAL=true",
+                              groupedGenerateTable=f"0,2000,{od},1800,20,1,0")
+
+    def test_waypoint_order(self):
+        # Put the larger ID first to catch any reordering during normalization.
+        for table, prefix in (("generateTable", "0,2000,1,3,1800,20"),
+                              ("defaultGenerateTable", "0,2000,1,3,1800,20"),
+                              ("fixedGenerateTable", "1000,1,3,20"),
+                              ("groupedGenerateTable", "0,2000,N,1,N,3,1800,20")):
+            for suffix, expected in ((",0", ""), (",2,7,000005", "000007|000005")):
+                with self.subTest(table=table, suffix=suffix):
+                    self.simulate(
+                        expected_waypoints=expected,
+                        init="NUM_THREAD=1\nFLAG_GEN_VEHICLE_EQUAL_INTERVAL=true\n"
+                             "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true",
+                        network="1,11,7\n7,1111,1,5\n5,1111,7,3\n3,11,5",
+                        mapPosition="1,0,0,0\n7,60,0,0\n5,120,0,0\n3,180,0,0",
+                        unsignalizedIntersection="7\n5",
+                        **{"fixedGenerateTable": "", table: prefix + suffix})
+
+    def test_waypoint_count_checked_before_lookup(self):
+        for table, row in (("generateTable", "0,2000,1,3,1800,20"),
+                           ("defaultGenerateTable", "0,2000,1,3,1800,20"),
+                           ("fixedGenerateTable", "1000,1,3,20"),
+                           ("groupedGenerateTable", "0,2000,N,1,N,3,1800,20")):
+            for suffix in ("", ",-1", ",1,0,2", ",2,0", ",0,3"):
+                with self.subTest(table=table, suffix=suffix):
+                    log = self.simulate(code=1, progress=0, **{table: row + suffix})
+                    self.assertIn(f"{table}.txt:1: waypointCount=", log)
 
 
 if __name__ == "__main__":

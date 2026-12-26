@@ -248,6 +248,27 @@ void VehicleGenerator::addODGroup(GroupingType type, ODNodeGroup* group)
 }
 
 //==============================================================================
+ODNodeGroup* VehicleGenerator::odGroup(GroupingType type, const string& id) const
+{
+    const auto* groups = &_odStartGroup;
+    switch (type)
+    {
+    case GroupingType::START:
+        break;
+    case GroupingType::GOAL:
+        groups = &_odGoalGroup;
+        break;
+    case GroupingType::PAIR:
+        groups = &_odPairGroup;
+        break;
+    default:
+        return nullptr;
+    }
+    auto it = groups->find(id);
+    return it == groups->end() ? nullptr : it->second;
+}
+
+//==============================================================================
 void VehicleGenerator::addGTCellToTable(
     GeneratingTableType type, GeneratingTableCell* cell)
 {
@@ -704,7 +725,11 @@ Vehicle* VehicleGenerator::_generateVehicleFromGTCell(
     if (cell->hasPairedODs())
     {
         _getStartAndGoalNodes(cell, &start, &goal);
-        assert(start && goal);
+        if (!start || !goal)
+        {
+            amu::msg::error("Cannot select OD pair[" + cell->origin() + "]");
+            exit(EXIT_FAILURE);
+        }
     }
     else
     {
@@ -949,12 +974,8 @@ void VehicleGenerator::_getStartAndGoalNodes(
 {
     string       startId    = cell->origin();
     string       fmtStartId = formatId(startId, NUM_FIGURE_FOR_OD_GROUP);
-    ODNodeGroup* group      = _odPairGroup[fmtStartId];
-    if (!group)
-    {
-        cerr << "ERROR: OD pair -" << startId << " not found." << endl;
-    }
-    else
+    ODNodeGroup* group      = odGroup(GroupingType::PAIR, fmtStartId);
+    if (group)
     {
         group->getODPair(result_start, result_goal);
     }
@@ -976,7 +997,7 @@ ODNode* VehicleGenerator::_getStartNode(const GeneratingTableCell* cell)
         // グループ化された出発地
         // Grouped origin
         string       fmtStartId = formatId(startId, NUM_FIGURE_FOR_OD_GROUP);
-        ODNodeGroup* group      = _odStartGroup[fmtStartId];
+        ODNodeGroup* group      = odGroup(GroupingType::START, fmtStartId);
         if (!group)
         {
             cerr << "ERROR: OriginGroup -" << startId << " not found." << endl;
@@ -1019,7 +1040,7 @@ ODNode* VehicleGenerator::_getGoalNode(
         // グループ化された目的地
         // Grouped destination
         string       fmtGoalId = formatId(goalId, NUM_FIGURE_FOR_OD_GROUP);
-        ODNodeGroup* group     = _odGoalGroup[fmtGoalId];
+        ODNodeGroup* group     = odGroup(GroupingType::GOAL, fmtGoalId);
         if (!group)
         {
             cerr << "ERROR: DestinationGroup-" << goalId << " not found."
@@ -1041,29 +1062,31 @@ ODNode* VehicleGenerator::_getGoalNode(
 }
 
 //==============================================================================
+int VehicleGenerator::randomGoalWeight(ODNode* start) const
+{
+    auto total = _totalDefaultGoalTrafficVolume;
+    int level = getGoalLevel(start);
+    if (level >= 0 && level < 3 && !_excludedGoalNodes.count(start->id()))
+    {
+        total -= _defaultTrafficVolume[level];
+    }
+    return total > INT_MAX ? 0 : static_cast<int>(total);
+}
+
+//==============================================================================
 ODNode* VehicleGenerator::_decideGoalRandomly(ODNode* start)
 {
-    ODNode* result = NULL;
-
-    // _defaultTrafficVolumeにもとづくルーレット選択
-    // Roulette selection based on _defaultTrafficVolume
-    /**
-     * @todo
-     * _defaultTrafficVolumeがすべてゼロの場合はこのアルゴリズムは無効．
-     * _rnd.uniform(0)で確実に落ちる．
-     */
-    int totalVolume = _totalDefaultGoalTrafficVolume;
-    if (!_excludesGoalNode(start) && getGoalLevel(start) >= 0
-        && getGoalLevel(start) < 3)
+    ODNode* result = nullptr;
+    int totalVolume = randomGoalWeight(start);
+    if (!totalVolume)
     {
-        totalVolume -= _defaultTrafficVolume[getGoalLevel(start)];
+        return nullptr;
     }
-
     unsigned int residual = _rng.uniform(totalVolume);
     for (auto itr : _roadMap->odNodes())
     {
         if (itr == start || _excludesGoalNode(itr) || getGoalLevel(itr) < 0
-            || getGoalLevel(itr) >= 3)
+            || getGoalLevel(itr) >= 3 || !_defaultTrafficVolume[getGoalLevel(itr)])
         {
             continue;
         }
@@ -1128,6 +1151,7 @@ void VehicleGenerator::_convertGateIds2Gates(
         if (!gate)
         {
             cerr << "ERROR: gate id (" << itr << ") is not found." << endl;
+            exit(EXIT_FAILURE);
         }
         result_gates.emplace_back(gate);
     }

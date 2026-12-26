@@ -27,6 +27,5 @@ Follow the [build instructions](../README.md) and check from the build directory
 - #98 は定時・一般・既定・グループ発生表で未定義EVを計算前に拒否すること、定義済みEVの到着時SoCが有限であること、通常車の代替諸元の警告を確認します。
 - #98 checks rejection of undefined EVs before stepping in fixed, ordinary, default and grouped tables, finite arrival SoC for registered EVs, and conventional fallback warnings.
 
-`test_known_*` は現在の制約を確認する試験です。起点エラーの判定が発生時点まで遅れること（#99）を確認します。修正後に試験が失敗したら、意図した診断と失敗時点を確認して通常の回帰試験に変更してください。
-
-`test_known_*` captures current gaps. It checks for late origin rejection (#99). When a fix changes a test result, verify the intended diagnostic and failure stage and convert the case to an ordinary regression test.
+- #99 は発生表とODグループの参照と重みを計算開始前に検査します。Data3・Data5 の旧不正行は一時コピーで再現し、同梱の正常例は `manual-samples` で実行します。
+- #99 checks demand references, OD groups and weights before stepping. Historical invalid Data3 and Data5 rows are recreated in temporary copies. `manual-samples` runs the valid bundled examples.

@@ -162,22 +162,18 @@ private:
      */
     double _str2volume(std::string str) const;
 
-    /**
-     * @~japanese トークンから経由地を得る
-     *
-     * posOrigin，posDestinationはvectorにおける出発地と目的地の位置，
-     * posMidGatesは途中経由地の位置を示す
-     *
-     * @~english  get gates from token
-     *
-     * posOrigin, posDestination are positions of origin and destination
-     * in the vector, posMidGates are positions of intermediate gates
-     */
-    void _getGates(
-        std::vector<std::string>* result_gates,
-        std::vector<std::string>* tokens, unsigned int posOrigin,
-        unsigned int posDestination, unsigned int posNumGates,
-        unsigned int posMidGates) const;
+    // 発生表・グループ定義で共通の、有効方向を持つ OD 端点の検査。
+    // Require OD endpoints with usable lanes in both input formats.
+    ODNode* _checkedEndpoint(
+        const std::string& file, std::size_t line,
+        const std::string& value, bool origin);
+
+    // グループを解決し、経由地を含む順序付き ID 列を検証する。
+    // Check typed groups and build the ordered list of gate IDs.
+    bool _readGates(
+        const std::string& file, std::size_t line, GeneratingTableType type,
+        const std::vector<std::string>& tokens, GeneratingTableCell* cell,
+        std::vector<std::string>& gates);
 
     ///@}
 

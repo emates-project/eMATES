@@ -86,10 +86,16 @@ With `FLAG_INPUT_SIGNAL` off, all nodes are unsignalized. Otherwise the solver s
 
 Use an origin O, a destination D, the vehicle type and a count k followed by exactly k intermediate nodes. Always include k, even when zero. Use `******` in a regular destination field for a random destination.
 
+発生表を読み込むと、起点は流出車線のあるODノード、終点は流入車線のあるODノード、経由地は道路網に存在する交差点かどうかを検査します。グループ発生の `N` は個別の地点を示し、目的地側の `N,******` ではランダムに選びます。入力時に見つかった参照エラーはファイル名・行番号・項目・値とともに列挙し、計算開始前に終了します。
+
+On loading each table, the solver checks that origins have an outgoing lane and destinations an incoming lane at OD nodes. Waypoints must be intersections in the network. In grouped demand, `N` denotes an individual node and `N,******` requests a random destination. The solver lists reference errors with the file, line, field and value and stops before simulation.
+
 - `kind` は `O`（出発）、`D`（到着）、`OD`（両方）です。グループの構成行は `O`・`D` なら端点番号1つ、`OD` なら `origin,destination` の対です。グループ発生では `G` の側をグループ番号とします。ペアの場合は両モードを `P` とし、同じペアグループ番号を両側に書きます。選択には出発側の番号を使います。
 - Use `O` for origins, `D` for destinations and `OD` for both. Group members are single endpoint IDs for `O` or `D` and `origin,destination` pairs for `OD`. In grouped demand, use `G` on each grouped side. For paired demand put `P` and the same pair group ID on both sides. Selection uses the origin field.
 - グループに登録できるのは指定方向に通行可能なOD端点です。抽選の重みは単独ならその端点の標準発生交通量、ペアなら両端の標準発生交通量の幾何平均です。
 - Group members must be OD endpoints with lanes in the required direction. Selection weights use the default traffic volume of a single endpoint or the geometric mean of both endpoints' volumes for a pair.
+- グループIDは同じ種別内で一意にし、宣言した正の件数と構成行数を一致させます。グループの合計重みとランダム目的地の候補の合計重みは 1 以上、`INT_MAX` 以下にします。ランダム目的地の候補には出発点自身と除外指定した終点を含めません。
+- Group IDs must be unique within a kind. Provide the declared positive number of members. Total weights for groups and random destination draws must be between 1 and `INT_MAX` inclusive. Random destinations exclude the origin itself and excluded destinations.
 - `FLAG_INPUT_VEHICLE` が有効なら、4表の需要は加算されます。`TABLED_OD_FACTOR` は時間交通量に掛かります。固定発生には掛かりません。換算後に 0.001 台/h 未満の行からは発生しません。等間隔発生は半間隔後から、通常は指数分布の間隔で発生し、終了時刻ちょうどの予定も含みます。実際の生成は予定時刻に達した最初のステップです。
 - With `FLAG_INPUT_VEHICLE` enabled, demand from the four tables adds up. `TABLED_OD_FACTOR` scales hourly rates and leaves fixed rows unchanged. Rates below 0.001 vehicles/h after scaling produce no events. Equal intervals start after half a gap. Otherwise gaps are exponential. Schedules include an event exactly at the end time. Generation occurs on the first step reaching the scheduled time.
 - `FLAG_GEN_RAND_VEHICLE` は独立で既定は有効です。通常・追加の両表に登場しない発生可能な起点に、0〜86,400,000 ms の需要を補います（乗用車90%、トラック10%）。固定・グループ表だけではこれを抑止できません。指定車両だけを走らせる場合は無効にします。

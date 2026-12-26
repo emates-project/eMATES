@@ -17,6 +17,7 @@
 #include <AmuStringOperator.hpp>
 #include <cassert>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -46,6 +47,20 @@ namespace
         }
         return false;
     }
+
+    // formatId は長過ぎる ID を切り詰めるので、変換前に確認する。
+    // Reject malformed IDs before formatId can truncate them.
+    bool validId(const string& value, size_t width)
+    {
+        return !value.empty() && value.size() <= width
+               && value.find_first_not_of("0123456789") == string::npos;
+    }
+
+    bool readCount(const string& token, int& count)
+    {
+        istringstream input(token);
+        return (input >> count) && input.eof() && count >= 0;
+    }
 }
 
 void VehicleGeneratorBuilder::_reportInputError(
@@ -66,15 +81,22 @@ VehicleGenerator* VehicleGeneratorBuilder::buildVehicleGenerator()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 標準的な発生交通量(単路ごと, 台/h) を設定する
     // Set standard generation volume (per section, /h)
-    _generator->setDefaultTrafficVolume(
-        0, static_cast<int>(AppMates::getGVManager().getNumeric(
-               "DEFAULT_TRAFFIC_VOLUME_WIDE")));
-    _generator->setDefaultTrafficVolume(
-        1, static_cast<int>(AppMates::getGVManager().getNumeric(
-               "DEFAULT_TRAFFIC_VOLUME_NORMAL")));
-    _generator->setDefaultTrafficVolume(
-        2, static_cast<int>(AppMates::getGVManager().getNumeric(
-               "DEFAULT_TRAFFIC_VOLUME_NARROW")));
+    const char* names[] = {"DEFAULT_TRAFFIC_VOLUME_WIDE",
+                           "DEFAULT_TRAFFIC_VOLUME_NORMAL",
+                           "DEFAULT_TRAFFIC_VOLUME_NARROW"};
+    for (unsigned int level = 0; level < 3; ++level)
+    {
+        double value = AppMates::getGVManager().getNumeric(names[level]);
+        if (!isfinite(value) || value < 0 || value > INT_MAX)
+        {
+            cerr << "ERROR: " << names[level] << "=" << value
+                 << ": expected finite nonnegative traffic volume in int range"
+                 << endl;
+            _hasInputErrors = true;
+            value = 0;
+        }
+        _generator->setDefaultTrafficVolume(level, static_cast<int>(value));
+    }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     /*
@@ -102,18 +124,19 @@ VehicleGenerator* VehicleGeneratorBuilder::buildVehicleGenerator()
     {
         _setUpGeneratingTables();
     }
+
+    // 明示的な発生表が正しい場合に限り、不足する需要を補う。
+    // Only fill gaps in demand after validating the explicit tables.
+    if (!_hasInputErrors
+        && AppMates::getGVManager().getFlag("FLAG_GEN_RAND_VEHICLE"))
+    {
+        _setUpRandomGeneratingTable();
+    }
     if (_hasInputErrors)
     {
         delete _generator;
         _generator = nullptr;
         return nullptr;
-    }
-
-    // 車両発生が定義されていない交差点のテーブルの作成
-    // Define generation table for intersections without specification
-    if (AppMates::getGVManager().getFlag("FLAG_GEN_RAND_VEHICLE"))
-    {
-        _setUpRandomGeneratingTable();
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -260,158 +283,100 @@ void VehicleGeneratorBuilder::_readODGroupFile()
     }
     amu::msg::status(cout, ss.str());
 
-    // 行を越え状態を保持する必要がある
-    // Need to keep state across lines
-    ODNodeGroup* group;
+    size_t lineNumber = 0, header = 0;
+    string line;
+    vector<string> tokens;
+    ODNodeGroup* group = nullptr;
     GroupingType mode = GroupingType::NONE;
-    int          numMembers;
+    int remaining = 0;
 
-    while (fin.good())
+    // 次のヘッダー又は EOF に達した時点で前のグループを検査する。
+    // Finalize the previous group on a new header and also at EOF.
+    auto finishGroup = [&]() {
+        if (!group) return;
+        if (remaining)
+        {
+            _reportInputError(fname, header, "group", group->id(),
+                              "missing " + to_string(remaining) + " member(s)");
+        }
+        if (!group->hasUsableWeight())
+        {
+            _reportInputError(fname, header, "group", group->id(),
+                              "no usable selection weight (expected 1..INT_MAX)");
+        }
+        group = nullptr;
+    };
+
+    while (readGenerationRow(fin, lineNumber, line, tokens))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
+        if (tokens.size() == 3)
         {
-            break;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        /* グループタイプの指定
-         *   第1カラムはO, D, ODのいずれか，第2カラムはグループID，
-         *   第3カラムはグループメンバの個数
-         *
-         * Group type specification
-         *   1st column is "O", "D" or "OD", 2nd column is group ID,
-         *   and 3rd column is number of group members
-         */
-        if (tokens.size() == 3
-            && (tokens[0] == "O" || tokens[0] == "D"
-                || tokens[0] == "OD"))
-        {
-            string groupId
-                = formatId(tokens[1], NUM_FIGURE_FOR_OD_GROUP);
-            group = new ODNodeGroup(groupId);
-            if (tokens[0] == "O")
-            {
-                mode = GroupingType::START;
-            }
-            else if (tokens[0] == "D")
-            {
-                mode = GroupingType::GOAL;
-            }
+            finishGroup();
+            header = lineNumber;
+            if (tokens[0] == "O") mode = GroupingType::START;
+            else if (tokens[0] == "D") mode = GroupingType::GOAL;
+            else if (tokens[0] == "OD") mode = GroupingType::PAIR;
             else
             {
-                mode = GroupingType::PAIR;
+                _reportInputError(fname, header, "kind", tokens[0],
+                                  "expected O, D or OD");
+                continue;
             }
+            if (!validId(tokens[1], NUM_FIGURE_FOR_OD_GROUP))
+            {
+                _reportInputError(fname, header, "group", tokens[1],
+                                  "invalid group ID");
+                continue;
+            }
+            string id = formatId(tokens[1], NUM_FIGURE_FOR_OD_GROUP);
+            if (_generator->odGroup(mode, id))
+            {
+                _reportInputError(fname, header, "group", tokens[1],
+                                  "duplicate group of kind " + tokens[0]);
+                continue;
+            }
+            if (!readCount(tokens[2], remaining) || !remaining)
+            {
+                _reportInputError(fname, header, "memberCount", tokens[2],
+                                  "expected a positive member count");
+                continue;
+            }
+            group = new ODNodeGroup(id);
             _generator->addODGroup(mode, group);
-            numMembers = stoi(tokens[2]);
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // STARTまたはGOALグループに含まれるODNodeの指定
-        // Specifying ODNodes included in START or GOAL Groups
-        else if (
-            (mode == GroupingType::START || mode == GroupingType::GOAL)
-            && tokens.size() == 1 && numMembers > 0)
-        {
-            numMembers--;
-            string id
-                = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
-            ODNode* node
-                = dynamic_cast<ODNode*>(_roadMap->intersection(id));
-            if (!node)
-            {
-                cerr << "ERROR: non ODNode[" << id
-                     << "] cannot be added to OD group." << endl;
-                continue;
-            }
-
-            int level = -1;
-            if (mode == GroupingType::START)
-            {
-                level = _generator->getStartLevel(node);
-            }
-            else
-            {
-                level = _generator->getGoalLevel(node);
-            }
-            if (level == -1)
-            {
-                cerr << "ERROR: origin node[" << id << "] not found"
-                     << endl;
-                continue;
-            }
-            group->addODSolo(
-                node, _generator->defaultTrafficVolume(level));
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // ODNodeのペアを指定する
-        // Specifying pair of ODNodes
-        else if (
-            mode == GroupingType::PAIR && tokens.size() == 2
-            && numMembers > 0)
-        {
-            numMembers--;
-            string ids
-                = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
-            string idg
-                = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
-            ODNode* nodes
-                = dynamic_cast<ODNode*>(_roadMap->intersection(ids));
-            ODNode* nodeg
-                = dynamic_cast<ODNode*>(_roadMap->intersection(idg));
-            if (!nodes || !nodeg)
-            {
-                if (!nodes)
-                {
-                    cerr << "ERROR: non ODNode[" << ids
-                         << "] cannot be added to OD group." << endl;
-                }
-                if (!nodeg)
-                {
-                    cerr << "ERROR: non ODNode[" << idg
-                         << "] cannot be added to OD group." << endl;
-                }
-                continue;
-            }
-
-            int levels = _generator->getStartLevel(nodes);
-            int levelg = _generator->getGoalLevel(nodeg);
-            if (levels == -1 || levelg == -1)
-            {
-                if (levels == -1)
-                {
-                    cerr << "ERROR: origin node[" << ids
-                         << "] not found" << endl;
-                }
-                if (levelg == -1)
-                {
-                    cerr << "ERROR: destination node[" << idg
-                         << "] not found" << endl;
-                }
-                continue;
-            }
-
-            double weight = sqrt(
-                _generator->defaultTrafficVolume(levels)
-                * _generator->defaultTrafficVolume(levelg));
-            group->addODPair(nodes, nodeg, weight);
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        else
-        {
-            cerr << "WARNING: invalid ODNode grouping format - " << line
-                 << endl;
-            group      = nullptr;
-            mode       = GroupingType::NONE;
-            numMembers = 0;
             continue;
         }
+
+        const bool pair = mode == GroupingType::PAIR;
+        if (!group || remaining == 0 || tokens.size() != (pair ? 2u : 1u))
+        {
+            _reportInputError(fname, lineNumber, "member", line,
+                              "unexpected OD group member");
+            continue;
+        }
+        --remaining;
+        ODNode* first = _checkedEndpoint(
+            fname, lineNumber, tokens[0], mode != GroupingType::GOAL);
+        if (pair)
+        {
+            ODNode* goal = _checkedEndpoint(fname, lineNumber, tokens[1], false);
+            if (!first || !goal) continue;
+            // 整数積のオーバーフローを避ける。
+            // Multiply in double precision to avoid integer overflow.
+            double startWeight = _generator->defaultTrafficVolume(
+                _generator->getStartLevel(first));
+            double goalWeight = _generator->defaultTrafficVolume(
+                _generator->getGoalLevel(goal));
+            group->addODPair(first, goal, sqrt(startWeight * goalWeight));
+        }
+        else if (first)
+        {
+            int level = mode == GroupingType::START
+                      ? _generator->getStartLevel(first)
+                      : _generator->getGoalLevel(first);
+            group->addODSolo(first, _generator->defaultTrafficVolume(level));
+        }
     }
+    finishGroup();
     fin.close();
 
     ss << "done";
@@ -503,6 +468,13 @@ void VehicleGeneratorBuilder::_setUpRandomGeneratingTable()
 
         if (validGTCells.empty())
         {
+            if (volume > 0 && !_generator->randomGoalWeight(itr))
+            {
+                cerr << "ERROR: random demand origin=" << itr->id()
+                     << ": no usable destination weight" << endl;
+                _hasInputErrors = true;
+                continue;
+            }
             /*
              * 有効なGeneratingTableCellが見つからなかった場合，常に
              * デフォルト交通量を適用．うち90%を普通車(PASSENGER)，
@@ -733,26 +705,13 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
     while (readGenerationRow(fin, lineNumber, line, tokens))
     {
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if ((type == GeneratingTableType::NORMAL && tokens.size() < 6)
-            || (type == GeneratingTableType::DEFAULT
-                && tokens.size() < 6)
-            || (type == GeneratingTableType::FIXED && tokens.size() < 4)
-            || (type == GeneratingTableType::GROUP
-                && tokens.size() < 8))
+        vector<string> gates;
+        GeneratingTableCell* cell = new GeneratingTableCell(_numCells++);
+        if (!_readGates(fname, lineNumber, type, tokens, cell, gates))
         {
-            cerr << "WARNING: invalid vehicle GeneratingTable[type="
-                 << toUnderlying(type) << "] format" << endl;
+            delete cell;
             continue;
         }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        GeneratingTableCell* cell = new GeneratingTableCell(_numCells);
-        _numCells++;
-        vector<string> gates;
         bool           setValueResult = false;
 
         if (type == GeneratingTableType::NORMAL
@@ -768,7 +727,6 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
              * [6]  経由地の数      number of gates
              * [7+] 経由地IDの列挙  list of gate IDs
              */
-            _getGates(&gates, &tokens, 2, 3, 6, 7);
             setValueResult = cell->setValues(
                 stoul(tokens[0]), stoul(tokens[1]),
                 _str2volume(tokens[4]), VehicleType(tokens[5]), gates);
@@ -787,7 +745,6 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
              * [4]  経由地の数      number of gates
              * [5+] 経由地IDの列挙  list of gate IDs
              */
-            _getGates(&gates, &tokens, 1, 2, 4, 5);
             setValueResult = cell->setValues(
                 stoul(tokens[0]), stoul(tokens[0]), 1,
                 VehicleType(tokens[3]), gates);
@@ -806,25 +763,9 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
              * [8]  経由地の数              number of gates
              * [9+] 経由地IDの列挙          list of gate IDs
              */
-            _getGates(&gates, &tokens, 3, 5, 8, 9);
             setValueResult = cell->setValues(
                 stoul(tokens[0]), stoul(tokens[1]),
                 _str2volume(tokens[6]), VehicleType(tokens[7]), gates);
-            if (tokens[2] == "P" || tokens[2] == "p")
-            {
-                cell->setHasPairedODs(true);
-            }
-            else
-            {
-                if (tokens[2] == "G" || tokens[2] == "g")
-                {
-                    cell->setHasGroupedOrigins(true);
-                }
-                if (tokens[4] == "G" || tokens[4] == "g")
-                {
-                    cell->setHasGroupedDestinations(true);
-                }
-            }
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -874,38 +815,141 @@ double VehicleGeneratorBuilder::_str2volume(string str) const
 }
 
 //======================================================================
-void VehicleGeneratorBuilder::_getGates(
-    vector<string>* result_gates, vector<string>* tokens,
-    unsigned int posOrigin, unsigned int posDestination,
-    unsigned int posNumGates, unsigned int posMidGates) const
+ODNode* VehicleGeneratorBuilder::_checkedEndpoint(
+    const string& file, size_t line, const string& value, bool origin)
 {
-    assert(
-        posOrigin < tokens->size() && posDestination < tokens->size()
-        && posNumGates < tokens->size());
-    result_gates->clear();
-
-    // origin
-    result_gates->push_back(
-        formatId((*tokens)[posOrigin], NUM_FIGURE_FOR_INTERSECTION));
-
-    // mid gates
-    int numGates = stoi((*tokens)[posNumGates]);
-    if (numGates > 0)
+    ODNode* node = nullptr;
+    if (validId(value, NUM_FIGURE_FOR_INTERSECTION))
     {
-        for (unsigned int i = posMidGates; i < (*tokens).size(); i++)
+        node = dynamic_cast<ODNode*>(_roadMap->intersection(
+            formatId(value, NUM_FIGURE_FOR_INTERSECTION)));
+    }
+    if (!node || (origin ? _generator->getStartLevel(node)
+                         : _generator->getGoalLevel(node)) < 0)
+    {
+        _reportInputError(file, line, origin ? "origin" : "destination", value,
+                          origin ? "expected an OD node with an outgoing lane"
+                                 : "expected an OD node with an incoming lane");
+        return nullptr;
+    }
+    return node;
+}
+
+//======================================================================
+bool VehicleGeneratorBuilder::_readGates(
+    const string& file, size_t line, GeneratingTableType type,
+    const vector<string>& tokens, GeneratingTableCell* cell,
+    vector<string>& gates)
+{
+    const bool grouped = type == GeneratingTableType::GROUP;
+    const bool fixed   = type == GeneratingTableType::FIXED;
+    const size_t countColumn = grouped ? 8 : (fixed ? 4 : 6);
+    int count;
+    if (tokens.size() <= countColumn
+        || !readCount(tokens[countColumn], count)
+        || static_cast<size_t>(count) != tokens.size() - countColumn - 1)
+    {
+        _reportInputError(file, line, "waypointCount",
+                          tokens.size() > countColumn ? tokens[countColumn] : "<missing>",
+                          "expected a nonnegative count matching the waypoint list");
+        return false;
+    }
+
+    const string& start = tokens[grouped ? 3 : (fixed ? 1 : 2)];
+    const string& goal  = tokens[grouped ? 5 : (fixed ? 2 : 3)];
+    auto mode = [&](size_t col) {
+        if (!grouped || tokens[col] == "N" || tokens[col] == "n") return 'N';
+        if (tokens[col] == "G" || tokens[col] == "g") return 'G';
+        if (tokens[col] == "P" || tokens[col] == "p") return 'P';
+        _reportInputError(file, line, col == 2 ? "originMode" : "destinationMode",
+                          tokens[col], "expected N, G or P");
+        return 'N';
+    };
+    const char from = mode(2), to = mode(4);
+    auto lookup = [&](GroupingType kind, const string& field, const string& value) {
+        ODNodeGroup* group = nullptr;
+        if (validId(value, NUM_FIGURE_FOR_OD_GROUP))
         {
-            result_gates->push_back(
-                formatId((*tokens)[i], NUM_FIGURE_FOR_INTERSECTION));
+            group = _generator->odGroup(kind, formatId(value, NUM_FIGURE_FOR_OD_GROUP));
+        }
+        if (!group || !group->hasUsableWeight())
+        {
+            _reportInputError(file, line, field, value,
+                              "group missing, wrong kind or unusable weight");
+        }
+        return group;
+    };
+
+    // P は両端に同じグループを指定する。抽選自体は生成時まで行わない。
+    // Paired demand uses one group at both ends. Do not draw during validation.
+    if (from == 'P' || to == 'P')
+    {
+        cell->setHasPairedODs(true);
+        lookup(GroupingType::PAIR, "pair", start);
+        if (from != 'P' || to != 'P' || !validId(start, NUM_FIGURE_FOR_OD_GROUP)
+            || !validId(goal, NUM_FIGURE_FOR_OD_GROUP)
+            || formatId(start, NUM_FIGURE_FOR_OD_GROUP)
+                   != formatId(goal, NUM_FIGURE_FOR_OD_GROUP))
+        {
+            _reportInputError(file, line, "pair",
+                              tokens[2] + "," + start + "," + tokens[4] + "," + goal,
+                              "expected P on both sides with matching group IDs");
+        }
+    }
+    else
+    {
+        const bool random = to == 'N' && goal == "******";
+        auto checkRandom = [&](ODNode* node) {
+            if (random && node && !_generator->randomGoalWeight(node))
+            {
+                _reportInputError(file, line, "destination", goal,
+                                  "no usable destination weight from " + node->id());
+            }
+        };
+        if (from == 'G')
+        {
+            cell->setHasGroupedOrigins(true);
+            auto* group = lookup(GroupingType::START, "originGroup", start);
+            if (random && group)
+            {
+                for (auto member : group->solos())
+                {
+                    if (member->weight() > 0) checkRandom(member->node());
+                }
+            }
+        }
+        else
+        {
+            checkRandom(_checkedEndpoint(file, line, start, true));
+        }
+        if (to == 'G')
+        {
+            cell->setHasGroupedDestinations(true);
+            lookup(GroupingType::GOAL, "destinationGroup", goal);
+        }
+        else if (!random)
+        {
+            _checkedEndpoint(file, line, goal, false);
         }
     }
 
-    /* destination
-     *   "******"の場合もあるのでformatIdでなくformatIdExtを使う
-     *
-     * destination
-     *   Since there is a case of "******", use formatIdExt instead
-     *   of formatId
-     */
-    result_gates->push_back(formatIdExt(
-        (*tokens)[posDestination], NUM_FIGURE_FOR_INTERSECTION));
+    // エラーのある行も他の項目を検査する。入力不備時には生成器を返さない。
+    // Check the rest of the row even on errors. Setup discards the generator.
+    auto normalized = [](const string& value) {
+        return validId(value, NUM_FIGURE_FOR_INTERSECTION)
+                   ? formatId(value, NUM_FIGURE_FOR_INTERSECTION) : value;
+    };
+    gates.push_back(normalized(start));
+    for (size_t i = countColumn + 1; i < tokens.size(); ++i)
+    {
+        gates.push_back(normalized(tokens[i]));
+        if (!validId(tokens[i], NUM_FIGURE_FOR_INTERSECTION)
+            || !_roadMap->intersection(gates.back()))
+        {
+            _reportInputError(file, line, "waypoint[" + to_string(i - countColumn)
+                              + "]", tokens[i], "expected an intersection");
+        }
+    }
+    gates.push_back(normalized(goal));
+    return true;
 }
