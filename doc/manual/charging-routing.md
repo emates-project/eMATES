@@ -63,6 +63,10 @@ For both station types, optional columns 7 and 8 of `csList.txt` specify power b
 
 ## 急速充電施設の通過設定 / Fast-station passage
 
+`csList.txt` の施設IDには、道路網に存在する交差点を1回だけ指定します。`19` と `000019` は同じIDです。普通CSは1方向の道路端、急速CSは異なる2方向に接続した地点に配置します。隣接関係は双方に記載します。3方向以上の交差点には配置できません。未登録ID、重複、接続形状の不備は計算開始前にエラーとなります。
+
+List each station once in `csList.txt` using an existing intersection ID. `19` and `000019` denote the same ID. Place a normal station at a one-neighbor endpoint and a fast station at a node with two distinct neighbors. List each adjacency on both sides. Junctions with three or more neighbors are unsupported. Unknown IDs, duplicates and invalid station topologies stop setup before simulation.
+
 `csList.txt` の行ごとに、急速CSで充電しない車両の通過条件を指定できます。従来の3列は `AUTO` と同じです。従来の固定加算は廃止したため、同じ入力でも経路選択が変わる場合があります。
 
 Set the through policy for each fast station in `csList.txt`. Three-column rows use `AUTO`. Removing the former fixed penalty can change routes even with unchanged input.

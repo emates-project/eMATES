@@ -52,7 +52,7 @@ namespace
 {
     using PassagePolicy = CSNodeBase::PassagePolicy;
 
-    [[noreturn]] void invalidCS(size_t line, const string& id, const char* reason)
+    [[noreturn]] void invalidCS(size_t line, const string& id, const string& reason)
     {
         cerr << "ERROR: invalid CS list format in "
              << AppMates::getGVManager().getString("CS_LIST_FILE")
@@ -212,21 +212,24 @@ bool IntersectionBuildDirector::_generateCSList()
             invalidCS(lineNumber, id, "forbidden passage requires zero metres and seconds");
         }
         const auto key = formatId(id, NUM_FIGURE_FOR_INTERSECTION);
-        const auto previous = _csList.find(key);
-        if (previous != _csList.end()
-            && (record.policy != previous->second.policy
-                || record.passageMetres != previous->second.passageMetres
-                || record.passageSeconds != previous->second.passageSeconds))
+        const auto inserted = _csList.emplace(key, record);
+        if (!inserted.second)
         {
-            invalidCS(lineNumber, id, "conflicting passage policies for the same station");
+            const auto& first = inserted.first->second;
+            string reason = "duplicate station ID " + key + ", first registered on line "
+                            + to_string(first.lineNumber);
+            if (record.policy != first.policy
+                || record.passageMetres != first.passageMetres
+                || record.passageSeconds != first.passageSeconds)
+            {
+                reason += ", conflicting passage policies";
+            }
+            if (record.powerBasis != first.powerBasis || record.efficiency != first.efficiency)
+            {
+                reason += ", conflicting charging settings";
+            }
+            invalidCS(lineNumber, id, reason);
         }
-        if (previous != _csList.end()
-            && (record.powerBasis != previous->second.powerBasis
-                || record.efficiency != previous->second.efficiency))
-        {
-            invalidCS(lineNumber, id, "conflicting charging settings for the same station");
-        }
-        _csList[key] = record;
     }
     fin.close();
     return true;
@@ -259,7 +262,7 @@ bool IntersectionBuildDirector::_generateIntersections()
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
-        if (tokens.size() < 3)
+        if (tokens.size() < 2)
         {
             cerr << "ERROR: invalid road network format - " << line << endl;
             exit(EXIT_FAILURE);
@@ -288,10 +291,33 @@ bool IntersectionBuildDirector::_generateIntersections()
         // Builderに交差点を生成させる
         // Let Builder generate intersection
         string               fmtId = formatId(id, NUM_FIGURE_FOR_INTERSECTION);
+        const auto station = _csList.find(fmtId);
+        const size_t degree = tokens.size() - 2;
+        if (station != _csList.end())
+        {
+            // 普通CSは1方向、急速CSは2方向。交差点を生成する前に確認する。
+            // Check the station shape before constructing the intersection.
+            if ((degree != 1 && degree != 2) || type.size() != 2 * degree)
+            {
+                invalidCS(station->second.lineNumber, fmtId,
+                          "unsupported station topology: degree=" + to_string(degree)
+                          + ", type=" + type + ", expected 1 (normal) or 2 (fast) "
+                            "neighbors with matching lane counts");
+            }
+            if (_roadMap->intersection(fmtId))
+            {
+                invalidCS(station->second.lineNumber, fmtId, "duplicate station ID in " + fname);
+            }
+        }
+        else if (degree == 0)
+        {
+            cerr << "ERROR: invalid road network format - " << line << endl;
+            exit(EXIT_FAILURE);
+        }
         IntersectionBuilder* builder;
         if (type.size() == 2)
         {
-          if (_csList.count(fmtId) == 0)
+          if (station == _csList.end())
           {
             // typeが2桁の場合はODNodeが生成される
             // ODNode will be generated if type is 2 digits
@@ -305,7 +331,7 @@ bool IntersectionBuildDirector::_generateIntersections()
         }
         else
         {
-          if (_csList.count(fmtId) == 0)
+          if (station == _csList.end())
           {
             // 通常の交差点
             // Standard intersection
@@ -323,9 +349,9 @@ bool IntersectionBuildDirector::_generateIntersections()
         // 普通CSは終点専用のため、既定以外の通過設定を受け付けない。
         // A normal station is a destination and accepts only the defaults.
         CSNodeBase* cs = dynamic_cast<CSNodeBase*>(inter);
-        if (cs && _csList.count(fmtId) > 0)
+        if (cs && station != _csList.end())
         {
-            const auto& record = _csList.at(fmtId);
+            const auto& record = station->second;
             if (dynamic_cast<CSNodeNormal*>(cs)
                 && (record.policy != PassagePolicy::Auto
                     || record.passageMetres != 0 || record.passageSeconds != 0))
@@ -342,6 +368,14 @@ bool IntersectionBuildDirector::_generateIntersections()
         _roadMapBuilder->addIntersectionBuilder(fmtId, builder);
     }
     fin.close();
+
+    for (const auto& station : _csList)
+    {
+        if (!_roadMap->intersection(station.first))
+        {
+            invalidCS(station.second.lineNumber, station.first, "unknown station ID in " + fname);
+        }
+    }
 
     // サブコンテナにコピー
     // Copy to subcontainer
@@ -413,12 +447,20 @@ bool IntersectionBuildDirector::_setAdjacentIntersections()
 
         // 隣接交差点のポインタを設定する
         // Set pointers for adjacent intersections
+        const auto station = _csList.find(thisFmtId);
         for (unsigned int i = 2; i < tokens.size(); i++)
         {
             string thatFmtId = formatId(tokens[i], NUM_FIGURE_FOR_INTERSECTION);
             IntersectionBuilder* nextBuilder
                 = _roadMapBuilder->intersectionBuilder(thatFmtId);
-            Intersection* nextInter = nextBuilder->intersection();
+            Intersection* nextInter = nextBuilder ? nextBuilder->intersection() : nullptr;
+            if (station != _csList.end()
+                && (!nextInter || nextInter == inter || inter->direction(nextInter) >= 0))
+            {
+                invalidCS(station->second.lineNumber, thisFmtId,
+                          "invalid neighbor " + thatFmtId + ", degree=" + to_string(tokens.size() - 2)
+                          + ", expected distinct adjacent intersections");
+            }
             if (!nextInter)
             {
                 cerr << "ERROR: next Intersection[" << thatFmtId
@@ -734,13 +776,33 @@ bool IntersectionBuildDirector::_setCSDeadend()
       return true;
     }
 
-    for (CSNodeBase* cs : _roadMap->csNodesFast())
+    for (CSNodeBase* cs : _roadMap->csNodes())
     {
-        bool deadend = cs->next(0)->numNexts() == 1 || cs->next(1)->numNexts() == 1;
+        const auto line = _csList.at(cs->id()).lineNumber;
+        const bool normal = dynamic_cast<CSNodeNormal*>(cs) != nullptr;
+        if (cs->numNexts() != (normal ? 1 : 2))
+        {
+            invalidCS(line, cs->id(), "invalid station degree=" + to_string(cs->numNexts()));
+        }
+        bool deadend = false;
+        for (int i = 0; i < cs->numNexts(); ++i)
+        {
+            const auto* neighbor = cs->next(i);
+            if (neighbor->direction(cs) < 0)
+            {
+                invalidCS(line, cs->id(), "missing reverse adjacency at " + neighbor->id()
+                          + ", degree=" + to_string(cs->numNexts()));
+            }
+            deadend = deadend || neighbor->numNexts() == 1;
+        }
+        if (normal)
+        {
+            continue;
+        }
         cs->setDeadend(deadend);
         if (!cs->allowsPassage() && (cs->passageMetres() != 0 || cs->passageSeconds() != 0))
         {
-            invalidCS(_csList.at(cs->id()).lineNumber, cs->id(),
+            invalidCS(line, cs->id(),
                       "AUTO forbids passage at a dead end and requires zero metres and seconds");
         }
     }
