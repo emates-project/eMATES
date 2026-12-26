@@ -10,7 +10,6 @@
 #include "SignalColor.hpp"
 #include <AmuConverter.hpp>
 #include <algorithm>
-#include <cassert>
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
@@ -65,16 +64,7 @@ public:
     * @~japanese コピー代入演算子
     * @~english  Copy assignment operator
     */
-    SignalAspect& operator=(const SignalAspect& other)
-    {
-        _states.clear();
-        _states.resize(other._states.size());
-        for (unsigned int i = 0; i < other._states.size(); i++)
-        {
-            _states[i] = other._states[i];
-        }
-        return *this;
-    }
+    SignalAspect& operator=(const SignalAspect& other) = default;
 
     /**
      * @~japanese 現示情報が準備できたかどうか
@@ -116,21 +106,6 @@ private:
         return true;
     }
 
-    /**
-     * @~japanese @p direction が信号のサイズとして有効かどうか
-     * @~english  Whether @p direction is valid signal size
-     */
-    bool _isValidDirection(const unsigned int direction) const
-    {
-        if (direction > _states.size())
-        {
-            std::cerr << "ERROR: signal direction(" << direction
-                      << ") is invalid" << std::endl;
-            exit(EXIT_FAILURE);
-        }
-        return true;
-    }
-
     //==========================================================================
 private:
     /**
@@ -153,20 +128,17 @@ public:
 
     SignalColor::MainState mainColor(const int direction) const
     {
-        assert(_isValidDirection(direction));
-        return _states[direction].main;
+        return colors(direction).main;
     }
 
     SignalColor::SubState subColor(const int direction) const
     {
-        assert(_isValidDirection(direction));
-        return _states[direction].sub;
+        return colors(direction).sub;
     }
 
     SignalColor::WalkerState walkerColor(const int direction) const
     {
-        assert(_isValidDirection(direction));
-        return _states[direction].walker;
+        return colors(direction).walker;
     }
 
     /**
@@ -178,7 +150,12 @@ public:
      */
     const State& colors(const int direction) const
     {
-        assert(_isValidDirection(direction));
+        if (direction < 0 || direction >= numDirections())
+        {
+            std::cerr << "ERROR: signal direction(" << direction
+                      << ") is invalid" << std::endl;
+            std::exit(EXIT_FAILURE);
+        }
         return _states[direction];
     }
 
