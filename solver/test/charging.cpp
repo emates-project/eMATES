@@ -112,8 +112,11 @@ namespace
         check.near(station.outPower(), 3, "command survives temporary cap");
         station.setOutPower(0);
         station.setRatingPower(6);
+        check.expect(!station.availableForCharging() && car.isChargingInCS(),
+                     "zero limit blocks selection but retains the connection");
         check.near(car.chargeStepJ(), 0, "explicit stop survives rating change");
         station.setOutPower(5);
+        check.expect(station.availableForCharging(), "normal station available after restart");
         check.near(car.chargeStepJ(), 500, "resume delivery (J)");
     }
 
@@ -302,6 +305,7 @@ namespace
     void waitAvailability(Checks& check)
     {
         auto unavailable = [&](CSNodeFast& station) {
+            check.expect(!station.availableForCharging(), "fast station unavailable");
             station.renewEstimatedWaitingTime();
             const double wait = station.estimatedWaitingTime();
             check.expect(std::isinf(wait) && wait > 0, "unavailable wait");
@@ -322,6 +326,7 @@ namespace
         station.setOutPower(0);
         unavailable(station);
         station.setOutPower(60);
+        check.expect(station.availableForCharging(), "fast station available after restart");
         checkWait(check, station, 60, "resumed");
         ports.second.addBatteryRemain(12 * joulesPerKWh);
         checkWait(check, station, 0, "over target");

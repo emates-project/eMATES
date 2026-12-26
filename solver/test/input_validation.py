@@ -71,6 +71,10 @@ class BatchInputTest(unittest.TestCase):
             (True, {}, "cannot open file", "csList.txt"),
             (True, dict(csList="3,2"), "csList.txt line 1 CS[3]", "expected id,capacity,kW"),
             (True, dict(csList="3,x,60"), "csList.txt line 1 CS[3]", "expected finite nonnegative"),
+            (True, dict(csList="3,-1,60"), "csList.txt line 1 CS[3]", "nonnegative integer"),
+            (True, dict(csList="3,2,-1"), "csList.txt line 1 CS[3]", "finite nonnegative"),
+            (True, dict(csList="3,2,nan"), "csList.txt line 1 CS[3]", "finite nonnegative"),
+            (True, dict(csList="3,2,inf"), "csList.txt line 1 CS[3]", "finite nonnegative"),
             (True, dict(csList="", vehicleFamily=EV_BASE),
              "vehicleFamily.txt:1:", "expected a finite positive nominal EV capacity"),
         )
@@ -149,9 +153,6 @@ class BatchInputTest(unittest.TestCase):
 
     # These cases describe current gaps. Promote each to a rejection/diagnostic
     # check when the corresponding issue is fixed. Never accept an arbitrary failure.
-    def test_known_station_diagnostic_gaps(self):
-        self.simulate(ev=True, csList="3,0,60")  # #79
-
     def test_known_undefined_ev_not_rejected_at_startup(self):
         # #98. The second request lies beyond the horizon. Exercise table validation
         # without constructing an EV from an undefined type's fallback properties.

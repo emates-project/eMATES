@@ -61,6 +61,12 @@ Use `8-1,200,800` for a 200 W base load and 800 W HVAC on type 8-1. Set `FLAG_OU
 
 For both station types, optional columns 7 and 8 of `csList.txt` specify power basis and efficiency. With `19,2,60,AUTO,0,0,AC,0.9` each port supplies 54 kW to the battery from 60 kW AC. Existing 3-, 4- and 6-field rows use battery-side power at unit efficiency. [Configuration and energy accounting](../ev-charging.md)
 
+### 休止中の施設 / Unavailable stations
+
+`csList.txt` で口数または定格出力を0にすると休止扱いになります。起動時に行番号・施設ID・口数・出力を報告し、すべての探索方式で給電先から除外します。普通CSが目的地なら無充電で到着できます。急速CSの道路通過には引き続き下記の通過条件を使います。運用中の出力上限を0にしても接続済みの車両は保持され、上限を戻すと給電を再開できます。
+
+Zero ports or zero rated power in `csList.txt` mark a station as unavailable. Startup reports its line, ID, port count and power. All strategies exclude it from charging visits. A normal station can still be reached as a destination without charging. A fast station retains its through policy. A temporary zero power limit keeps connected vehicles in place so charging can resume when the limit is lifted.
+
 ## 急速充電施設の通過設定 / Fast-station passage
 
 `csList.txt` の施設IDには、道路網に存在する交差点を1回だけ指定します。`19` と `000019` は同じIDです。普通CSは1方向の道路端、急速CSは異なる2方向に接続した地点に配置します。隣接関係は双方に記載します。3方向以上の交差点には配置できません。未登録ID、重複、接続形状の不備は計算開始前にエラーとなります。

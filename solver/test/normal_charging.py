@@ -71,19 +71,25 @@ class NormalChargingTest(unittest.TestCase):
         self.assertGreaterEqual(durations[0], 432000)
 
     def test_stopped_station(self):
-        for places, power, strategy, weight in (
-            (1, 0, "COST", 0), (1, 0, "SUM_COST", 1), (1, 0, "WAITING_SUM_COST", 0),
-            (1, 0, "EUCLID", 0), (0, 5, "COST", 0), (0, 5, "EUCLID", 0),
-        ):
-            with self.subTest(places=places, strategy=strategy):
-                row, log = run_case(places, power, strategy, weight)
-                self.assertEqual(len(row), 19, log)
-                self.assertEqual(row[13:15], ["000001", "000003"], row)
-                self.assertEqual(row[16], "")
-                self.assertLess(float(row[17]), 0.8)
-                score, = [line for line in log.splitlines() if line.startswith("search CS ")]
-                self.assertNotRegex(score, re.compile(r"\b(nan|inf)\b", re.I))
-                if strategy != "EUCLID":
+        for places, power in ((2, 0), (0, 5)):
+            for strategy in ("COST", "SUM_COST", "WAITING_SUM_COST", "EUCLID", "RANDOM"):
+                with self.subTest(places=places, strategy=strategy):
+                    row, log = run_case(places, power, strategy)
+                    self.assertEqual(len(row), 19, log)
+                    self.assertEqual(row[13:15], ["000001", "000003"], row)
+                    self.assertGreater(int(row[3]), 1000)
+                    self.assertEqual(row[5:8], ["0", "0", "0"])
+                    self.assertEqual(row[10:12], ["0", "0"])
+                    self.assertEqual(row[16], "")
+                    self.assertLess(float(row[17]), 0.8)
+                    self.assertIn("csList.txt line 1 CS[000003]: charging unavailable "
+                                  f"(capacity={places}, rated power={power} kW)", log)
+                    self.assertNotIn("entered CS Veh:", log)
+                    self.assertNotRegex(log, r"selected CS .* CS: 000003")
+                    # RANDOM only considers fast stations.
+                    if strategy != "RANDOM":
+                        self.assertIn("CS 000003 reason=unavailable", log)
+                    self.assertNotRegex(log, re.compile(r"search CS .*\b(nan|inf)\b", re.I))
                     self.assertIn("CS: nullpt", log)
 
 

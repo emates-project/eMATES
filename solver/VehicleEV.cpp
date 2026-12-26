@@ -271,6 +271,14 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     {
         return result;
     }
+    // 給電できない施設は全戦略で経路探索・抽選の前に除外する。
+    // Skip unusable service visits before route search or sampling in every strategy.
+    const auto* station = dynamic_cast<const CSNodeBase*>(target);
+    if (station && !station->availableForCharging())
+    {
+        result.status = ChargingRouteTrial::Status::Unavailable;
+        return result;
+    }
     auto gates = _globalRoute.gatesForChargingStop(front, target);
     if (gates.size() < 2)
     {
@@ -568,7 +576,7 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
 
     // 目標到達済みでも休止中の施設では給電できない。
     // A zero duration at the target does not imply an available port.
-    if (cs->capacity() <= 0 || cs->batteryPowerKW() <= 0)
+    if (!cs->availableForCharging())
     {
         return CSCost(MAX_COST);
     }

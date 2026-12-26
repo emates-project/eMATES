@@ -24,6 +24,6 @@ Follow the [build instructions](../README.md) and check from the build directory
 - `input-validation` では未知・重複CSや未対応の接続形状を計算前に拒否することを検査します。`station-access` は通過型急速CS、`station-policy` は道路端に隣接する急速CSを扱います。
 - `input-validation` checks that unknown and duplicate stations and unsupported station topologies fail during setup. `station-access` covers through stations and `station-policy` checks a station next to an endpoint.
 
-`test_known_*` は現在の制約を確認する試験です。休止CSの診断不足（#79）、未定義EVの発生予約の受理（#98）、発生時点まで遅れる起点エラー（#99）を区別します。#98 は未定義車種を生成せずに初期化時の検査だけを試すため、終了時刻より後に予約します。修正後に試験が失敗したら、意図した診断と失敗時点を確認して通常の回帰試験に変更してください。
+`test_known_*` は現在の制約を確認する試験です。未定義EVの発生予約の受理（#98）、発生時点まで遅れる起点エラー（#99）を区別します。#98 は未定義車種を生成せずに初期化時の検査だけを試すため、終了時刻より後に予約します。修正後に試験が失敗したら、意図した診断と失敗時点を確認して通常の回帰試験に変更してください。
 
-`test_known_*` captures current gaps. It distinguishes missing diagnostics for inactive stations (#79), acceptance of an undefined EV request (#98), and late origin rejection (#99). The undefined EV is scheduled beyond the horizon to test startup validation without constructing that vehicle. When a fix changes a test result, verify the intended diagnostic and failure stage and convert the case to an ordinary regression test.
+`test_known_*` captures current gaps. It distinguishes acceptance of an undefined EV request (#98), and late origin rejection (#99). The undefined EV is scheduled beyond the horizon to test startup validation without constructing that vehicle. When a fix changes a test result, verify the intended diagnostic and failure stage and convert the case to an ordinary regression test.
