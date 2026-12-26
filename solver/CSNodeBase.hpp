@@ -7,6 +7,7 @@
 
 #include "Charger.hpp"
 #include "ODNode.hpp"
+#include <cstddef>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -39,12 +40,17 @@ public:
     // Passage rules do not change the turnaround used by a charging vehicle.
     enum class PassagePolicy { Auto, Allow, Forbid };
 
-    void setPassagePolicy(PassagePolicy policy, double metres, double seconds)
+    void setPassagePolicy(PassagePolicy policy, double metres, double seconds,
+                          std::size_t sourceLine = 0)
     {
         _passagePolicy = policy;
         _passageMetres = metres;
         _passageSeconds = seconds;
+        _csListLine = sourceLine;
     }
+
+    PassagePolicy passagePolicy() const { return _passagePolicy; }
+    std::size_t csListLine() const { return _csListLine; }
 
     bool allowsPassage() const
     {
@@ -161,6 +167,7 @@ protected:
     // CSNodeFast のうち、2方向の道路に流入出できるものはfalse
     bool _deadend {false};
     PassagePolicy _passagePolicy {PassagePolicy::Auto};
+    std::size_t _csListLine {0};
     double _passageMetres {0};
     double _passageSeconds {0};
 

@@ -7,6 +7,7 @@
  */
 #include "VehicleGeneratorBuilder.hpp"
 #include "../AppMates.hpp"
+#include "../CSNodeFast.hpp"
 #include "../Config.hpp"
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
@@ -15,6 +16,7 @@
 #include "../VehicleTypeManager.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
+#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cmath>
@@ -76,6 +78,7 @@ void VehicleGeneratorBuilder::_reportInputError(
 VehicleGenerator* VehicleGeneratorBuilder::buildVehicleGenerator()
 {
     _hasInputErrors = false;
+    _reportedAccess.clear();
     _generator = new VehicleGenerator(_roadMap);
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -785,6 +788,10 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
                         property ? "expected EV properties" : "undefined EV type");
                 }
             }
+            if (!_hasInputErrors && cell->volume() > 0 && !_roadMap->csNodes().empty())
+            {
+                _checkStationAccess(fname, lineNumber, *cell);
+            }
             _generator->addGTCellToTable(type, cell);
         }
         else
@@ -805,6 +812,66 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
     ss << "done";
     amu::msg::status(cout, ss.str());
     return;
+}
+
+//======================================================================
+void VehicleGeneratorBuilder::_checkStationAccess(
+    const string& file, size_t line, const GeneratingTableCell& cell)
+{
+    // 検査済みの発着点・施設形状を使う。構内で発着するだけなら通過しない。
+    // Endpoints and station geometry are validated. Ending at the CS needs no passage.
+    using Ends = vector<const Intersection*>;
+    auto check = [&](const Intersection* endpoint, bool origin, const Ends& other) {
+        if (!endpoint || endpoint->numNexts() != 1) return;
+        auto* cs = dynamic_cast<const CSNodeFast*>(endpoint->next(0));
+        if (!cs || cs->allowsPassage()) return;
+        const int side = cs->direction(endpoint);
+        const int entry = origin ? side : 1 - side;
+        if (cs->numIn(entry) == 0 || cs->numOut(1 - entry) == 0) return;
+        if (cell.gates().size() == 2
+            && all_of(other.begin(), other.end(), [&](const Intersection* node) {
+                   return node == cs || node == endpoint;
+               })) return;
+        if (!_reportedAccess.emplace(endpoint->id(), origin).second) return;
+        cerr << "WARNING: " << file << ":" << line << ": "
+             << AppMates::getGVManager().getString("CS_LIST_FILE")
+             << " line " << cs->csListLine() << " CS[" << cs->id() << "] policy="
+             << (cs->passagePolicy() == CSNodeBase::PassagePolicy::Auto ? "AUTO" : "FORBID")
+             << " blocks non-charging passage: endpoint=" << endpoint->id()
+             << " direction=" << (origin ? "outbound" : "inbound") << endl;
+    };
+
+    // 抽選せず、正の重みを持つ候補だけを調べる。ペアの組合せを保つ。
+    // Inspect positive weights without drawing or mixing paired demand.
+    if (cell.hasPairedODs())
+    {
+        for (auto* pair : _generator->odGroup(GroupingType::PAIR, cell.origin())->pairs())
+        {
+            if (pair->weight() <= 0) continue;
+            check(pair->start(), true, {pair->goal()});
+            check(pair->goal(), false, {pair->start()});
+        }
+        return;
+    }
+    auto ends = [&](const string& id, bool grouped, GroupingType kind) {
+        Ends result;
+        if (!grouped)
+        {
+            result.push_back(id == "******" ? nullptr : _roadMap->intersection(id));
+        }
+        else
+        {
+            for (auto* member : _generator->odGroup(kind, id)->solos())
+            {
+                if (member->weight() > 0) result.push_back(member->node());
+            }
+        }
+        return result;
+    };
+    const Ends starts = ends(cell.origin(), cell.hasGroupedOrigins(), GroupingType::START);
+    const Ends goals = ends(cell.destination(), cell.hasGroupedDestinations(), GroupingType::GOAL);
+    for (auto* node : starts) check(node, true, goals);
+    for (auto* node : goals) check(node, false, starts);
 }
 
 //======================================================================

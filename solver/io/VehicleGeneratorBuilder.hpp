@@ -11,7 +11,9 @@
 #include "../VehicleGenerator.hpp"
 #include "../VehicleType.hpp"
 #include <cstddef>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 class RoadMap;
@@ -167,6 +169,12 @@ private:
     ODNode* _checkedEndpoint(
         const std::string& file, std::size_t line,
         const std::string& value, bool origin);
+
+    // 通過禁止の急速CSを経由する発着需要を方向別に診断する。
+    // Diagnose active demand behind a closed fast station by direction.
+    void _checkStationAccess(const std::string& file, std::size_t line,
+                             const GeneratingTableCell& cell);
+    std::set<std::pair<std::string, bool>> _reportedAccess;
 
     // グループを解決し、経由地を含む順序付き ID 列を検証する。
     // Check typed groups and build the ordered list of gate IDs.

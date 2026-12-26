@@ -479,7 +479,14 @@ void Vehicle::_setNewGoal()
         newGoal = _globalRoute.failedGoal(0);
     }
 
-    cout << "vehicle: " << _id << ", set new goal: " << newGoal->id() << endl;
+    if (newGoal != _globalRoute.goal())
+    {
+        // 初回の失敗先が元の目的地。観測出力の有無によらず保持される。
+        // The first failed goal preserves the request even without observations.
+        AppMates::getRouterManager().reportGoalChange(
+            _id, _globalRoute.start()->id(), _globalRoute.failedGoal(0)->id(),
+            _globalRoute.goal()->id(), newGoal->id());
+    }
     if (_routeObservation)
     {
         _routeObservation->changedGoal(_globalRoute.goal(), newGoal);

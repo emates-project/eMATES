@@ -281,6 +281,11 @@ public:
         return _odSolos;
     }
 
+    const std::vector<WeightedODPair*>& pairs() const
+    {
+        return _odPairs;
+    }
+
     ///@}
 };
 

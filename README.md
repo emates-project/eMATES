@@ -33,6 +33,24 @@ cmake --build build -j4
 
 Use `./build/solver/advmates-calc` in the quick start. From `build`, run `ctest -L manual --output-on-failure` to verify the sample data and documented examples, or `ctest --output-on-failure` for the entire [regression suite](solver/test/README.md).
 
+## 急速CSの先に発着点がある場合 / OD access through fast stations
+
+`csList.txt` の3列形式は `AUTO` です。例えば交差点16と端点10を急速CS 19だけが結ぶ場合、`19,2,60` は行き止まり型と判定され、非充電通過が禁止されます。発生表に端点10への需要があれば、経路観測が無効でも初期化時に次のように警告します。端点10から出る場合は `outbound` です。端点・方向ごとに最初に該当した発生表の行を表示します。
+
+Three columns in `csList.txt` imply `AUTO`. If fast station 19 is the only connection from junction 16 to endpoint 10, `19,2,60` classifies it as a dead end and prohibits non-charging passage. Demand for endpoint 10 produces a setup warning even with route observations off. Trips from 10 trigger `outbound`. The first matching demand row is reported per endpoint and direction.
+
+```text
+WARNING: fixedGenerateTable.txt:2: csList.txt line 3 CS[000019] policy=AUTO blocks non-charging passage: endpoint=000010 direction=inbound
+```
+
+通り抜け可能な構造なら `19,2,60,ALLOW` を指定します。`FORBID` は通過禁止を維持します。どちらも充電後の折返し条件を変えません。探索失敗で目的地が変わると `reason=no_route`、要求OD、変更前後の終点を表示し、同じ変更の繰り返しは終了時に集計します。`FLAG_STRICT_ROUTING=true` では目的地を変更せず終了コード1で停止します。
+
+Use `19,2,60,ALLOW` only where through traffic is possible. `FORBID` keeps the ban. Neither changes the turnaround after charging. A substitution reports `reason=no_route`, the requested OD and both old and new goals. Repeated changes are counted at shutdown. With `FLAG_STRICT_ROUTING=true`, the failed search stops the run with exit code 1 and preserves the goal.
+
+`FLAG_OUTPUT_ROUTE_OBSERVATIONS=true` で [経路観測 / Route observations](solver/route-observations.md) を有効にし、`routeObservations.csv` の `requested_goal`、`final_goal`、`actual_exit` を別々に確認します。要求ODの完了数や所要時間の比較は `status=exited` かつ `actual_exit=requested_goal` の走行に限ります。
+
+Enable `FLAG_OUTPUT_ROUTE_OBSERVATIONS=true` and check `requested_goal`, `final_goal` and `actual_exit` separately in `routeObservations.csv`. Count requested-OD completions and compare trip times only for `status=exited` with `actual_exit=requested_goal`.
+
 ## 旧資料とライセンス / Earlier manuals and licensing
 
 ADVENTURE_Mates / AdvMates をベースとしており、実行ファイルやソースに従来の名前が残っています。旧版のPDFは背景資料です。現行の入力形式とEV機能は上記のマニュアルを参照してください。

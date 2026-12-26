@@ -49,6 +49,38 @@ RouterManager::~RouterManager()
 }
 
 //==============================================================================
+void RouterManager::reportGoalChange(
+    const string& vehicle, const string& origin, const string& requested,
+    const string& previous, const string& replacement)
+{
+#pragma omp critical(out_critical)
+    {
+        if (++_goalChanges[{origin, requested, previous, replacement}] == 1)
+        {
+            cerr << "WARNING: set new goal: " << replacement << " vehicle=" << vehicle
+                 << " requested_origin=" << origin << " requested_goal=" << requested
+                 << " previous_goal=" << previous << " replacement_goal=" << replacement
+                 << " reason=no_route" << endl;
+        }
+    }
+}
+
+//==============================================================================
+void RouterManager::_finalizeInside()
+{
+    for (const auto& entry : _goalChanges)
+    {
+        if (entry.second <= 1) continue;
+        const auto& ids = entry.first;
+        cerr << "Repeated goal changes: requested_origin=" << ids[0]
+             << " requested_goal=" << ids[1] << " previous_goal=" << ids[2]
+             << " replacement_goal=" << ids[3] << " reason=no_route"
+             << " total=" << entry.second << endl;
+    }
+    _goalChanges.clear();
+}
+
+//==============================================================================
 bool RouterManager::getReadyRoutingNetworks()
 {
     amu::msg::status(cout, "build network for routing:");
