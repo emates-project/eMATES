@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -54,6 +55,24 @@ bool GVReader::readGV(GVManager* gv)
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
+        // 充電口の構築前に配列長を検証する。各配列の先頭は現在の値。
+        // Slot zero holds the current value in every charger array.
+        if (!tokens.empty() && tokens[0] == "EV_COMM_PREDICTION_TIME_SLOT")
+        {
+            const char* value = tokens.size() == 2 ? tokens[1].c_str() : "";
+            char* end;
+            const double slots = std::strtod(value, &end);
+            if (end == value || *end || !std::isfinite(slots) || slots < 1
+                || slots > std::numeric_limits<int>::max() || std::trunc(slots) != slots)
+            {
+                cerr << "ERROR: " << fname << ": " << line
+                     << " - expected a positive integer in [1, "
+                     << std::numeric_limits<int>::max() << "]" << endl;
+                exit(EXIT_FAILURE);
+            }
+            gv->resetNumeric(tokens[0], slots);
+            continue;
+        }
         if (!tokens.empty() && tokens[0] == "EV_ROUTING_RESERVE_SOC")
         {
             const char* value = tokens.size() == 2 ? tokens[1].c_str() : "";
