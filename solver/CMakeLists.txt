@@ -276,6 +276,7 @@ set(MATES_COMMON_SRCS
   io/LinkFlowMonitorBuilder.cpp
   io/LinkFlowMonitorWriter.cpp
   io/Logger.cpp
+  io/MonitorInput.cpp
   io/ODNodeBuilder.cpp
   io/RoadMapBuilder.cpp
   io/RoadMapShapeWriter.cpp
@@ -466,7 +467,7 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_matesutil(counter-step-driver)
     UseModules_target_link_libraries_for_xsadd(counter-step-driver)
     UseModules_target_link_libraries_for_zlib(counter-step-driver)
-    foreach(scenario IN ITEMS traffic_counter input_validation signal_input isolated_station)
+    foreach(scenario IN ITEMS traffic_counter input_validation signal_input isolated_station monitor_duplicates)
       string(REPLACE "_" "-" test_name "${scenario}")
       set(extra_driver)
       if(scenario STREQUAL "traffic_counter")

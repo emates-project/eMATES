@@ -8,17 +8,14 @@
 #ifndef __TRAFFIC_COUNTER_BUILDER_HPP__
 #define __TRAFFIC_COUNTER_BUILDER_HPP__
 #include "../RoadMap.hpp"
-#include "../TrafficCounter.hpp"
-#include <fstream>
-#include <iostream>
-#include <sstream>
-#include <vector>
+
+struct MonitorInput;
 
 //######################################################################
 /**
- * @~japanese ファイルを読み込み車両感知器を生成する
- * @~english  Read file and generate traffic counter
- * @~ @ingroup Initialization IO Monitoring 
+ * @~japanese 検証済みの設定から車両感知器を生成する
+ * @~english  Build traffic counters from validated definitions
+ * @~ @ingroup Initialization IO Monitoring
  */
 class TrafficCounterBuilder
 {
@@ -27,10 +24,10 @@ public:
     ~TrafficCounterBuilder() {};
 
     /**
-     * @~japanese ファイルを読み込み車両感知器を生成する
-     * @~english  Read file and generate traffic counter
+     * @~japanese 検証済みの設定から車両感知器を生成する
+     * @~english  Build traffic counters from validated definitions
      */
-    void buildTrafficCounters(RoadMap* roadMap);
+    void buildTrafficCounters(RoadMap* roadMap, const MonitorInput& input);
 };
 
 #endif //__TRAFFIC_COUNTER_BUILDER_HPP__
