@@ -98,19 +98,14 @@ void VehicleTypeManager::addProperty(VehicleTypeProperty* vtp)
 //======================================================================
 VehicleTypeProperty* VehicleTypeManager::property(VehicleType type)
 {
-    auto itr = _properties.find(type);
-
-    if (itr != _properties.end())
-    {
-        return (*itr).second;
-    }
-    else
+    auto* result = findProperty(type);
+    if (!result)
     {
         ostringstream ssw;
         ssw << "VehicleTypeProperty[" << type << "] not found.";
         amu::msg::error(ssw.str());
-        return nullptr;
     }
+    return result;
 }
 
 //======================================================================

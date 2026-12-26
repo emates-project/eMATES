@@ -10,6 +10,7 @@
 #include "../Config.hpp"
 #include "../VehicleGenerator.hpp"
 #include "../VehicleType.hpp"
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -37,11 +38,18 @@ public:
 
     /**
      * @~japanese 車両生成器を生成して戻す
-     * @~english  Build and return vehicle generator
+     * @~english  Build and return vehicle generator, or nullptr on invalid input
      */
     VehicleGenerator* buildVehicleGenerator();
 
 private:
+    // 参照エラーは全表を確認してからまとめて扱う。
+    // Collect reference errors across all input tables before failing setup.
+    bool _hasInputErrors = false;
+    void _reportInputError(
+        const std::string& file, std::size_t line, const std::string& field,
+        const std::string& value, const std::string& message);
+
     /**
      * @~japanese ランダム選択から除外されるODNodeを読み込む
      * @~english  Read ODNodes excluded from random selection

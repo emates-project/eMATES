@@ -11,6 +11,8 @@
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../ODNodeGroup.hpp"
+#include "../VehicleEVTypeProperty.hpp"
+#include "../VehicleTypeManager.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <cassert>
@@ -26,9 +28,39 @@ using namespace std;
 using namespace amu::converter;
 using namespace amu::string_operator;
 
+namespace
+{
+    // 空行とコメント行を含む物理行番号を保持する。
+    // Keep physical line numbers, including blanks and comments.
+    bool readGenerationRow(istream& fin, size_t& lineNumber, string& line,
+                           vector<string>& tokens)
+    {
+        while (getline(fin, line))
+        {
+            ++lineNumber;
+            getAdjustString(&line);
+            if (line.empty()) continue;
+            tokens.clear();
+            getTokens(&tokens, line, ',');
+            return true;
+        }
+        return false;
+    }
+}
+
+void VehicleGeneratorBuilder::_reportInputError(
+    const string& file, size_t line, const string& field, const string& value,
+    const string& message)
+{
+    cerr << "ERROR: " << file << ":" << line << ": " << field << "="
+         << value << ": " << message << endl;
+    _hasInputErrors = true;
+}
+
 //======================================================================
 VehicleGenerator* VehicleGeneratorBuilder::buildVehicleGenerator()
 {
+    _hasInputErrors = false;
     _generator = new VehicleGenerator(_roadMap);
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -69,6 +101,12 @@ VehicleGenerator* VehicleGeneratorBuilder::buildVehicleGenerator()
     if (AppMates::getGVManager().getFlag("FLAG_INPUT_VEHICLE"))
     {
         _setUpGeneratingTables();
+    }
+    if (_hasInputErrors)
+    {
+        delete _generator;
+        _generator = nullptr;
+        return nullptr;
     }
 
     // 車両発生が定義されていない交差点のテーブルの作成
@@ -689,15 +727,11 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    size_t         lineNumber = 0;
+    string         line;
+    vector<string> tokens;
+    while (readGenerationRow(fin, lineNumber, line, tokens))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
-
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
@@ -798,6 +832,18 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
         // Add generated cell to table
         if (setValueResult)
         {
+            const auto requested = cell->vehicleType();
+            if (requested.category() == VehicleCategory::EV)
+            {
+                auto* property = AppMates::getVehicleTypeManager().findProperty(requested);
+                if (!property || (gv.getFlag("FLAG_GEN_EV")
+                                  && !dynamic_cast<VehicleEVTypeProperty*>(property)))
+                {
+                    _reportInputError(
+                        fname, lineNumber, "vehicleType", requested.toString(),
+                        property ? "expected EV properties" : "undefined EV type");
+                }
+            }
             _generator->addGTCellToTable(type, cell);
         }
         else

@@ -1,5 +1,6 @@
 """Batch input regressions. Keep known gaps narrow and observable."""
 import csv
+import math
 import os
 from pathlib import Path
 import re
@@ -17,7 +18,8 @@ CAR = "1000,1,3,20,0"
 
 
 class BatchInputTest(unittest.TestCase):
-    def simulate(self, *, ev=False, code=0, progress=30, **files):
+    def simulate(self, *, ev=False, code=0, progress=30, expected_type="2-0",
+                 fallback=None, **files):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             for name in ("network.txt", "mapPosition.txt"):
@@ -44,14 +46,25 @@ class BatchInputTest(unittest.TestCase):
             if code:
                 self.assertFalse(trips.exists() and trips.stat().st_size, files)
             else:
-                self.assertNotRegex(log, r"(?i)\[(?:warning|error)\]|(?:warning|error):")
+                clean = log
+                if fallback:
+                    notice = (f"WARNING: undefined vehicle type {expected_type}, "
+                              f"using properties of {fallback}")
+                    self.assertEqual(log.count(notice), 1)
+                    clean = log.replace(notice, "")
+                self.assertNotRegex(clean, r"(?i)\[(?:warning|error)\]|(?:warning|error):")
                 with trips.open(newline="") as stream:
                     row, = csv.reader(stream)
-                self.assertEqual(row[:3], ["000000", "2-0", "1000"])
-                self.assertEqual(len(row), 8)
-                self.assertEqual(row[5:7], ["000001", "000003"])
+                self.assertEqual(row[:3], ["000000", expected_type, "1000"])
+                electric = ev and expected_type.startswith("8-")
+                self.assertEqual(len(row), 19 if electric else 8)
+                start = 13 if electric else 5
+                self.assertEqual(row[start:start + 2], ["000001", "000003"])
                 self.assertTrue(1000 < int(row[3]) <= 30000)
-                self.assertGreater(float(row[7]), 0)
+                self.assertGreater(float(row[start + 2]), 0)
+                if electric:
+                    soc = float(row[17])
+                    self.assertTrue(math.isfinite(soc) and 0 < soc <= 1, row)
             return log
 
     def test_valid_od_and_example_weights(self):
@@ -151,15 +164,41 @@ class BatchInputTest(unittest.TestCase):
                 self.assertIn("csList.txt line 2 CS[000003]", log)
                 self.assertIn(reason, log)
 
-    # These cases describe current gaps. Promote each to a rejection/diagnostic
-    # check when the corresponding issue is fixed. Never accept an arbitrary failure.
-    def test_known_undefined_ev_not_rejected_at_startup(self):
-        # #98. The second request lies beyond the horizon. Exercise table validation
-        # without constructing an EV from an undefined type's fallback properties.
-        log = self.simulate(ev=True, vehicleFamily=EV, csList="",
-                            fixedGenerateTable=CAR + "\n31000,1,3,8-2,0")
-        self.assertIn("(fixedGenerateTable.txt) ... done", log)
-        self.assertNotIn("VehicleTypeProperty[8-2] not found", log)
+    def test_undefined_ev_rejected_at_startup(self):
+        # #98. Even an out-of-horizon request is checked. Each run uses a new path.
+        for ev in (True, False):
+            for time in (1000, 31000):
+                with self.subTest(ev=ev, time=time):
+                    log = self.simulate(ev=ev, code=1, progress=0, vehicleFamily=EV,
+                                        csList="", fixedGenerateTable=f"\n# EV\n{time},1,3,8-2,0")
+                    self.assertIn("fixedGenerateTable.txt:3: vehicleType=8-2: undefined EV type", log)
+
+        log = self.simulate(
+            ev=True, code=1, progress=0, vehicleFamily=EV, csList="",
+            fixedGenerateTable=CAR + "\n31000,1,3,8-2,0",
+            generateTable="# general\n\n0,2000,1,3,1800,82,0",
+            defaultGenerateTable="0,2000,1,3,1800,8-2,0",
+            odGroup="O,1,1\n1", groupedGenerateTable="\n0,2000,G,1,N,3,1800,8-2,0")
+        for table, line in (("fixedGenerateTable", 2), ("generateTable", 3),
+                            ("defaultGenerateTable", 1), ("groupedGenerateTable", 2)):
+            self.assertIn(f"{table}.txt:{line}: vehicleType=8-2: undefined EV type", log)
+
+    def test_registered_ev_and_conventional_controls(self):
+        # Equal intervals put exactly one vehicle on the road at 1 s in every table.
+        for table, row in (("fixedGenerateTable", "1000,1,3,8-1,0"),
+                           ("generateTable", "0,2000,1,3,1800,81,0"),
+                           ("defaultGenerateTable", "0,2000,1,3,1800,8-1,0"),
+                           ("groupedGenerateTable", "0,2000,G,1,N,3,1800,8-1,0")):
+            with self.subTest(table=table):
+                files = {"fixedGenerateTable": "", table: row}
+                self.simulate(ev=True, vehicleFamily=EV, csList="", expected_type="8-1",
+                              init="NUM_THREAD=1\nFLAG_GEN_VEHICLE_EQUAL_INTERVAL=true",
+                              odGroup="O,1,1\n1", **files)
+        self.simulate(vehicleFamily=EV, expected_type="8-1", fixedGenerateTable="1000,1,3,8-1,0")
+        for kind, fallback in (("2-9", "2-0"), ("5-9", "5-0")):
+            with self.subTest(kind=kind):
+                self.simulate(ev=True, csList="", expected_type=kind, fallback=fallback,
+                              fixedGenerateTable=f"1000,1,3,{kind},0")
 
     def test_known_late_origin_rejection(self):
         # #99. Currently rejected only at generation, exactly three seconds in.

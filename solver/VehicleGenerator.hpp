@@ -480,7 +480,7 @@ protected:
      * @~english
      * Reflect the vehicle body attribute of @p type to @p vehicle
      */
-    void _setVehicleBodyAttributes(Vehicle* vehicle, VehicleType type);
+    bool _setVehicleBodyAttributes(Vehicle* vehicle, VehicleType type);
 
     /**
      * @~japanese 経路探索パラメータをランダムに設定する

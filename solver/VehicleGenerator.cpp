@@ -440,6 +440,10 @@ void VehicleGenerator::generateVehicleManually(
      */
     Vehicle* newVehicle = _createVehicle(
         start, goal, start, start->next(0), myGateIds, vehicleType);
+    if (!newVehicle)
+    {
+        return;
+    }
 
     newVehicle->setRoutingParams(params);
     newVehicle->setPreferredNetworkRank(prefRank);
@@ -779,7 +783,11 @@ Vehicle* VehicleGenerator::_createVehicle(
 
     // 車両属性の設定
     // Set vehicle attributes
-    _setVehicleBodyAttributes(tmpVehicle, vehicleType);
+    if (!_setVehicleBodyAttributes(tmpVehicle, vehicleType))
+    {
+        delete tmpVehicle;
+        return nullptr;
+    }
 
     // 経由地の設定
     // Set way-points
@@ -791,7 +799,7 @@ Vehicle* VehicleGenerator::_createVehicle(
 }
 
 //==============================================================================
-void VehicleGenerator::_setVehicleBodyAttributes(
+bool VehicleGenerator::_setVehicleBodyAttributes(
     Vehicle* vehicle, VehicleType type)
 {
     double length, width, height;
@@ -799,27 +807,51 @@ void VehicleGenerator::_setVehicleBodyAttributes(
     double accel, decel;
     double r, g, b;
 
-    VehicleTypeProperty* vtp = AppMates::getVehicleTypeManager().property(type);
-    if (!vtp)
+    const auto& types = AppMates::getVehicleTypeManager();
+    auto* vtp = types.findProperty(type);
+    auto* body = const_cast<VehicleBodyProperty*>(vehicle->body());
+    VehicleEV* ev = nullptr;
+    VehicleEVTypeProperty* vtpEV = nullptr;
+    VehicleEVBodyProperty* bodyEV = nullptr;
+    // 手動生成でもEVに通常車の諸元を流用しない。
+    // Manual requests bypass the tables. Never substitute conventional data for EVs.
+    if (type.category() == VehicleCategory::EV)
     {
-        if (type.category() == VehicleCategory::TRUCK)
+        if (!vtp)
         {
-            vtp = AppMates::getVehicleTypeManager().property(
-                VehicleType(VehicleCategory::TRUCK, 0));
+            cerr << "ERROR: undefined EV type " << type << endl;
+            return false;
         }
-        else
+        if (AppMates::getGVManager().getFlag("FLAG_GEN_EV"))
         {
-            vtp = AppMates::getVehicleTypeManager().property(
-                VehicleType(VehicleCategory::PASSENGER, 0));
+            ev = dynamic_cast<VehicleEV*>(vehicle);
+            vtpEV = dynamic_cast<VehicleEVTypeProperty*>(vtp);
+            bodyEV = dynamic_cast<VehicleEVBodyProperty*>(body);
+            if (!ev || !vtpEV || !bodyEV)
+            {
+                cerr << "ERROR: incompatible EV properties or body for " << type << endl;
+                return false;
+            }
         }
+    }
+    else if (!vtp)
+    {
+        const VehicleType fallback(type.category() == VehicleCategory::TRUCK
+                                       ? VehicleCategory::TRUCK : VehicleCategory::PASSENGER, 0);
+        vtp = types.findProperty(fallback);
+        if (!vtp)
+        {
+            cerr << "ERROR: missing fallback " << fallback << " for " << type << endl;
+            return false;
+        }
+        cerr << "WARNING: undefined vehicle type " << type
+             << ", using properties of " << fallback << endl;
     }
     vtp->getSize(&length, &width, &height);
     numCars = vtp->numCars();
     vtp->getPerformance(&accel, &decel);
     vtp->getBodyColor(&r, &g, &b);
 
-    VehicleBodyProperty* body
-        = const_cast<VehicleBodyProperty*>(vehicle->body());
     body->setType(type);
     body->setBodySize(length, width, height);
 
@@ -847,12 +879,8 @@ void VehicleGenerator::_setVehicleBodyAttributes(
     body->setBodyColor(r, g, b);
 
     // [EV]
-    if (AppMates::getGVManager().getFlag("FLAG_GEN_EV")
-            && type.category() == VehicleCategory::EV)
+    if (ev)
     {
-        VehicleEVTypeProperty* vtpEV = static_cast<VehicleEVTypeProperty*>(vtp);
-        VehicleEVBodyProperty* bodyEV = static_cast<VehicleEVBodyProperty*>(body);
-
         double bodyWeight;
         double batteryCapacityWs;
         double frontalProjectedArea;
@@ -880,11 +908,11 @@ void VehicleGenerator::_setVehicleBodyAttributes(
         bodyEV->setUsableBatteryCapacityWs(vtpEV->usableBatteryCapacityWs);
         bodyEV->setDrivetrain(vtpEV->drivetrain);
 
-        VehicleEV* ev = static_cast<VehicleEV*>(vehicle);
         ev->setAuxiliaryPower(vtpEV->auxiliaryPower);
         // 初期SOCを設定する
         ev->setInitialSOC();
     }
+    return true;
 }
 
 //==============================================================================
