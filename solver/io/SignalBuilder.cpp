@@ -61,6 +61,22 @@ bool readUnsigned(const string& field, ulint& value)
     return (input >> value) && input.eof();
 }
 
+// SignalColor の灯火符号のみ受け付け、内部用の DUMMY は除外する。
+// Accept only SignalColor lamp codes, excluding the internal DUMMY values.
+bool validLamp(size_t column, ulint value)
+{
+    switch (column % 3)
+    {
+    case 0: // 主灯火 / Main
+        return value >= 1 && value <= 5;
+    case 1: // 矢印 / Arrow
+        return value <= 3 || value == 12 || value == 13 || value == 23
+            || value == 123;
+    default: // 歩行者 / Pedestrian
+        return value <= 3;
+    }
+}
+
 [[noreturn]] void invalidSignal(
     const Signal* signal, const string& file, size_t line, const string& reason)
 {
@@ -330,34 +346,22 @@ void SignalBuilder::_setAspectSet(Signal* signal) const
      *   There are 3 states in each direction (main, sub, pedestrian), so the
      *   number of columns is three times the number of adjacent intersections.
      */
-    int numSides = signal->intersection()->numNexts();
-    int numCols  = numSides * 3;
+    const int    numSides = signal->intersection()->numNexts();
+    const size_t numCols  = numSides * 3;
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // ファイルを開いて1行目に書かれた行数を読む
     // Open file and read the number of lines written in the first line.
-    string       fname = _aspectFileName(signal->id());
-    unsigned int numLines;
-
+    string   fname = _aspectFileName(signal->id());
     ifstream fin(fname.c_str(), ios::in);
-    if (fin)
-    {
-        // 該当の信号用の入力ファイルが見つかった場合
-        // If input file for specified traffic light is found
-        fin >> numLines;
-    }
-    else
+    if (!fin)
     {
         // 入力ファイルが見つからない場合はデフォルトのファイルを開く
         // Open default file if input file not found
         fname = _defaultAspectFileName(numSides);
         fin.clear();
         fin.open(fname.c_str(), ios::in);
-        if (fin.good())
-        {
-            fin >> numLines;
-        }
-        else
+        if (!fin)
         {
             cerr << "[ERROR] Default aspect file not found - " << fname << endl;
             exit(EXIT_FAILURE);
@@ -365,40 +369,91 @@ void SignalBuilder::_setAspectSet(Signal* signal) const
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 2行目以降の処理
-    // Processing from the second line onwards
-    //vector<SignalCycle*>& cycles = signal->cycleTable().cycles();
-    for (unsigned int line = 0; line < numLines; line++)
+    // 全時間帯で共通の表を使用するため、各時間帯の分割数と照合する。
+    // The table is shared, so check its size against every timing plan.
+    auto planName = [](const SignalCycle* cycle) {
+        return "plan " + to_string(cycle->id()) + " ["
+            + to_string(cycle->beginTime()) + ", "
+            + to_string(cycle->endTime()) + ") ms: ";
+    };
+    const string   firstPlan  = planName(signal->cycle(0));
+    size_t         lineNumber = 0;
+    vector<string> fields;
+    ulint          count;
+    if (!readSignalRow(fin, lineNumber, fields))
     {
-        vector<SignalAspect::State> states;
-        vector<int>                 buffers;
-        buffers.resize(numCols);
-        for (int i = 0; i < numCols && fin.good(); i++)
+        invalidSignal(
+            signal, fname, lineNumber + 1, firstPlan + "missing aspect count");
+    }
+    if (fields.size() != 1 || !readUnsigned(fields[0], count) || count == 0)
+    {
+        invalidSignal(
+            signal, fname, lineNumber, firstPlan + "invalid aspect count");
+    }
+    for (auto* cycle : signal->cycles())
+    {
+        if (count != cycle->numSplits())
         {
-            fin >> buffers[i];
-        }
-        for (int i = 0; i < numCols; i += 3)
-        {
-            SignalAspect::State state;
-            state.main = static_cast<SignalColor::MainState>(buffers[i]);
-            state.sub  = static_cast<SignalColor::SubState>(buffers[i + 1]);
-            state.walker
-                = static_cast<SignalColor::WalkerState>(buffers[i + 2]);
-            states.push_back(state);
-        }
-        /*
-         * 現状では現示の順序は固定であるため，すべてのサイクルパターンに
-         * statesをコピーする．
-         * 
-         * Currently, the aspect order is fixed, so states are copied to all
-         * cycle patterns.
-         */
-        for (auto itr : signal->cycles())
-        {
-            itr->split(line)->setAspectStates(states);
+            invalidSignal(
+                signal, fname, lineNumber,
+                planName(cycle) + "aspect count " + to_string(count)
+                    + " differs from split count " + to_string(cycle->numSplits()));
         }
     }
-    fin.close();
+
+    vector<vector<SignalAspect::State>> rows;
+    vector<ulint>                       values(numCols);
+    while (readSignalRow(fin, lineNumber, fields))
+    {
+        if (rows.size() >= count)
+        {
+            invalidSignal(
+                signal, fname, lineNumber, firstPlan + "extra aspect row");
+        }
+        if (fields.size() != numCols)
+        {
+            invalidSignal(
+                signal, fname, lineNumber,
+                firstPlan + "expected " + to_string(numCols) + " columns, got "
+                    + to_string(fields.size()));
+        }
+        for (size_t i = 0; i < numCols; ++i)
+        {
+            if (!readUnsigned(fields[i], values[i]) || !validLamp(i, values[i]))
+            {
+                invalidSignal(
+                    signal, fname, lineNumber,
+                    firstPlan + "invalid lamp code '" + fields[i]
+                        + "' in column " + to_string(i + 1));
+            }
+        }
+        rows.emplace_back();
+        for (size_t i = 0; i < numCols; i += 3)
+        {
+            SignalAspect::State state;
+            state.main = static_cast<SignalColor::MainState>(values[i]);
+            state.sub  = static_cast<SignalColor::SubState>(values[i + 1]);
+            state.walker
+                = static_cast<SignalColor::WalkerState>(values[i + 2]);
+            rows.back().push_back(state);
+        }
+    }
+    if (rows.size() != count)
+    {
+        invalidSignal(
+            signal, fname, lineNumber + 1,
+            firstPlan + "missing aspect row " + to_string(rows.size() + 1));
+    }
+
+    // 全行の検証が完了してから適用する。
+    // Assign states only after validating the entire table.
+    for (auto* cycle : signal->cycles())
+    {
+        for (ulint i = 0; i < count; ++i)
+        {
+            cycle->split(i)->setAspectStates(rows[i]);
+        }
+    }
 }
 
 //==============================================================================
