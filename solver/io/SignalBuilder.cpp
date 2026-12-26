@@ -19,10 +19,56 @@
 #include <AmuStringOperator.hpp>
 #include <cassert>
 #include <cstdlib>
+#include <sstream>
 
 using namespace std;
 using namespace amu::converter;
 using namespace amu::string_operator;
+
+namespace
+{
+// コメントと空行を除き、診断には元の行番号を使う。
+// Skip comments and blank lines, preserving physical line numbers.
+bool readSignalRow(istream& input, size_t& lineNumber, vector<string>& fields)
+{
+    fields.clear();
+    string line;
+    while (getline(input, line))
+    {
+        ++lineNumber;
+        getSubstantialString(&line, '#');
+        istringstream row(line);
+        string        field;
+        while (row >> field)
+        {
+            fields.push_back(field);
+        }
+        if (!fields.empty())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool readUnsigned(const string& field, ulint& value)
+{
+    if (field.find_first_not_of("0123456789") != string::npos)
+    {
+        return false;
+    }
+    istringstream input(field);
+    return (input >> value) && input.eof();
+}
+
+[[noreturn]] void invalidSignal(
+    const Signal* signal, const string& file, size_t line, const string& reason)
+{
+    cerr << "[ERROR] " << file << ":" << line << ": signal[" << signal->id()
+         << "]: " << reason << endl;
+    exit(EXIT_FAILURE);
+}
+}
 
 //==============================================================================
 bool SignalBuilder::buildSignals(RoadMap* roadMap)
@@ -215,66 +261,57 @@ void SignalBuilder::_setCycles(Signal* signal) const
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // ファイルの行の処理
     // File line processing
-    unsigned int cycleId = 0;
-    while (fin.good())
+    size_t         lineNumber = 0;
+    unsigned int   cycleId    = 0;
+    vector<string> fields;
+    while (readSignalRow(fin, lineNumber, fields))
     {
-        string line;
-
-        // 区切り文字が' 'であるため，getAdjustString()を使えない
-        // Because deliminater is ' ', getAdjustString() cannot be used.
-        getline(fin, line);
-        getSubstantialString(&line, '#');
-        if (line.empty())
+        if (fields.size() < 4)
         {
-            continue;
+            invalidSignal(
+                signal, fname, lineNumber, "expected begin end cycle split...");
         }
-        vector<string> tokens;
-        getTokens(&tokens, line, " ");
-
-        // stoul()は空白文字を期待したとおりに処理できない可能性がある
-        // stoul() may not handle whitespace as expected
-        ulint begin     = (unsigned long)atol(tokens[0].c_str());
-        ulint end       = (unsigned long)atol(tokens[1].c_str());
-        ulint cycleTime = (unsigned long)atol(tokens[2].c_str());
-
-        unsigned int splitId  = 0;
-        ulint        splitSum = 0;
-
-        SignalCycle* cycle = new SignalCycle(signal, cycleId, begin, end);
-        for (unsigned int i = 3; i < tokens.size(); i++)
+        vector<ulint> times(fields.size());
+        for (size_t i = 0; i < fields.size(); ++i)
         {
-            // 最後が空白文字である場合への対処
-            // Handling when the end is a blank character
-            ulint splitTime;
-            try
+            if (!readUnsigned(fields[i], times[i]))
             {
-                splitTime = stoul(tokens[i]);
+                invalidSignal(
+                    signal, fname, lineNumber,
+                    "invalid time [ms] in column " + to_string(i + 1));
             }
-            catch (...)
-            {
-                continue;
-            }
+        }
+        if (times[2] == 0)
+        {
+            invalidSignal(signal, fname, lineNumber, "cycle must be positive");
+        }
 
-            SignalSplit* split
-                = new SignalSplit(signal, cycle, splitId, splitTime);
-            cycle->addSplit(split);
-            splitId++;
-            splitSum += splitTime;
+        // 合計の桁あふれを避け、1周で必ず時刻が進むことを確認する。
+        // Check progress over one loop without overflowing the split sum.
+        uint64_t sum = 0;
+        for (size_t i = 3; i < times.size(); ++i)
+        {
+            sum += times[i];
+        }
+        if (sum != times[2])
+        {
+            invalidSignal(
+                signal, fname, lineNumber,
+                "split sum " + to_string(sum) + " differs from cycle "
+                    + to_string(times[2]));
+        }
+
+        auto* cycle = new SignalCycle(signal, cycleId++, times[0], times[1]);
+        for (size_t i = 3; i < times.size(); ++i)
+        {
+            cycle->addSplit(new SignalSplit(signal, cycle, i - 3, times[i]));
         }
         cycle->makeSplitLoop();
-        cycleId++;
-
         signal->addCycle(cycle);
-
-        // スプリットの和はサイクルと等しくなければならない
-        // Sum of splits must equal cycle
-        if (splitSum != cycleTime)
-        {
-            cerr << "ERROR: Signal[" << signal->id()
-                 << "] has inconsistent splits" << " - cycle=" << cycleTime
-                 << ", sum of splits=" << splitSum << endl;
-            exit(EXIT_FAILURE);
-        }
+    }
+    if (cycleId == 0)
+    {
+        invalidSignal(signal, fname, lineNumber + 1, "missing timing plan");
     }
     fin.close();
 

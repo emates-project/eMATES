@@ -62,7 +62,7 @@ A three-field speed row applies from time zero. Even with five fields, the reade
 
 With `FLAG_INPUT_SIGNAL` off, all nodes are unsignalized. Otherwise the solver skips endpoints, explicitly unsignalized nodes and degree-two nodes without a node-specific `.msa`. Each remaining junction requires both files below. Fallback applies independently to each file.
 
-- `signals/NNNNNN.msf` → `signals/default.msf` — 空白区切りで時間帯ごとに `begin end cycle split1 ... splitK`。各スプリットの和は周期に一致させます。 / One space-separated row per period. The K split durations must sum to the cycle.
+- `signals/NNNNNN.msf` → `signals/default.msf` — 時間帯ごとに `begin end cycle split1 ... splitK` を空白区切りで指定します（単位はすべて非負整数の ms）。周期は正で、1 個以上のスプリットの合計と一致させます。0 ms の現示にも現示表の行が必要ですが、表示せずに次の現示へ進みます。 / One whitespace-separated row per period, in nonnegative integer milliseconds. Supply at least one split. Their sum must equal the positive cycle length. Keep a corresponding aspect row for each zero-duration split, which the solver skips without displaying it.
 - `signals/NNNNNN.msa` → `signals/defaultInterN.msa` — 先頭にスプリット数 K、続いて各スプリットごとに方向順に N 組の `main arrow pedestrian` を空白区切りで記述します。全時間帯で K を統一します。 / Start with K, then supply N whitespace-separated triples per split in neighbor order. Use the same K in all periods.
 
 | 灯火 / Field | 符号 / Codes |
