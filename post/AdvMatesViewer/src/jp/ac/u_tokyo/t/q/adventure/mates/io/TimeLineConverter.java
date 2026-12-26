@@ -2,7 +2,11 @@ package jp.ac.u_tokyo.t.q.adventure.mates.io;
 
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileWriter;
+import java.io.BufferedReader;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.io.IOException;
 import java.util.logging.Logger;
 
@@ -32,7 +36,7 @@ public class TimeLineConverter {
    */
   private Logger _logger;
   
-  private boolean _isCanceled;
+  private volatile boolean _isCanceled;
   
   private File _dir;
   
@@ -49,49 +53,63 @@ public class TimeLineConverter {
     _buffer = new StringBuffer();
   }
   
-  public void cancel() {
+  public synchronized void cancel() {
     _isCanceled = true;
   }
   
   public boolean convert() {
-    boolean isSucces = false;
-    
     _isCanceled = false;
-    
     _buffer.setLength(0);
-    
-    File fileOutput = new File(_dir, FILENAME_RESULT_OF_TIME_LINE);
-    BufferedWriter bw = null;
-    
+    Path output = _dir.toPath().resolve(FILENAME_RESULT_OF_TIME_LINE);
+    Path pending = null;
     try {
-      bw = new BufferedWriter(new FileWriter(fileOutput));
-      TrafficParameters trafficParameters = new TrafficParameters();
-      boolean isSuccesVehilce = loadVehicleResult(_dir, bw, trafficParameters);
-      boolean isSuccesSignal = loadSignalResult(_dir, bw, trafficParameters);
-      
-      if (isSuccesVehilce && isSuccesSignal) {
-        isSucces = true;
+      pending = Files.createTempFile(_dir.toPath(), FILENAME_RESULT_OF_TIME_LINE + ".", ".tmp");
+      TrafficParameters parameters = new TrafficParameters();
+      try (BufferedWriter writer = openWriter(pending)) {
+        if (!loadVehicleResult(_dir, writer, parameters) || _isCanceled
+            || !loadSignalResult(_dir, writer, parameters)) {
+          return false;
+        }
       }
-      if (_isCanceled) {
-        isSucces = false;
+
+      // Do not publish a truncated or empty result, even if close succeeded.
+      if (_isCanceled || !hasBothSections(pending)) return false;
+      synchronized (this) {
+        if (_isCanceled) return false;
+        // No delete/copy fallback if this filesystem cannot replace atomically.
+        Files.move(pending, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        pending = null;
       }
-    } catch (Exception e) {
-    }
-    
-    if (bw != null) {
-      try {
-        bw.close();
-      } catch (Exception e) {
+      return true;
+    } catch (IOException | RuntimeException e) {
+      _logger.warning("Could not convert " + output + " (" + e + ")");
+      return false;
+    } finally {
+      if (pending != null) {
+        try {
+          Files.deleteIfExists(pending);
+        } catch (IOException e) {
+          _logger.warning("Could not remove " + pending + " (" + e + ")");
+        }
       }
     }
-    
-    if (_isCanceled) {
-      fileOutput.delete();
-    }
-    
-    return isSucces;
   }
-  
+
+  BufferedWriter openWriter(Path path) throws IOException {
+    return Files.newBufferedWriter(path, Charset.defaultCharset());
+  }
+
+  private boolean hasBothSections(Path path) throws IOException {
+    try (BufferedReader reader = Files.newBufferedReader(path, Charset.defaultCharset())) {
+      String line = reader.readLine();
+      if (line == null || !line.startsWith(LABEL_NUM_VEHICLE_FILES + Common.EQUAL)) return false;
+      while (!_isCanceled && (line = reader.readLine()) != null) {
+        if (line.startsWith(LABEL_NUM_SIGNAL_FILES + Common.EQUAL)) return true;
+      }
+    }
+    return false;
+  }
+
   private boolean loadVehicleResult(File dir, BufferedWriter bw, TrafficParameters trafficParameters)
       throws IOException {
     boolean isSuccess = true;
@@ -200,7 +218,8 @@ public class TimeLineConverter {
         }
       }
       append(_buffer, bw, Common.EOL);
-      
+
+      if (countFiles != nFiles) isSuccess = false;
       if (isSuccess) {
         if (_buffer.length() > 0) {
           bw.write(_buffer.toString());
@@ -304,7 +323,8 @@ public class TimeLineConverter {
         }
       }
       append(_buffer, bw, Common.EOL);
-      
+
+      if (countFiles != nFiles) isSuccess = false;
       if (isSuccess) {
         if (_buffer.length() > 0) {
           bw.write(_buffer.toString());
