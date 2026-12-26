@@ -227,6 +227,10 @@ bool Simulator::getReadyVehicles()
 
     VehicleGeneratorBuilder builder(_roadMap);
     _vehicleGenerator = builder.buildVehicleGenerator();
+    if (!_vehicleGenerator)
+    {
+        return false;
+    }
 
     /**
      * @todo 削除を検討

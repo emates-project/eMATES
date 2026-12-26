@@ -230,7 +230,14 @@ bool VehicleTypeBuilder::readEVSettings(VehicleTypeManager& types) const
     {
         if (entry.first.category() == VehicleCategory::EV)
         {
-            evs.emplace(entry.first.toString(), static_cast<VehicleEVTypeProperty*>(entry.second));
+            auto* ev = dynamic_cast<VehicleEVTypeProperty*>(entry.second);
+            if (!ev)
+            {
+                cerr << "ERROR: expected EV properties for vehicleType="
+                     << entry.first << endl;
+                return false;
+            }
+            evs.emplace(entry.first.toString(), ev);
         }
     }
 

@@ -65,6 +65,16 @@ public:
     }
 
     /**
+     * @~japanese 呼出元で入力箇所を診断するため、未登録時は通知せずに返す
+     * @~english  Silent lookup for callers that can identify the offending input
+     */
+    VehicleTypeProperty* findProperty(const VehicleType& type) const
+    {
+        const auto it = _properties.find(type);
+        return it == _properties.end() ? nullptr : it->second;
+    }
+
+    /**
      * @~japanese 車種 @p type の属性を返す
      * @~english  Return property of vehicle type @p type
      */

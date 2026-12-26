@@ -2,6 +2,8 @@
 #include "../CSNodeFast.hpp"
 #include "../CSNodeNormal.hpp"
 #include "../VehicleGenerator.hpp"
+#include "../VehicleEVTypeProperty.hpp"
+#include "../VehicleTypeManager.hpp"
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -10,6 +12,28 @@
 namespace
 {
     using namespace charging_test;
+
+    void evTypeGuard(Checks& check)
+    {
+        // Bypass file validation to exercise the construction-time checks.
+        AppMates::getGVManager().resetFlag("FLAG_GEN_EV", true);
+        auto& types = AppMates::getVehicleTypeManager();
+        TypeGenerator generator;
+        const VehicleType type(VehicleCategory::EV, 2);
+        VehicleEV ev;
+        check.expect(!generator._setVehicleBodyAttributes(&ev, type), "missing EV model");
+        types.addProperty(new VehicleTypeProperty(
+            type, 4.4, 1.8, 1.4, 1500, 1, 3, -5, 1, 0, 0));
+        check.expect(!generator._setVehicleBodyAttributes(&ev, type), "non-EV property");
+        const VehicleType valid(VehicleCategory::EV, 1);
+        types.addProperty(new VehicleEVTypeProperty(
+            valid, 4.4, 1.8, 1.4, 1500, 1, 3, -5, 1, 0, 0,
+            50 * joulesPerKWh, 2.2, 0.3, 0.01, 0.9, 8));
+        Vehicle car;
+        check.expect(!generator._setVehicleBodyAttributes(&car, valid), "non-EV body");
+        check.expect(generator._setVehicleBodyAttributes(&ev, valid)
+                         && std::isfinite(ev.SOC()), "registered EV model");
+    }
 
     void chargingWaypoints(Checks& check)
     {
@@ -548,5 +572,6 @@ int main()
     stationCosts(check);
     zeroWeightAndUnavailable(check);
     fastPortControl(check);
+    evTypeGuard(check);
     return check.failures == 0 ? 0 : 1;
 }

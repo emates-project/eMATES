@@ -111,6 +111,10 @@ Use an origin O, a destination D, the vehicle type and a count k followed by exa
 
 Built-in types include passenger cars `2-0` and `2-1` and trucks `5-0` and `5-1`. Use `category-model` for custom types. Dimensions are in m, mass in kg and acceleration and negative deceleration in m/s². Use RGB values in [0, 1] and an articulation count of 1–3 (default 1). For EVs such as `8-1`, append `nominal_kWh,frontalArea_m2,Cd,rollingCoefficient,driveEfficiency,finalGearRatio`. This gives 10 or 11 fields for conventional vehicles and 16 or 17 for EVs.
 
+発生表で指定するカテゴリ8の車種はすべて登録してください。未登録なら、計算終了後の発生予約を含め、計算前にファイル名・行番号・車種IDを示して終了します。`FLAG_GEN_EV` が有効な場合はEV諸元も必要です。無効な場合、登録済みのカテゴリ8は従来どおり通常車として走行します。未登録の他カテゴリに代替諸元を使う場合、トラックには `5-0`、それ以外には `2-0` を使い、指定車種と代替先を警告に表示します。
+
+Register every category 8 type used in generation tables. Unknown IDs stop setup with the table name, line and type ID, even for departures beyond the simulation horizon. With `FLAG_GEN_EV` enabled, EV properties are required as well. With it disabled, registered category 8 types still run as conventional vehicles. When using fallback properties for other unregistered categories, the warning names the requested type and its replacement, `5-0` for trucks or `2-0` otherwise.
+
 ### EVの追加設定 / EV overrides
 
 電池・補機・駆動系の3ファイルは `FLAG_GEN_EV` が有効なときに読みます。登録したEVの車種番号を使い、数値は有限値とします。 / Battery, auxiliary and drivetrain files are read when `FLAG_GEN_EV` is on. Use registered EV type IDs and finite numbers.
