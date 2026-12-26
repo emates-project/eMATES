@@ -121,6 +121,14 @@ Built-in types include passenger cars `2-0` and `2-1` and trucks `5-0` and `5-1`
 
 Register every category 8 type used in generation tables. Unknown IDs stop setup with the table name, line and type ID, even for departures beyond the simulation horizon. With `FLAG_GEN_EV` enabled, EV properties are required as well. With it disabled, registered category 8 types still run as conventional vehicles. When using fallback properties for other unregistered categories, the warning names the requested type and its replacement, `5-0` for trucks or `2-0` otherwise.
 
+連結数を含める場合は高さと質量の間に1列挿入します。通常車は10・11列で質量0も指定できます。カテゴリ8で `FLAG_GEN_EV=false` の場合に限り、10・11列と16・17列のどちらも使えます。このとき末尾のEV専用6列があれば読み飛ばします。数値には単位記号を付けず、有限値を使います。寸法と加速度は正、減速度は負、質量は非負です。EV走行には正の質量、容量、前面投影面積、最終減速比が必要です。空気抵抗係数と転がり抵抗係数は非負、駆動効率は0より大きく1以下です。
+
+Insert the optional car count between height and mass. Conventional types use 10 or 11 columns and permit zero mass. Only category 8 with `FLAG_GEN_EV=false` accepts both 10/11 and 16/17 columns, ignoring the six EV fields if present. Enter finite numbers without unit suffixes. Dimensions and acceleration must be positive, deceleration negative and mass nonnegative. Electric operation requires positive mass, capacity, frontal area and final gear ratio. Drag and rolling coefficients must be nonnegative and drive efficiency must be in (0, 1].
+
+例えば `--gen-ev` で `vehicleFamily.txt:3: vehicleType=8-1 columns=10 expected=16 or 17` と表示された場合、3行目の車種定義にEV専用の6列を追加してください。発生表の未登録車種とは別のエラーです。
+
+For example, `vehicleFamily.txt:3: vehicleType=8-1 columns=10 expected=16 or 17` with `--gen-ev` means the definition on line 3 needs six more EV fields. An unknown vehicle type in a generation table produces a separate error.
+
 ### EVの追加設定 / EV overrides
 
 電池・補機・駆動系の3ファイルは `FLAG_GEN_EV` が有効なときに読みます。登録したEVの車種番号を使い、数値は有限値とします。 / Battery, auxiliary and drivetrain files are read when `FLAG_GEN_EV` is on. Use registered EV type IDs and finite numbers.
