@@ -21,6 +21,7 @@ public class Common {
    * OFF
    */
   public static final Level   GLOBAL_LOG_LEVEL              = Level.INFO;
+  public static final float   ALPHA_FOR_OPAQUE              = 1.0f;
   /**
    * リソースから製品名を参照するための文字列
    */

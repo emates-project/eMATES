@@ -8,7 +8,6 @@ import java.util.logging.Logger;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.TrafficParameters;
 import jp.ac.u_tokyo.t.q.adventure.mates.model.VehicleFamily;
 import jp.ac.u_tokyo.t.q.adventure.mates.resource.ResourceManager;
-import jp.ac.u_tokyo.t.q.adventure.mates.ui.render.Drawable3DPanel;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
 /**
@@ -213,7 +212,7 @@ public class VehicleShapeReader {
         color[0] = colorR;
         color[1] = colorG;
         color[2] = colorB;
-        color[3] = Drawable3DPanel.ALPHA_FOR_OPAQUE;
+        color[3] = Common.ALPHA_FOR_OPAQUE;
       } catch (Exception e) {
         isSuccess = false;
       }

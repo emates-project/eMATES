@@ -220,11 +220,7 @@ public class TimeLineConverter {
       append(_buffer, bw, Common.EOL);
 
       if (countFiles != nFiles) isSuccess = false;
-      if (isSuccess) {
-        if (_buffer.length() > 0) {
-          bw.write(_buffer.toString());
-        }
-      }
+      if (isSuccess) flushBuffer(_buffer, bw);
     }
     
     _logger.info("Finish converting vehicle result.");
@@ -325,11 +321,7 @@ public class TimeLineConverter {
       append(_buffer, bw, Common.EOL);
 
       if (countFiles != nFiles) isSuccess = false;
-      if (isSuccess) {
-        if (_buffer.length() > 0) {
-          bw.write(_buffer.toString());
-        }
-      }
+      if (isSuccess) flushBuffer(_buffer, bw);
     }
     
     _logger.info("Finish converting signal result.");
@@ -337,11 +329,16 @@ public class TimeLineConverter {
     return isSuccess;
   }
   
+  private static void flushBuffer(StringBuffer buffer, BufferedWriter writer) throws IOException {
+    if (buffer.length() == 0) return;
+    writer.write(buffer.toString());
+    buffer.setLength(0);
+  }
+
   private static void append(StringBuffer buffer, BufferedWriter writer, String str) throws IOException {
     buffer.append(str);
     if (buffer.length() >= THRESHOLD_TO_SAVE) {
-      writer.write(buffer.toString());
-      buffer.setLength(0);
+      flushBuffer(buffer, writer);
     }
   }
 }

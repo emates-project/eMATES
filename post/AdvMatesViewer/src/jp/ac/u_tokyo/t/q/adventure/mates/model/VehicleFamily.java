@@ -2,7 +2,6 @@ package jp.ac.u_tokyo.t.q.adventure.mates.model;
 
 import java.util.ArrayList;
 
-import jp.ac.u_tokyo.t.q.adventure.mates.ui.render.Drawable3DPanel;
 import jp.ac.u_tokyo.t.q.adventure.mates.util.Common;
 
 public class VehicleFamily {
@@ -60,7 +59,7 @@ public class VehicleFamily {
   
   public VehicleFamily(int familyID, float length, float width, float height, float dummy, float maxAcceleration,
       float maxDeceleration, float colorR, float colorG, float colorB) {
-    init(familyID, length, width, height, colorR, colorG, colorB, Drawable3DPanel.ALPHA_FOR_OPAQUE);
+    init(familyID, length, width, height, colorR, colorG, colorB, Common.ALPHA_FOR_OPAQUE);
   }
   
   private void init(int familyID, float length, float width, float height, float colorR, float colorG, float colorB,
@@ -118,7 +117,7 @@ public class VehicleFamily {
     for (int i = 0; i < _stackVechicleFamilies.size(); i++) {
       VehicleFamily vehicleFamily = _stackVechicleFamilies.get(i);
       if (vehicleFamily._familyID == familyID) {
-        vehicleFamily.init(familyID, length, width, height, colorR, colorG, colorB, Drawable3DPanel.ALPHA_FOR_OPAQUE);
+        vehicleFamily.init(familyID, length, width, height, colorR, colorG, colorB, Common.ALPHA_FOR_OPAQUE);
         flgHit = true;
         break;
       }
