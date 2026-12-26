@@ -111,12 +111,46 @@ class BatchInputTest(unittest.TestCase):
         self.assertIn("lane connectivity error occurred - cannot run simulation", log)
         self.assertIn("Simulation failed in loop 1", log)
 
+    def test_station_ids(self):
+        # #81. Normalize IDs, preserve physical line numbers and never overwrite.
+        self.simulate(ev=True, csList="000003,2,60")
+        for row, reason in (("99,2,60", "unknown station ID"),
+                            ("3,2,60", "duplicate station ID"),
+                            ("000003,1,30", "duplicate station ID"),
+                            ("000003,2,60,AUTO,0,0,AC,0.9", "conflicting charging settings")):
+            with self.subTest(row=row):
+                log = self.simulate(ev=True, csList="# stations\n3,2,60\n\n" + row,
+                                    code=1, progress=0)
+                self.assertIn("csList.txt line 4 CS[", log)
+                self.assertIn(reason, log)
+                if row.startswith("99,"):
+                    self.assertIn("CS[000099]", log)
+                    self.assertIn("network.txt", log)
+                else:
+                    self.assertIn("duplicate station ID 000003, first registered on line 2", log)
+
+    def test_station_topology(self):
+        # #81. station-access and station-policy exercise through and terminal-adjacent cases.
+        network = (EXAMPLES / "Data1" / "network.txt").read_text()
+        for row, reason in (("3,32", "degree=0"),
+                            ("3,1111,0", "degree=1"),
+                            ("3,32,0,1", "degree=2"),
+                            ("3,111111,0,1,2", "degree=3"),
+                            ("3,11111111,0,1,2,4", "degree=4"),
+                            ("3,1111,0,000000", "invalid neighbor 000000"),
+                            ("3,1111,0,3", "invalid neighbor 000003"),
+                            ("3,1111,0,99", "invalid neighbor 000099"),
+                            ("3,1111,0,1", "missing reverse adjacency at 000001")):
+            with self.subTest(row=row):
+                log = self.simulate(ev=True, network=network.replace("3,32,0", row),
+                                    csList="# stations\n3,2,60", code=1, progress=0)
+                self.assertIn("csList.txt line 2 CS[000003]", log)
+                self.assertIn(reason, log)
+
     # These cases describe current gaps. Promote each to a rejection/diagnostic
     # check when the corresponding issue is fixed. Never accept an arbitrary failure.
     def test_known_station_diagnostic_gaps(self):
-        for issue, stations in ((79, "3,0,60"), (81, "99,2,60"), (81, "3,2,60\n3,1,30")):
-            with self.subTest(issue=issue, stations=stations):
-                self.simulate(ev=True, csList=stations)
+        self.simulate(ev=True, csList="3,0,60")  # #79
 
     def test_known_undefined_ev_not_rejected_at_startup(self):
         # #98. The second request lies beyond the horizon. Exercise table validation

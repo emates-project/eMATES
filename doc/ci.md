@@ -21,6 +21,9 @@ Follow the [build instructions](../README.md) and check from the build directory
 - `traffic-counter` では1台の通過を含む複数ケースで、明細を切り替えても集計値が不変であることを検証します。`input-validation` はシード131、30秒の Data1 を基準に、発生と通行の結果、終了コード、診断、進行時刻とトリップの有無を照合します。
 - `traffic-counter` verifies that aggregates stay unchanged when toggling detailed output, including a single-car case. `input-validation` uses a 30 s Data1 control with seed 131 and checks trips, exit codes, diagnostics and how far simulation progressed.
 
-`test_known_*` は現在の制約を確認する試験です。休止CSの診断不足（#79）、未知・重複CSの受理（#81）、未定義EVの発生予約の受理（#98）、発生時点まで遅れる起点エラー（#99）を区別します。#98 は未定義車種を生成せずに初期化時の検査だけを試すため、終了時刻より後に予約します。修正後に試験が失敗したら、意図した診断と失敗時点を確認して通常の回帰試験に変更してください。
+- `input-validation` では未知・重複CSや未対応の接続形状を計算前に拒否することを検査します。`station-access` は通過型急速CS、`station-policy` は道路端に隣接する急速CSを扱います。
+- `input-validation` checks that unknown and duplicate stations and unsupported station topologies fail during setup. `station-access` covers through stations and `station-policy` checks a station next to an endpoint.
 
-`test_known_*` captures current gaps. It distinguishes missing diagnostics for inactive stations (#79), acceptance of unknown or duplicate stations (#81), acceptance of an undefined EV request (#98), and late origin rejection (#99). The undefined EV is scheduled beyond the horizon to test startup validation without constructing that vehicle. When a fix changes a test result, verify the intended diagnostic and failure stage and convert the case to an ordinary regression test.
+`test_known_*` は現在の制約を確認する試験です。休止CSの診断不足（#79）、未定義EVの発生予約の受理（#98）、発生時点まで遅れる起点エラー（#99）を区別します。#98 は未定義車種を生成せずに初期化時の検査だけを試すため、終了時刻より後に予約します。修正後に試験が失敗したら、意図した診断と失敗時点を確認して通常の回帰試験に変更してください。
+
+`test_known_*` captures current gaps. It distinguishes missing diagnostics for inactive stations (#79), acceptance of an undefined EV request (#98), and late origin rejection (#99). The undefined EV is scheduled beyond the horizon to test startup validation without constructing that vehicle. When a fix changes a test result, verify the intended diagnostic and failure stage and convert the case to an ordinary regression test.
