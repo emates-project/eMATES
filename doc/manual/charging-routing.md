@@ -4,6 +4,10 @@
 
 ## 経路重み / Routing weights
 
+Data5・Data6 は7列の `0,1,0,0,0,0,0` を使い、走行時間と待ち時間の重みを各1にします。旧例題と同じく待ちを除外する場合は8列目に `0` を明記してください。不正行にはファイル名・行番号・列数を表示します。ファイルを開けて有効行がない場合は既定2組への切替も警告します。ファイル省略時にこの警告は出ません。
+
+Data5 and Data6 use seven fields (`0,1,0,0,0,0,0`) to weight travel and waiting at 1 each. Append an eighth field of `0` to ignore waiting as in the previous examples. Invalid rows report file, line and column count. An existing file with no valid rows also warns about fallback to the two defaults. Omitting the file does not trigger this warning.
+
 `vehicleRoutingParam.txt` は件数行なしで1行に1組を書きます。順に距離 [m]、走行時間 [s]、直進・左折・右折の各回数、給電時間 [s]、価格、待ち時間 [s] に掛ける係数です。7列の入力には8列目 `CS_WAIT_TIME=1` を補います。給電時間の重みが0でも、待ちは別に評価できます。
 
 Use one profile per line in `vehicleRoutingParam.txt` without a count header. Weights apply in order to distance [m], travel time [s], counts of straight moves, left and right turns, service [s], price and waiting [s]. Seven fields imply an eighth weight `CS_WAIT_TIME=1`, even with a zero service weight.

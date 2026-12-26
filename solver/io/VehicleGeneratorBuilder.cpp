@@ -553,23 +553,24 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
         amu::msg::status(cout, ss.str());
     }
 
-    while (fin.good())
+    size_t lineNumber = 0;
+    string line;
+    while (getline(fin, line))
     {
-        string         line;
+        ++lineNumber;
+        getAdjustString(&line);
+        if (line.empty()) continue;
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        getTokens(&tokens, line, ',');
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
+        // GUI と同じ重み検査を使い、物理行と実列数を報告する。
+        // Share validation with the GUI, reporting the physical line and width.
         auto param = VehicleGenerator::parseRoutingParam(tokens);
         if (param.empty())
         {
-            cerr << "WARNING: invalid routing parameter file format - "
-                 << line << endl;
+            cerr << "WARNING: " << fname << ":" << lineNumber
+                 << ": invalid routing parameter file format, got " << tokens.size()
+                 << " columns, expected 7 or 8 finite weights (wait >= 0): " << line << endl;
             continue;
         }
 
@@ -578,8 +579,13 @@ void VehicleGeneratorBuilder::_readVehicleRoutingParams()
         // Valid line handling
         _generator->addRoutingParam(param);
     }
-    if (fin)
+    if (fin.is_open())
     {
+        if (_generator->routingParams().empty())
+        {
+            cerr << "WARNING: " << fname
+                 << ": no valid routing profiles, using the two default profiles" << endl;
+        }
         fin.close();
         ss << "done";
         amu::msg::status(cout, ss.str());
