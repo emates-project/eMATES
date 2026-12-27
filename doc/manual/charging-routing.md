@@ -114,6 +114,10 @@ Before ranking or sampling, station selection checks each direct or charging pla
 
 The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
 
-候補も現在の経路も実行不能なら、通常モードでも計算を停止します（終了コード1）。ログの `reason`、`remaining_j` と `section` で原因・判断時残量 [J]・最初に問題が生じた単路を確認できます。経路観測を有効にした場合の状態は `routing_failed` です。
+現在の経路と試算した全候補が、いずれも予測電力量の不足だけで棄却された場合、通常モードではそのEVの走行を打ち切り、並列処理の終了後に除去します。他車の計算は継続します。`RANDOM` で急速CSがない場合は現在の経路で判定します。試算していない別経路なら到達できる可能性は残ります。
 
-If every candidate and the current route fail validation, the run stops with exit code 1 even in normal mode. Check `reason`, `remaining_j` and `section` for the diagnosis, battery energy at the decision [J] and first failing section when available. Route observations report `routing_failed`.
+If the current route and every tested candidate fail solely because of predicted energy shortfall, normal mode ends that EV's trip and removes it after parallel processing. Other vehicles continue. With `RANDOM` and no fast stations, the current route alone determines the outcome. An untested route might still be feasible.
+
+厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
+
+Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).

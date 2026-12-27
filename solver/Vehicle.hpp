@@ -208,6 +208,12 @@ public:
      */
     ///@{
 protected:
+    // 車両ごとの失敗記録と計算全体の停止を分ける。
+    // Record a vehicle outcome independently of the simulation stop flag.
+    void _recordRoutingFailure(
+        const Intersection* from, const Intersection* via,
+        const Intersection* to, const char* reason);
+
     /**
      * @~japanese 車体の属性
      * @~english  Property variables for the vehicle body

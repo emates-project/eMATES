@@ -283,6 +283,9 @@ public:
     const Section* failedSection {nullptr};
     const char* reason() const;
     bool canKeepCurrent {false};
+    // 全候補と現経路が電力量だけで棄却された場合に限る。
+    // True only for energy rejection of every candidate and the active route.
+    bool energyOnlyFailure {false};
     const Intersection* target {nullptr};
     std::vector<const Intersection*> gates;
     Route route;
@@ -302,6 +305,8 @@ public:
   // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
   // Commit only a proposal matching the current exit and mandatory gates.
   bool commitChargingRoute(const ChargingRouteTrial& trial);
+  void retireInfeasibleTrip(
+      const Intersection* rear, const Intersection* front, const ChargingRouteTrial& trial);
   // 採用済みの経路でも、現在位置・残量から再確認する。
   // Recheck a retained plan from the current position and state of charge.
   bool canKeepChargingRoute(const Intersection* rear, const Intersection* front,

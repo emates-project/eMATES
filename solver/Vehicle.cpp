@@ -413,9 +413,9 @@ void Vehicle::stopRouting(
     const Intersection* from, const Intersection* via,
     const Intersection* to, const char* reason)
 {
-    // 構内の通過禁止と充電計画の実行不能は通常モードでも緩和しない。
-    // A station ban or a failed charging decision is binding outside strict routing.
-    assert(_strictRouting || (!via && dynamic_cast<const VehicleEV*>(this)
+    // 通常モードでも通過禁止や電力量不足以外の計画異常は計算を停止する。
+    // A passage ban or non-energy planning failure can also stop a normal run.
+    assert(_strictRouting || (dynamic_cast<const VehicleEV*>(this)
                               && static_cast<const VehicleEV*>(this)->isRunningToCharge())
                           || (via && dynamic_cast<const CSNodeFast*>(via)
                               && !static_cast<const CSNodeFast*>(via)->allowsPassage()));
@@ -423,13 +423,8 @@ void Vehicle::stopRouting(
     {
         return;
     }
-    _routingFailed = true;
+    _recordRoutingFailure(from, via, to, reason);
     AppMates::getRouterManager().reportRoutingFailure();
-    if (_routeObservation)
-    {
-        _routeObservation->events.push_back({
-            AppMates::getTimeManager().time(), "routing_stopped", from, via, to, reason});
-    }
 #pragma omp critical(out_critical)
     {
         cerr << "ERROR: " << (_strictRouting ? "strict " : "") << "routing stopped: vehicle=" << _id
@@ -437,6 +432,20 @@ void Vehicle::stopRouting(
              << " reason=" << reason << " from=" << (from ? from->id() : "-")
              << " via=" << (via ? via->id() : "-") << " to=" << (to ? to->id() : "-")
              << endl;
+    }
+}
+
+//==============================================================================
+void Vehicle::_recordRoutingFailure(
+    const Intersection* from, const Intersection* via,
+    const Intersection* to, const char* reason)
+{
+    assert(!_routingFailed);
+    _routingFailed = true;
+    if (_routeObservation)
+    {
+        _routeObservation->events.push_back({
+            AppMates::getTimeManager().time(), "routing_stopped", from, via, to, reason});
     }
 }
 

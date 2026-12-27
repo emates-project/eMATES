@@ -34,6 +34,7 @@ public:
      */
     static void writeVehicleTrip(Vehicle* vehicle);
     static void writeVehicleTripEV(VehicleEV* vehicle); // [EV]
+    static void writeUnfinishedTrip(const Vehicle* vehicle);
 
     /**
      * @~japanese 車両単位の経路観測結果とイベント履歴を別ファイルに出力する．

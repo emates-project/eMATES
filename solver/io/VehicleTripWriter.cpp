@@ -244,22 +244,37 @@ void VehicleTripWriter::writeVehicleTripEV(VehicleEV* vehicle)
 }
 
 //======================================================================
-void VehicleTripWriter::writeAllVehiclesTrip()
+namespace
 {
-    ofstream* fout = AppMates::getFileManager().getOFStream(
-        AppMates::getGVManager().getString("RESULT_VEHICLE_TRIP_FILE"));
-
-    for (auto itr : AppMates::getObjectManager().vehicles())
+    ofstream& tripFile()
     {
-        *fout << itr->id() << "," << *(itr->body()->type()) << ","
-              << itr->location()->startingTime() << "," << "******"
-              << ","
-              << (AppMates::getTimeManager().time()
-                  - itr->location()->startingTime())
-              << "," << itr->globalRoute()->start()->id() << ","
-              << itr->globalRoute()->goal()->id() << ","
-              << itr->location()->tripLength() << endl;
+        return *AppMates::getFileManager().getOFStream(
+            AppMates::getGVManager().getString("RESULT_VEHICLE_TRIP_FILE"));
     }
 
-    fout->close();
+    void writeUnfinishedRow(ostream& out, const Vehicle* vehicle)
+    {
+        const auto start = vehicle->location()->startingTime();
+        out << vehicle->id() << "," << *(vehicle->body()->type()) << ","
+            << start << ",******," << (AppMates::getTimeManager().time() - start)
+            << "," << vehicle->globalRoute()->start()->id() << ","
+            << vehicle->globalRoute()->goal()->id() << ","
+            << vehicle->location()->tripLength() << endl;
+    }
+}
+
+void VehicleTripWriter::writeUnfinishedTrip(const Vehicle* vehicle)
+{
+    writeUnfinishedRow(tripFile(), vehicle);
+}
+
+//======================================================================
+void VehicleTripWriter::writeAllVehiclesTrip()
+{
+    auto& out = tripFile();
+    for (auto* vehicle : AppMates::getObjectManager().vehicles())
+    {
+        writeUnfinishedRow(out, vehicle);
+    }
+    out.close();
 }
