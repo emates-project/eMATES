@@ -41,6 +41,16 @@ Both `CS_SEARCH_STRATEGY_RECV_INFO` and `CS_SEARCH_STRATEGY_ORDINAL` in `init.tx
 
 Both settings are checked at startup, even at reception rates of 0 or 1. Empty or unknown names stop the run.
 
+## ステップごとの電池収支 / Battery balance per step
+
+車両の行動後に `VehicleEV::stepEnergy()` で当該ステップの収支 [J] を取得できます。`Road` は信号停止や入庫までの走行を含み、`netRoadJ()` は確定した電池増分の符号を反転した値です。回生超過時は負になります。`Station` は充電時の交流入力・電池受入・損失、`None` は待機・接続準備などで、どちらも道路の標本には含めません。
+
+After a vehicle acts, `VehicleEV::stepEnergy()` returns the step balance [J]. A `Road` step includes signal stops and the approach to station admission. Its `netRoadJ()` is the negative of the committed battery change, so surplus recovery yields negative use. A `Station` step reports AC input, battery gain and loss. Neither a station step nor a `None` step such as queuing or connection preparation supplies a road sample.
+
+受入回生 `acceptedRegenJ()` は、同時に補機に使った分と電池の実増分 `batteryRegenJ()` の合計です。電力上限による制限 `drive.limitedJ()` と電池容量による超過 `change.rejectedJ` は別です。走行時の正味消費は「駆動要求＋補機要求−受入回生−供給不足」です。Wh には J を 3,600 で割って換算します。
+
+`acceptedRegenJ()` includes recovery used directly by auxiliaries and the actual battery gain `batteryRegenJ()`. The power limit (`drive.limitedJ()`) and battery overflow (`change.rejectedJ`) are separate. Net road use equals propulsion plus auxiliary demand, less accepted recovery and unmet load. Divide joules by 3,600 for Wh.
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。

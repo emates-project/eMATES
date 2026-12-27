@@ -43,6 +43,25 @@ public:
     double lossWh() const { return lossJ / 3600.0; }
   };
 
+  // 走行・充電・未更新を区別する当該ステップの電池収支 [J]。
+  // Current battery balance [J]. A stopped road EV still supplies a road sample.
+  struct StepEnergy
+  {
+    enum class Kind { None, Road, Station };
+    Kind kind = Kind::None;
+    BatteryChange change {};
+    ev_energy::DrivingEnergy drive;
+    ChargingEnergy station {};
+
+    bool hasRoadSample() const { return kind == Kind::Road; }
+    // 回生超過なら負値。 / Net road use is negative when the battery gains energy.
+    double netRoadJ() const { return hasRoadSample() ? -change.deltaJ : 0; }
+    double batteryRegenJ() const { return hasRoadSample() ? std::max(0.0, change.deltaJ) : 0; }
+    // 受入回生には電池に入らず同時に補機へ供給した分も含む。
+    // Accepted recovery includes the portion used directly by auxiliaries.
+    double acceptedRegenJ() const { return drive.auxiliaryFromRegenJ() + batteryRegenJ(); }
+  };
+
 protected:
 
   // CS候補の評価値の上限。到達不能・給電不能にも使用する。
@@ -68,6 +87,7 @@ protected:
   /// 充電残量[Wsec]
   double _batteryRemain {0};
   BatteryChange _lastBatteryChange {};
+  StepEnergy::Kind _energyKind {StepEnergy::Kind::None};
   ev_energy::DrivingEnergy _lastDrivingEnergy;
 
   /// 初期充電率
@@ -115,6 +135,11 @@ public:
     return _lastChargingEnergy;
   }
   BatteryChange addBatteryRemain(double requestedJ);
+  // CS の設定済み変換効率を使い、受入量を返す [J]。
+  // Apply a station's configured efficiency and return accepted battery joules.
+  double applyStationEnergy(double requestedJ, double efficiency);
+  void beginEnergyStep() { _energyKind = StepEnergy::Kind::None; }
+  StepEnergy stepEnergy() const;
   BatteryChange lastBatteryChange() const
   {
     return _lastBatteryChange;

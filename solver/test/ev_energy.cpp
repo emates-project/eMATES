@@ -506,11 +506,24 @@ namespace
             check.near(e.auxiliaryFromRegenJ(), 2 * ms, "direct auxiliary supply");
             check.near(full.deltaJ, 50, "remaining headroom");
             check.near(full.rejectedJ, ms - 50, "battery clipping after auxiliary offset");
+            const auto clipped = car.stepEnergy();
+            check.expect(clipped.hasRoadSample(), "braking is a road sample");
+            check.near(clipped.batteryRegenJ(), 50, "only headroom reaches battery");
+            check.near(clipped.acceptedRegenJ(), 2 * ms + 50, "auxiliaries and accepted gain");
+            check.near(clipped.netRoadJ(), -50, "negative road use at upper bound");
+            check.near(clipped.acceptedRegenJ() + clipped.change.rejectedJ,
+                       e.recoveredJ, "separate charge clipping from power cap");
             setEnergy(50);
+            check.expect(!car.stepEnergy().hasRoadSample(), "manual change is not driving");
             const auto low = car.applyDrivingEnergy(-ms);
             check.near(car.lastDrivingEnergy().auxiliaryFromRegenJ(), 0.6 * ms,
                        "partial auxiliary supply");
             check.near(low.unmetJ, 1.4 * ms - 50, "low battery after auxiliary offset");
+            const auto depleted = car.stepEnergy();
+            check.near(depleted.batteryRegenJ(), 0, "no battery gain below auxiliary load");
+            check.near(depleted.netRoadJ(), 50, "only available energy spent");
+            check.near(depleted.drive.auxiliaryJ - depleted.acceptedRegenJ()
+                           - depleted.change.unmetJ, depleted.netRoadJ(), "unmet load excluded");
         }
         clock.setUnit(original);
     }

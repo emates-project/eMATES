@@ -117,6 +117,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(len(lines), 1477 * per_second)
         self.assertEqual(len(drivetrain), len(lines))
         distance = auxiliary = net = phase_use = 0.0
+        observed_net = accepted = battery_gain = 0.0
         stopped_steps = 0
         self.assertEqual(capacities[:4], [kwh * 3600000 for kwh in (60, usable, 60, other_usable)])
         initial, initial_soc, final_soc = capacities[4:]
@@ -124,7 +125,8 @@ class Replay(unittest.TestCase):
         self.assertAlmostEqual(initial_soc, 0.8)
         phase = 0
         for step, line in enumerate(lines, 1):
-            time, kmh, metres, aux, change, rejected, unmet, remaining = map(float, line.split())
+            (time, kmh, metres, aux, change, rejected, unmet, remaining,
+             road_j, accepted_j, gain_j) = map(float, line.split())
             t, j = divmod(step - 1, per_second)
             dv = SPEED[t + 1] - SPEED[t]
             target = SPEED[t] + dv * (j + 1) / per_second
@@ -144,6 +146,12 @@ class Replay(unittest.TestCase):
             self.assertAlmostEqual(aux, watts * seconds, delta=1e-6, msg=step)
             self.assertEqual((rejected, unmet), (0, 0), step)
             self.assertAlmostEqual(-change, use, delta=1e-5, msg=step)
+            self.assertAlmostEqual(road_j, use, delta=1e-5, msg=step)
+            self.assertAlmostEqual(accepted_j, recovered, delta=1e-5, msg=step)
+            self.assertAlmostEqual(gain_j, max(0, recovered - load), delta=1e-5, msg=step)
+            observed_net += road_j
+            accepted += accepted_j
+            battery_gain += gain_j
             auxiliary += aux
             stopped_steps += abs(target) < 1e-8
             net += use
@@ -158,6 +166,7 @@ class Replay(unittest.TestCase):
                 phase += 1
 
         self.assertEqual(phase, 3)
+        self.assertAlmostEqual(observed_net, initial - remaining, delta=1e-5)
         if ms == 100 and watts == 2000 and (not mapped or usable == 60):
             braking, propulsion, converted, recovered, _, limited, from_regen = summary_wh(drivetrain)
             self.assertAlmostEqual(braking, 1042.715, delta=0.001)
@@ -170,6 +179,9 @@ class Replay(unittest.TestCase):
             else:
                 self.assertAlmostEqual(propulsion, 2885.563, delta=0.001)
                 self.assertAlmostEqual(recovered, 986.578, delta=0.001)
+                self.assertAlmostEqual(battery_gain / 3600, 795.012, delta=0.001)
+                self.assertAlmostEqual((accepted - battery_gain) / 3600, 191.566, delta=0.001)
+                self.assertAlmostEqual(observed_net / 3600, 2719.540, delta=0.001)
                 self.assertEqual(limited, 0)
         self.assertAlmostEqual(final_soc, 0.8 - net / (usable * 3600000), delta=1e-10)
         if usable < 60:

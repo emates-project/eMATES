@@ -21,6 +21,7 @@
 #include <AmuConverter.hpp>
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 using std::cout;
 using std::endl;
@@ -102,6 +103,9 @@ void VehicleEV::setChargingInCS(bool state)
 //====================================================================
 VehicleEV::BatteryChange VehicleEV::addBatteryRemain(double requestedJ)
 {
+    // 残量の直接設定は走行・充電の観測対象外。
+    // Direct battery adjustments are not road or station observations.
+    beginEnergyStep();
     const double capacityJ
         = static_cast<const VehicleEVBodyProperty*>(_body.get())->batteryCapacityWs();
     const double beforeJ = _batteryRemain;
@@ -110,6 +114,31 @@ VehicleEV::BatteryChange VehicleEV::addBatteryRemain(double requestedJ)
     _lastBatteryChange = {_batteryRemain - beforeJ, std::max(0.0, targetJ - capacityJ),
                           std::max(0.0, -targetJ)};
     return _lastBatteryChange;
+}
+
+//====================================================================
+double VehicleEV::applyStationEnergy(double requestedJ, double efficiency)
+{
+    if (!std::isfinite(requestedJ) || requestedJ < 0 || !CSNodeBase::validEfficiency(efficiency))
+    {
+        throw std::invalid_argument("Invalid charging energy or efficiency");
+    }
+    const double deliveredJ = addBatteryRemain(requestedJ).deltaJ;
+    setChargingEnergy(deliveredJ / efficiency, deliveredJ);
+    _energyKind = StepEnergy::Kind::Station;
+    return deliveredJ;
+}
+
+//====================================================================
+VehicleEV::StepEnergy VehicleEV::stepEnergy() const
+{
+    StepEnergy step;
+    step.kind = _energyKind;
+    if (step.kind == StepEnergy::Kind::None) return step;
+    step.change = _lastBatteryChange;
+    if (step.hasRoadSample()) step.drive = _lastDrivingEnergy;
+    else step.station = _lastChargingEnergy;
+    return step;
 }
 
 //====================================================================
@@ -162,6 +191,7 @@ void VehicleEV::setInitialSOC()
     _batteryRemain = static_cast<const VehicleEVBodyProperty*>(_body.get())->energyAtSOC(_initialSOC);
     _lastBatteryChange = {};
     _lastDrivingEnergy = {};
+    beginEnergyStep();
 }
 
 //======================================================================
@@ -196,6 +226,7 @@ VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
     // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
     // Apply limits once, after balancing regeneration against accessories.
     const auto change = addBatteryRemain(-_lastDrivingEnergy.demandJ());
+    _energyKind = StepEnergy::Kind::Road;
     // 入庫登録は進入ステップの電池更新に先行する。確定残量で同じ訪問を更新する。
     // Admission precedes the final road energy update. Record the committed SOC
     // of that step before the first charging step, including auxiliary loads.
