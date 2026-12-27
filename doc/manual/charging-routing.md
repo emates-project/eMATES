@@ -106,6 +106,10 @@ Pass cost is `extra metres × DISTANCE + extra seconds × TIME`, using columns 1
 
 ## 充電先の到達可能性 / Charging route feasibility
 
+階層探索では集約リンクを走行順に展開します。キャッシュから得た経路も、現在の車両の残量と時刻で再評価します。上り坂の途中で電欠する経路に、後の下り坂の回生分を先に充当することはできません。以下は[設定](settings.md)の `FLAG_CHECK_EV_ROUTE_ENERGY=true`（既定）の場合です。
+
+Hierarchical routes expand into physical sections in travel order. Cached paths are evaluated with the current EV's energy and time. Recovery on a later descent cannot pay for an earlier climb. The checks below apply with the default [setting](settings.md) `FLAG_CHECK_EV_ROUTE_ENERGY=true`.
+
 CS選択では、直行・急速CS経由の各案について、現在位置から目的地までの予測残量を区間ごとに確認してから費用比較・抽選を行います。`init.txt` の `EV_ROUTING_RESERVE_SOC=0.02` は容量の2%を確保する設定です。既定は `0`、設定範囲は0〜1です。予備量と同じ残量は許容しますが、残量0は電欠と判定します。探索開始のSoC閾値と費用の重みは従来どおりです。
 
 Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.

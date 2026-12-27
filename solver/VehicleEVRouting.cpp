@@ -158,6 +158,17 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     const Route& route, std::size_t first, const Intersection* target,
     const std::vector<const Intersection*>& gates, const Section*& failedSection) const
 {
+    // 階層展開後もキャッシュ再利用時も、残量判定は車両・時刻ごとに行う。
+    // Replay physical sections for this EV and time, including on cache hits.
+    failedSection = nullptr;
+    if (!AppMates::getGVManager().getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+    {
+        // 給電できない施設は互換設定でも選べない。
+        // A station can lose power between proposal and commitment.
+        const auto* station = dynamic_cast<const CSNodeBase*>(target);
+        return station && !station->availableForCharging()
+            ? ChargingRouteTrial::Status::Unavailable : ChargingRouteTrial::Status::Valid;
+    }
     const EVRouteForecast forecast(*this, target, gates);
     auto state = forecast.initial();
     const auto& path = route.intersections();

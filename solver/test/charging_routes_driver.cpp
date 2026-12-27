@@ -525,9 +525,25 @@ namespace
                 // An earlier proposal and the current (possibly cached) path
                 // both expire when the battery cannot reach the first station.
                 const auto plan = ev.trialChargingRoute(rear, front, a);
+                // Disabling the energy constraint must not admit a stale service plan.
+                auto* station = dynamic_cast<CSNodeFast*>(a);
+                if (!station || !plan.valid())
+                {
+                    return false;
+                }
+                const double power = station->outPower();
+                station->setOutPower(0);
+                getGVManager().resetFlag("FLAG_CHECK_EV_ROUTE_ENERGY", false);
+                const bool accepted = ev.commitChargingRoute(plan);
+                getGVManager().resetFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
+                station->setOutPower(power);
+                if (accepted || !unchanged())
+                {
+                    return false;
+                }
                 ev.addBatteryRemain(1 - battery);
                 const auto rejected = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
-                if (!plan.valid() || ev.commitChargingRoute(plan)
+                if (ev.commitChargingRoute(plan)
                     || rejected.status != Status::BatteryInfeasible
                     || !rejected.energyOnlyFailure
                     || rejected.failedSection != rear->nextSection(front)
