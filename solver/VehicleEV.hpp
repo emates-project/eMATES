@@ -12,6 +12,7 @@
 #include <random>
 #include "CSWaitInformation.hpp"
 #include "EVDrivetrain.hpp"
+#include "EVExternalCS.hpp"
 #include "VehicleEVAuxiliary.hpp"
 #include <vector>
 
@@ -353,6 +354,11 @@ public:
     unsigned int passesToGoal {0};
     double passCostToTarget {0};
     double passCostToGoal {0};
+    // 最終単路の直後。域外案を試算しても域内の行程は変えない。
+    // Immediately after the last internal section, before any external leg.
+    double terminalTimeMs {0};
+    double terminalEnergyJ {0};
+    ev_external::Options external;
 
     ChargingRouteTrial() { route.setIsValid(false); }
     bool valid() const { return status == Status::Valid; }

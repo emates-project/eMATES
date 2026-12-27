@@ -11,9 +11,11 @@
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
+#include "../RoadMap.hpp"
 #include "../RouterManager.hpp"
 #include "../TimeManager.hpp"
 #include "../VehicleBodyProperty.hpp"
+#include "../VehicleEVEnergy.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include <cassert>
@@ -36,6 +38,62 @@ namespace
     string nodeId(const Intersection* node)
     {
         return node ? node->id() : "";
+    }
+}
+
+//======================================================================
+void VehicleTripWriter::prepareEVExternalCS()
+{
+    AppMates::getGVManager().requireDistinctFile("RESULT_EV_EXTERNAL_CS_FILE");
+    observationFile("RESULT_EV_EXTERNAL_CS_FILE")
+        << setprecision(numeric_limits<double>::max_digits10)
+        << "vehicle_id,exit_id,approach_id,actual_exit_ms,actual_exit_soc,actual_exit_j,"
+           "options_reason,station_id,plan_reason,forecast_arrival_j,forecast_final_j,"
+           "forecast_charge_j,forecast_distance_m,forecast_travel_s,forecast_wait_s,"
+           "forecast_service_s,forecast_cost_yen,terminal_target_j,forecast_shortfall_j\n";
+}
+
+namespace
+{
+    void writeExternal(const VehicleEV& ev, const Intersection& exit)
+    {
+        const auto* approach = ev.location()->prevIntersection();
+        const auto* map = ev.location()->roadMap();
+        if (!map || !approach) return;
+        const auto now = AppMates::getTimeManager().time();
+        const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
+        const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
+        const auto options = map->externalCS().forecast(
+            exit.id(), approach->id(), now,
+            {ev.batteryRemain(), body.batteryCapacityWs(), body.energyAtSOC(reserve)});
+        if (!options.boundary) return;
+
+        auto& out = observationFile("RESULT_EV_EXTERNAL_CS_FILE");
+        const auto prefix = [&]() {
+            out << ev.id() << ',' << exit.id() << ',' << approach->id() << ',' << now << ','
+                << ev.SOC() << ',' << ev.batteryRemain() << ',' << options.reason();
+        };
+        if (!options.configured)
+        {
+            prefix();
+            out << ",,,,,,,,,,,,\n";
+        }
+        for (const auto& plan : options.plans)
+        {
+            prefix();
+            out << ',' << plan.station << ',' << plan.reason();
+            if (!plan.feasible())
+            {
+                out << ",,,,,,,,,,\n";
+                continue;
+            }
+            out << ',';
+            if (!plan.station.empty()) out << plan.arrivalJ;
+            out << ',' << plan.finalJ << ',' << plan.chargeJ << ',' << plan.distanceM
+                << ',' << plan.travelSeconds << ',' << plan.waitSeconds << ','
+                << plan.serviceSeconds << ',' << plan.costYen << ',' << plan.terminalTargetJ
+                << ',' << plan.shortfallJ << '\n';
+        }
     }
 }
 
@@ -129,6 +187,13 @@ void VehicleTripWriter::writeRouteObservation(
 {
     // 退出時または計算終了時に1回だけ、経路観測の設定と独立に記録する。
     // Record once on removal or at shutdown, independently of route observations.
+    if (exitNode && AppMates::getGVManager().getFlag("FLAG_USE_EV_EXTERNAL_CS"))
+    {
+        if (const auto* ev = dynamic_cast<const VehicleEV*>(vehicle))
+        {
+            writeExternal(*ev, *exitNode);
+        }
+    }
     if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_VISITS"))
     {
         if (const auto* ev = dynamic_cast<const VehicleEV*>(vehicle))

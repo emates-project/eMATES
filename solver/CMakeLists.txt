@@ -335,6 +335,7 @@ set(MATES_COMMON_SRCS
 
   # EV-related [EV]
   EVDrivetrain.cpp
+  EVExternalCS.cpp
   VehicleEV.cpp
   VehicleEVRouting.cpp
   EVRouteSearch.cpp

@@ -122,6 +122,36 @@ Compare the minimum-cost or logit proposal with the current station using the sa
 
 `FLAG_KEEP_CHARGING_TARGET=true` takes precedence for a still-feasible target. Closure, road restrictions or insufficient energy remove an infeasible target from comparison and release all holds. Keeping a target or enforcing the time limit skips the logit draw. Rejecting a proposed switch for insufficient improvement does not trigger another draw.
 
+## 域外の充電機会 / Charging beyond the boundary
+
+`FLAG_USE_EV_EXTERNAL_CS=true` は `FLAG_CHECK_EV_ROUTE_ENERGY=true` と `evExternalCS.txt` を必要とします。既定は無効です。指定した OD 出口だけに、域内最終単路の直後の予測時刻と残量から域外の候補を評価します。評価だけでは域内の経路、CS 選択、入庫、待ち行列、給電量は変わりません。
+
+`FLAG_USE_EV_EXTERNAL_CS=true` requires `FLAG_CHECK_EV_ROUTE_ENERGY=true` and `evExternalCS.txt`. It defaults to off. For designated OD exits, each internal proposal supplies the projected time and energy after its final section. Evaluation alone leaves internal paths, station choices, admissions, queues and delivered energy unchanged.
+
+ヘッダーなしの 14 列です。1 行が 1 候補で、区間は走行順に `距離m:時間s:正味消費kWh` を `|` で連結します。負の消費は回生です。下例は Data3 の 3 → 4 の出口から、無料の施設 B を利用する案と無充電案を比べます。
+
+Each headerless row gives one alternative with 14 fields. Join road legs in travel order with `|`, each as `metres:seconds:net_kWh`. Negative demand means recovery. This example compares a free station B with skipping charging at exit 4 from node 3 in Data3.
+
+```text
+4,3,DEFAULT,0,200000,B,OPEN,60,0,60,1800,12,10000:600:7,2000:100:1
+4,3,DEFAULT,0,200000,NONE,OPEN,0,0,0,0,12,12000:700:8,0:0:0
+```
+
+| 列 / Columns | 日本語 | English |
+| --- | --- | --- |
+| 1–5 | 出口 ID、直前の交差点 ID、目的、退出時刻の開始・終了 [ms]。開始を含み終了を除く | Exit, incoming node, purpose and exit-time window [ms], inclusive start and exclusive end |
+| 6–7 | 施設名（無充電は `NONE`）、`OPEN`・`CLOSED`・`DENIED` | Station name or `NONE` to skip, then `OPEN`, `CLOSED` or `DENIED` |
+| 8–11 | 電池側出力 [kW]、給電単価 [円/kWh]、待ち [s]、待ちを含む滞在上限 [s]。無充電は OPEN と全て 0 | Battery power [kW], tariff [JPY/kWh], wait [s], maximum dwell including wait [s]. For `NONE`, use OPEN and four zeros |
+| 12–14 | 旅程終端の目標 [kWh]、施設までの区間列、施設から終点までの区間列。区間なしは `0:0:0` | Target energy at trip end [kWh], legs before the station and legs after it. Use `0:0:0` for no travel |
+
+目的はシナリオ単位の `EV_EXTERNAL_CS_PURPOSE` と照合します。目的・施設名には英数字、`_`、`-` を使います。同じ適用範囲では終端目標を統一し、同一施設を重複させません。充電量は、全区間で予備量を保ち終端目標に届く最小量です。無充電は予備量を必須とし、目標との差は不足量として残します。料金は給電分だけで、時間や不足量を金額に換算しません。
+
+Purpose matches the scenario's `EV_EXTERNAL_CS_PURPOSE`. Use ASCII letters, digits, underscores and hyphens for purpose and station labels. Overlapping profiles must share a terminal target and use distinct stations. A charging option requests the minimum energy that maintains reserve throughout and meets the endpoint target. Skipping still requires the reserve and reports a target shortfall. The bill covers external electricity only. Time and shortfall are separate.
+
+`ChargingRouteTrial::external` が各経路案の予測です。`result/evExternalCS.csv` では各実退出の `actual_*` と、その時点から試算し直した各案の `forecast_*` を区別します。`missing_profile` は対象出口で条件不一致、`no_continuation` は全案不可、`no_charge` は無充電成功です。未完走や対象外の出口は出力しません。
+
+`ChargingRouteTrial::external` holds predictions for each candidate route. In `result/evExternalCS.csv`, `actual_*` records the actual exit and `forecast_*` recomputes each alternative from that state. `missing_profile` means no applicable row at a designated boundary, `no_continuation` means all alternatives failed, and `no_charge` reports successful travel without charging. Unfinished trips and other exits produce no rows.
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。

@@ -227,6 +227,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Input file to give vehicle type
     gv.setNewString("VEHICLE_FAMILY_FILE", dataPath + "vehicleFamily.txt");
     gv.setNewString("EV_AUXILIARY_FILE", dataPath + "evAuxiliary.txt");
+    gv.setNewString("EV_EXTERNAL_CS_FILE", dataPath + "evExternalCS.txt");
     gv.setNewString("EV_BATTERY_FILE", dataPath + "evBattery.txt");
     gv.setNewString("EV_DRIVETRAIN_FILE", dataPath + "evDrivetrain.txt");
 
@@ -316,6 +317,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString("RESULT_EV_AUXILIARY_FILE", resultPath + "evAuxiliary.csv");
     gv.setNewString("RESULT_EV_VISITS_FILE", resultPath + "evVisits.csv");
     gv.setNewString("RESULT_EV_LINK_ENERGY_FILE", resultPath + "evLinkEnergy.csv");
+    gv.setNewString("RESULT_EV_EXTERNAL_CS_FILE", resultPath + "evExternalCS.csv");
     gv.setNewString(
         "RESULT_VEHICLE_COUNT_FILE", resultPath + "vehicleCount.txt");
     gv.setNewString("RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX", "piflw");
@@ -605,6 +607,8 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // 到着予測を給電時間の採点にも使う / Score service at predicted arrival energy.
     gv.setNewFlag("FLAG_SCORE_CS_AT_ARRIVAL", false);
     gv.setNewFlag("FLAG_USE_EV_LINK_ENERGY", false);
+    gv.setNewFlag("FLAG_USE_EV_EXTERNAL_CS", false);
+    gv.setNewString("EV_EXTERNAL_CS_PURPOSE", "DEFAULT");
     gv.setNewNumeric("EV_LINK_ENERGY_MIN_SAMPLES", 3);
 
     // CS選択時に各区間の終点で確保する残量比 [0,1]。

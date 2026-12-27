@@ -654,6 +654,28 @@ namespace
                     {
                         return false;
                     }
+                    if (mode == "external")
+                    {
+                        const auto& profiles = map->externalCS();
+                        const ev_energy::RouteBudget exit{36e6, 180e6, 9e6};
+                        const auto inspect = [&](const char* from, double time) {
+                            return profiles.forecast("000002", from, time, exit);
+                        };
+                        if (profiles.forecast("000001", "000010", 10000, exit).boundary
+                            || inspect("000010", 10000).configured
+                            || inspect("000013", 9999).configured
+                            || !inspect("000013", 10000).configured
+                            || inspect("000013", 86400000).configured) return false;
+                        const auto& plans = trial.external.plans;
+                        if (!trial.external.configured || plans.size() != 2
+                            || !plans.back().feasible() || !plans.back().station.empty()
+                            || trial.terminalTimeMs <= getTimeManager().time()
+                            || std::abs(plans.back().finalJ - (trial.terminalEnergyJ - 3600000)) > 1e-5
+                            || !unchanged()) return false;
+                        std::cout << "EXTERNAL_TRIAL " << candidate->id()
+                                  << " exit_ms=" << trial.terminalTimeMs
+                                  << " exit_j=" << trial.terminalEnergyJ << '\n';
+                    }
                     if (mode == "open" && candidate == a)
                     {
                         const auto& path = trial.route.intersections();

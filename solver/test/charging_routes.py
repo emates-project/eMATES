@@ -9,6 +9,35 @@ from routing_fixture import DETOUR, DIRECT, simulate
 
 
 class ChargingRoutesTest(unittest.TestCase):
+    def test_invalid_external_profiles(self):
+        flags = ("FLAG_USE_EV_EXTERNAL_CS=true",)
+        row = "2,13,DEFAULT,0,86400000,A,OPEN,60,50,10,3600,40,500:40:1,500:40:1"
+        for profiles in ((), (row, row), (row.replace("2,13,", "2,10,"),),
+                         (row.replace("60,50,", "60,-1,"),), (row + ",",),
+                         (row.replace("500:40:1", "500:40:nan"),),
+                         (row.replace("86400000", "0"),)):
+            result = simulate(DRIVER, duration_ms=500, init=flags, monitor=False,
+                              external=profiles, expected_exit=1, injection="output")
+            self.assertIn("evExternalCS.txt:", result.log)
+        result = simulate(DRIVER, duration_ms=500, monitor=False, external=(row,),
+                          init=flags + ("RESULT_EV_EXTERNAL_CS_FILE=./evExternalCS.txt",),
+                          expected_exit=1, injection="output")
+        self.assertIn("RESULT_EV_EXTERNAL_CS_FILE requires a distinct file", result.log)
+
+    def test_external_continuations(self):
+        result = simulate(
+            DRIVER, duration_ms=5000, observe=True, monitor=False, ev_capacity_kwh=50,
+            stations=("12,2,60", "21,2,60"), vehicles=("1000,1,2,8-1,1,13",),
+            init=("FLAG_USE_EV_EXTERNAL_CS=true", "RECEIVE_WAITING_INFO_RATE=0"),
+            routing_params=("1,0,0,0,0,0,0",), injection="external",
+            external=("2,13,DEFAULT,10000,86400000,A,OPEN,60,50,10,3600,40,500:40:1,500:40:1",
+                      "2,13,DEFAULT,10000,86400000,NONE,OPEN,0,0,0,0,40,500:40:1,0:0:0"))
+        self.assertEqual(re.findall(r"EXTERNAL_TRIAL (\d+)", result.log),
+                         ["000012", "000021", "000002"])
+        summary, = result.observations
+        self.assertEqual(summary["requested_waypoints"], "000013")
+        self.assertEqual(summary["status"], "unfinished")
+
     def test_observed_energy_cache(self):
         options = dict(duration_ms=500, ev_capacity_kwh=50, injection="energy-cache",
                        stations=("11,2,60,ALLOW,7,13", "12,2,60,ALLOW,30,45"),

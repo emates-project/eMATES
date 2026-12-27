@@ -86,10 +86,13 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
 | `FLAG_SCORE_CS_AT_ARRIVAL` | Flag | `false` | 予測が有効なとき到着時の残量で給電時間を採点 | Use forecast arrival energy to score service time when available |
 | `FLAG_USE_EV_LINK_ENERGY` | Flag | `false` | 残量予測に方向別の確定済み消費実績を使う | Use closed directional observations in EV route energy forecasts |
+| `FLAG_USE_EV_EXTERNAL_CS` | Flag | `false` | 明示した出口からの域外旅程を評価 | Evaluate continuations beyond designated exits |
+| `EV_EXTERNAL_CS_PURPOSE` | String | `DEFAULT` | シナリオで評価する移動目的 | Trip purpose for this scenario |
 | `EV_LINK_ENERGY_MIN_SAMPLES` | Numeric | `3` | 実績平均だけを使う最小の完走件数。正の整数 | Positive integer number of traversals required for a fully observed estimate |
 | `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
 | `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
+| `EV_EXTERNAL_CS_FILE` | String | `D/evExternalCS.txt` | 域外旅程の設定 | External trip profiles |
 | `EV_BATTERY_FILE` | String | `D/evBattery.txt` | 車種別の電池設定。任意 | Optional battery settings by vehicle type |
 | `EV_DRIVETRAIN_FILE` | String | `D/evDrivetrain.txt` | 車種別の駆動・回生設定。任意 | Optional propulsion and regeneration settings by vehicle type |
 
@@ -244,6 +247,7 @@ Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See 
 | `RESULT_EV_AUXILIARY_FILE` | String | `R/evAuxiliary.csv` | EV 補機消費内訳 | EV auxiliary energy details |
 | `RESULT_EV_VISITS_FILE` | String | `R/evVisits.csv` | EV の CS 訪問別記録 | EV charging visits |
 | `RESULT_EV_LINK_ENERGY_FILE` | String | `R/evLinkEnergy.csv` | EV の方向別消費実績 [Wh] | EV energy observations by direction [Wh] |
+| `RESULT_EV_EXTERNAL_CS_FILE` | String | `R/evExternalCS.csv` | 実退出と域外予測 | Actual exits and external forecasts |
 | `RESULT_VEHICLE_COUNT_FILE` | String | `R/vehicleCount.txt` | 車両数の時系列 | Vehicle counts over time |
 | `RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX` | String | `piflw` | 歩行者流入観測結果の接頭辞 | Pedestrian inflow prefix |
 | `RESULT_PEDESTRIAN_COUNT_FILE` | String | `R/pedestrianCount.txt` | 歩行者数の時系列 | Pedestrian counts over time |
