@@ -338,6 +338,7 @@ set(MATES_COMMON_SRCS
   EVExternalCS.cpp
   VehicleEV.cpp
   VehicleEVRouting.cpp
+  VehicleEVPlanning.cpp
   EVRouteSearch.cpp
   VehicleEVActor.cpp
   Charger.cpp
@@ -596,6 +597,10 @@ if(BUILD_MATES_CALC)
     add_solver_scenario(charging-routes)
     add_solver_scenario(charging-schedule)
     set_tests_properties(charging-schedule PROPERTIES LABELS "short;charging" TIMEOUT 120)
+    add_test(NAME proactive-charging
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/proactive_charging.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(proactive-charging PROPERTIES LABELS "short;charging" TIMEOUT 120)
     # Only the benchmark recompiles the three measured files with counters.
     # ベンチマークだけカウンタ付きの探索処理を使う。
     add_solver_scenario(cs-benchmark)

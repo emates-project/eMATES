@@ -65,7 +65,8 @@ def execute(driver, folder, strategy, mode, repeats, cache=None, end=2000, share
     evidence = [p.read_bytes() for p in (result / "vehicleTrip.txt", result / "evVisits.csv",
                                          result / "routeObservations.csv", path)]
     evidence.append([line for line in run.stdout.splitlines()
-                     if line.startswith(("CHECK ", "search CS ", "selected CS ", "rejected CS "))])
+                     if line.startswith(("CHECK ", "search CS ", "selected CS ", "rejected CS ",
+                                         "CS decision ", "CS plan "))])
     (folder / "selection.log").write_text("\n".join(evidence[-1]) + "\n")
     assert sum(line.startswith("CHECK ") for line in evidence[-1]) == repeats
     return evidence

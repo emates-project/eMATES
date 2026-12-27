@@ -86,6 +86,9 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_CS_RESELECT_ON_INFO` | Flag | `false` | 現目標の待ち情報の新たな配信を再評価の契機にする | Request a review on a fresh delivered wait for the current station |
 | `CS_SWITCH_MIN_GAIN` | Numeric | `0` | 現目標からの切替に必要な改善幅 [一般化費用] | Minimum improvement in generalized cost to change station |
 | `CS_SWITCH_MIN_INTERVAL_MS` | Numeric | `0` | 前回の目標変更からの切替禁止期間 [ms] | Hold period [ms] since the last committed target change |
+| `FLAG_PROACTIVE_CHARGING` | Flag | `false` | 残量閾値を待たず、出発時に充電計画を比較 | Compare charging plans at departure before the low-SoC trigger |
+| `CS_DEFER_POINTS` | String | `""` | 再判断できる交差点 ID のカンマ区切り一覧 | Comma-separated intersection IDs for a later review |
+| `CS_DEFER_MAX_MS` | Numeric | `1800000` | 先送りの期限 [ms]、0 で先送りなし | Review deadline from deferral [ms], zero disables deferral |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |

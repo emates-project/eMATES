@@ -152,6 +152,31 @@ Purpose matches the scenario's `EV_EXTERNAL_CS_PURPOSE`. Use ASCII letters, digi
 
 `ChargingRouteTrial::external` holds predictions for each candidate route. In `result/evExternalCS.csv`, `actual_*` records the actual exit and `forecast_*` recomputes each alternative from that state. `missing_profile` means no applicable row at a designated boundary, `no_continuation` means all alternatives failed, and `no_charge` reports successful travel without charging. Unfinished trips and other exits produce no rows.
 
+## 出発時の比較と次の分岐への先送り / Planning at departure and deferring a decision
+
+通常は低残量になるまで充電先を比較しません。早めに比較したい場合は、次のように `init.txt` を設定します。出発地で最初の単路と位置を確定した後、最初の車線選択の前に 1 回評価します。情報の配信・再評価だけを有効にしてもこの動作は始まりません。
+
+Normally an EV waits for low charge before comparing options. These `init.txt` settings enable an initial comparison after the vehicle has a known position and outgoing road, before the first lane choice. Enabling information delivery or periodic checks alone preserves the ordinary low-charge trigger.
+
+```ini
+FLAG_PROACTIVE_CHARGING=true
+CS_DEFER_POINTS=11
+CS_DEFER_MAX_MS=1800000
+EV_ROUTING_RESERVE_SOC=0.05
+```
+
+例えば交差点 10 から A に向かう分岐と、その先の 11 で B に向かえる分岐があるとします。選ばれた案が B で、現在の経路と 11 まで同じであり、予備量を含めて旅程全体の到達性を確認できたら、11 に向かう単路に入るときにもう一度比較します。A を選んだ場合は手前で進路を決めるので直ちに確定します。B を保留中は充電用の経由地を挿入せず、予約も入庫も記録しません。
+
+Suppose intersection 10 is the turn for A and a later intersection 11 offers a turn for B. If B wins and the current path matches through 11, the EV can wait until entering the approach to 11. This requires a feasible full continuation including the energy reserve. A wins an immediate commitment because its turn comes earlier. Pending B adds no mandatory waypoint, reservation or admission.
+
+地点の指定は 1〜6 桁の ID をカンマで区切ります。複数ある場合は走行順に最初の該当地点を使い、保留した案をその次の判断で再評価します。地点未指定、期限 0、電池制約の検査なしの場合は先送りしません。期限は 0〜4294967295 の整数ミリ秒です。期限超過時や閉鎖・到達不能時は次の安全な流出時に判断します。期限・情報・周期が重なる場合も比較は 1 回です。
+
+Use one to six digits per ID, separated by commas. The first matching point in travel order is used for a single review. An empty list, zero deadline or disabled energy checks prevent deferral. Enter an integer deadline from 0 to 4294967295 ms. Expiry, closure or lost reachability trigger review at the next safe exit. A coincident deadline, information update and periodic check produce one decision.
+
+詳細ログの `CS decision` は要求と判断、`CS plan` は先送り時の費用・対象・再判断期限または確定・失敗を記録します。費用は判断時点の比較単位です。実際の入庫時刻は `FLAG_OUTPUT_EV_VISITS=true` の `evVisits.csv` で確認します。
+
+Verbose `CS decision` lines report request and decision times. `CS plan` records the provisional cost, station and deadline or a commitment or failure. Costs use the units of that decision. Enable `FLAG_OUTPUT_EV_VISITS=true` and inspect `evVisits.csv` for actual entry times.
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。
