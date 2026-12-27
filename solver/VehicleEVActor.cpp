@@ -38,6 +38,11 @@ using std::cout;
 using std::cerr;
 using std::endl;
 
+VehicleEVActor::VehicleEVActor()
+    : _recordsEnergy(AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
+{
+}
+
 //======================================================================
 void VehicleEVActor::act()
 {
@@ -139,6 +144,12 @@ void VehicleEVActor::act()
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
     _location->addTripLength(gain);
+
+    // 境界を越えるステップは開始時にいた側へ全量を割り当てる。
+    // A boundary step belongs entirely to the leg occupied at the start.
+    const auto* section = _location->section();
+    const auto* junction = _location->intersection();
+    const auto* previous = _location->prevIntersection();
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // レーンへの登録
@@ -304,6 +315,32 @@ void VehicleEVActor::act()
     // 待機列・充電中の車両はこの走行ステップを通らない。
     // Queued and charging EVs return before this driving step.
     ev->applyDrivingEnergy(workJ);
+
+    if (_recordsEnergy)
+    {
+        const auto step = ev->stepEnergy();
+        _leg.propulsionJ += step.drive.propulsionJ;
+        _leg.auxiliaryJ += step.drive.auxiliaryJ;
+        _leg.acceptedRegenJ += step.acceptedRegenJ();
+        _leg.unmetJ += step.change.unmetJ;
+        _leg.netJ += step.netRoadJ();
+
+        if (section && _location->intersection())
+        {
+            // CS入庫と終点到着も単路の完走。入庫自体は交差点通過ではない。
+            // Station entry and arrival complete the section, never a turn.
+            const auto* end = _location->intersection();
+            end->linkFlowRecord(end->direction(section))
+                ->completeEnergyLeg(*body->type(), EVLinkEnergy::SectionKey, _leg);
+            _leg = {};
+        }
+        else if (junction && _location->section())
+        {
+            junction->linkFlowRecord(junction->direction(previous))
+                ->completeEnergyLeg(*body->type(), junction->direction(_location->section()), _leg);
+            _leg = {};
+        }
+    }
 
     // 電池残量は既定値内となる
     // SOCが一定値以下ならば経路探索のフラグを立てる

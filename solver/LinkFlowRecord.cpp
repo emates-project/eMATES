@@ -104,11 +104,16 @@ void LinkFlowRecord::recordOutflowFromSection(const Vehicle* vehicle)
 }
 
 //==============================================================================
+int LinkFlowRecord::movement(int to) const
+{
+    assert(0 <= to && to < _inter->numNexts());
+    return (to - _dir + _inter->numNexts()) % _inter->numNexts();
+}
+
 void LinkFlowRecord::recordOutflowFromIntersection(
     const Vehicle* vehicle, int to)
 {
-    // implement me
-    unsigned int diff = (to - _dir + _inter->numNexts()) % _inter->numNexts();
+    const int diff = movement(to);
 
     ulint travelTime = AppMates::getTimeManager().time()
         - vehicle->location()->sectionInflowTime();
@@ -141,6 +146,7 @@ void LinkFlowRecord::calcMacroQuantities()
     ulint  sumTimes     = _sumTimeRecordsInSection;     //[ms]
     ulint  longestStay  = 0; //[ms]
     const ulint now = AppMates::getTimeManager().time();
+    _energy.close(_startTime, now);
 
     /*
      * 現時点で単路部を走行中の車両の状態を参照する

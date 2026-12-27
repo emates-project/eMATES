@@ -8,6 +8,7 @@
 #ifndef __LINK_FLOW_RECORD_HPP__
 #define __LINK_FLOW_RECORD_HPP__
 #include "Config.hpp"
+#include "EVLinkEnergy.hpp"
 #include <iostream>
 #include <string>
 #include <unordered_map>
@@ -128,6 +129,15 @@ public:
      */
     void recordOutflowFromIntersection(const Vehicle* vehicle, int to);
 
+    // 旅行時間と電力量で共通の方向差。 / Shared movement index for time and energy.
+    int movement(int to) const;
+    void completeEnergyLeg(const VehicleType& type, int to, const EVLinkEnergy::Totals& leg)
+    {
+        _energy.complete({type, to < 0 ? EVLinkEnergy::SectionKey : movement(to)}, leg);
+    }
+    const EVLinkEnergy& energy() const { return _energy; }
+    ulint windowStart() const { return _startTime; }
+
     /**
      * @~japanese 巨視的諸量を計算する
      * @~english  Calculate macroscopic quantities
@@ -176,6 +186,7 @@ private:
     //==========================================================================
 
     std::vector<int> _numOutflows;
+    EVLinkEnergy _energy;
 
     /**
      * @~japanese 方向別の追加リンク旅行時間 [ms]

@@ -263,6 +263,11 @@ bool Simulator::getReadyVehicles()
     _vehicleGenerator->setSimulator(this);
 
     const auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
+    {
+        // 終了時のファイル出力に先立ち検査する。 / Reject aliases before the first step.
+        gv.requireDistinctFile("RESULT_EV_LINK_ENERGY_FILE");
+    }
     if (gv.getFlag("FLAG_OUTPUT_EV_VISITS"))
     {
         VehicleTripWriter::prepareEVVisits();
@@ -810,6 +815,10 @@ void Simulator::writeResultAtExit() const
     // On controlled interruption, flush the last completed step only.
     writeRunInfo();
     const auto& gv = AppMates::getGVManager();
+    if (_roadMap && _vehicleGenerator && gv.getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
+    {
+        LinkFlowMonitorWriter().writeEnergy(*_roadMap);
+    }
     if (_roadMap && _roadMap->isolatedTripCount())
     {
         cerr << "WARNING: isolated charging plan failures: "
