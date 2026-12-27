@@ -15,11 +15,9 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
-#ifdef _OPENMP
-#include <omp.h>
-#endif //_OPENMP
 
 class Intersection;
 
@@ -46,7 +44,6 @@ class RouteCacheContainer
 public:
     RouteCacheContainer();
     explicit RouteCacheContainer(Intersection* inter);
-    ~RouteCacheContainer();
 
     /**
      * @~japanese
@@ -196,13 +193,11 @@ private:
      */
     bool _isUsed;
 
-#ifdef _OPENMP
     /**
-     * @~japanese ロック変数
-     * @~english  Lock variable
+     * @~japanese 候補・使用回数・乱数器・次回の更新予約をまとめて保護する．
+     * @~english  Protect entries, counts, RNG and pending updates together.
      */
-    omp_lock_t _lock;
-#endif //_OPENMP
+    mutable std::mutex _mutex;
 
     //==================================================================
     /**

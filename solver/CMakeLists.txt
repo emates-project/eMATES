@@ -411,10 +411,11 @@ UseModules_target_link_libraries_for_matesutil(horizontal-expansion-test)
 UseModules_target_link_libraries_for_xsadd(horizontal-expansion-test)
 UseModules_target_link_libraries_for_zlib(horizontal-expansion-test)
 
+find_package(Threads REQUIRED)
 add_executable(cache-approach-test EXCLUDE_FROM_ALL
   test/cache_approach.cpp
   )
-target_link_libraries(cache-approach-test ${LIBMATES})
+target_link_libraries(cache-approach-test ${LIBMATES} Threads::Threads)
 UseModules_target_link_libraries_for_matesutil(cache-approach-test)
 UseModules_target_link_libraries_for_xsadd(cache-approach-test)
 UseModules_target_link_libraries_for_zlib(cache-approach-test)
@@ -611,7 +612,6 @@ if(BUILD_MATES_CALC)
       station-access station-policy routing-ranks
       PROPERTIES LABELS "short;charging" TIMEOUT 240)
 
-    find_package(Threads REQUIRED)
     add_executable(charging-concurrency-test test/charging_concurrency.cpp)
     target_link_libraries(charging-concurrency-test ${LIBMATES} Threads::Threads)
     UseModules_target_link_libraries_for_matesutil(charging-concurrency-test)
