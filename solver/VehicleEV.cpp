@@ -8,6 +8,9 @@
 #include "RoadMap.hpp"
 #include "Section.hpp"
 #include "VehicleEV.hpp"
+#ifdef EMATES_CS_BENCHMARK
+#include "test/cs_benchmark.hpp"
+#endif
 #include "VehicleEVActor.hpp"
 #include "VehicleEVBodyProperty.hpp"
 #include "VehicleEVEnergy.hpp"
@@ -478,9 +481,16 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
                 best.status = trial.status;
                 best.failedSection = trial.failedSection;
             }
+#ifdef EMATES_CS_BENCHMARK
+            const auto rejected = cs_benchmark::Clock::now();
+#endif
             cout << "rejected CS veh " << id() << " CS " << cs->id()
                  << " reason=" << trial.reason() << " remaining_j=" << batteryRemain()
                  << " section=" << (trial.failedSection ? trial.failedSection->id() : "-") << endl;
+#ifdef EMATES_CS_BENCHMARK
+            if (cs_benchmark::counters)
+                cs_benchmark::counters->loggingNs += cs_benchmark::elapsedNs(rejected);
+#endif
         }
         else if (callback == &VehicleEV::evalByRandom || callback == &VehicleEV::evalByEuclid)
         {
@@ -494,6 +504,10 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             costs = _scoreTrial(trial, strategy);
         }
         const double cost = costs.total();
+#ifdef EMATES_CS_BENCHMARK
+        const auto logging = cs_benchmark::Clock::now();
+        if (cs_benchmark::counters) cs_benchmark::record(cs, trial, costs);
+#endif
         cout << "search CS"
             << " veh " << id() << " CS " << cs->id()
             << " cost " << cost
@@ -506,6 +520,12 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             << " Road " << costs.roadCost()
             << " PassCost " << costs.passCost()
             << " PassCount " << costs.passCount << endl;
+#ifdef EMATES_CS_BENCHMARK
+        if (cs_benchmark::counters)
+        {
+            cs_benchmark::counters->loggingNs += cs_benchmark::elapsedNs(logging);
+        }
+#endif
         if (cost < bestCost)
         {
             bestCost = cost;
@@ -534,9 +554,17 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
                                      && current.failedSection;
         }
     }
+#ifdef EMATES_CS_BENCHMARK
+    cs_benchmark::roadDraws = samples.numCalled();
+    const auto selected = cs_benchmark::Clock::now();
+#endif
     cout << "selected CS Veh: " << id()
         << " CS: " << (best.target ? best.target->id() : "nullpt")
         << " Cost: " << bestCost << endl;
+#ifdef EMATES_CS_BENCHMARK
+    if (cs_benchmark::counters)
+        cs_benchmark::counters->loggingNs += cs_benchmark::elapsedNs(selected);
+#endif
     return best;
 }
 
@@ -671,7 +699,11 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     cost.waitCost = cost.waiting * _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)];
     // 価格は設定元の単位のまま1回だけ評価する。
     // Apply the price weight once, without multiplying by energy or time.
-    cost.yen = cs->priceForRouting() * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
+    const double tariff = cs->priceForRouting();
+#ifdef EMATES_CS_BENCHMARK
+    if (cs_benchmark::counters) cs_benchmark::counters->tariff = tariff;
+#endif
+    cost.yen = tariff * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
     if (!std::isfinite(cost.chargeTime) || !std::isfinite(cost.waitCost)
         || !std::isfinite(cost.yen))
     {

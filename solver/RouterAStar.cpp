@@ -6,6 +6,9 @@
  * @file RouterAStar.cpp
  */
 #include "RouterAStar.hpp"
+#ifdef EMATES_CS_BENCHMARK
+#include "test/cs_benchmark.hpp"
+#endif
 #include "AppMates.hpp"
 #include "Config.hpp"
 #include "RoutingRecorder.hpp"
@@ -142,6 +145,9 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
         //--------------------------------------------------------------
         // 先頭要素を始点とするリンクを辿る
         // Follow a link starting from the head element
+#ifdef EMATES_CS_BENCHMARK
+        if (cs_benchmark::counters) ++cs_benchmark::counters->expansions;
+#endif
         for (auto itr : presentNode->routingNode()->outLinks())
         {
             const RoutingLink* link = itr;

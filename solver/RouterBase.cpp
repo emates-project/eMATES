@@ -6,6 +6,9 @@
  * @file RouterBase.cpp
  */
 #include "RouterBase.hpp"
+#ifdef EMATES_CS_BENCHMARK
+#include "test/cs_benchmark.hpp"
+#endif
 #include "AppMates.hpp"
 #include "CSNodeFast.hpp" // [EV]
 #include "RoadMap.hpp"
@@ -124,6 +127,9 @@ double RouterBase::_passageCost(const CSNodeFast* station) const
 //======================================================================
 double RouterBase::_linkCost(const RoutingLink* link) const
 {
+#ifdef EMATES_CS_BENCHMARK
+    if (cs_benchmark::counters) ++cs_benchmark::counters->linkCosts;
+#endif
     double cost = 0;
     for (unsigned int i = 0; i < VEHICLE_ROUTING_PARAMETER_SIZE; ++i)
     {
@@ -225,6 +231,13 @@ Route RouterBase::_searchGates(
     double travelledMetres, const Intersection* chargingStop, vector<unsigned int>* passes,
     vector<double>* passCosts)
 {
+#ifdef EMATES_CS_BENCHMARK
+    if (auto* counters = cs_benchmark::counters)
+    {
+        ++counters->searches;
+        if (trialCosts) ++counters->trials;
+    }
+#endif
     /*
      * 最初の探索で用いる startNode は from から next への Section
      * である．Section の下流側 (next) から経路探索を開始する．
@@ -362,6 +375,9 @@ Route RouterBase::_searchGates(
             double cachedCost;
             if (isCacheFound && _cachedLegCost(cachedRoute, cachedCost))
             {
+#ifdef EMATES_CS_BENCHMARK
+                if (cs_benchmark::counters) ++cs_benchmark::counters->hits;
+#endif
                 previousApproach = nullptr;
                 route.addIntersections(cachedRoute.intersections(), cachedCost - overlap);
                 continue;
@@ -372,6 +388,9 @@ Route RouterBase::_searchGates(
         // 経路探索の実行
         // Process routing
         vector<RoutingNode*> results;
+#ifdef EMATES_CS_BENCHMARK
+        if (cs_benchmark::counters) ++cs_benchmark::counters->legs;
+#endif
         double gateCost = _search(results);
 
         // 探索に失敗した場合

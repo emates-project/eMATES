@@ -593,6 +593,12 @@ if(BUILD_MATES_CALC)
     set_tests_properties(lane-boundary PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(station-flow)
     add_solver_scenario(charging-routes)
+    # Only the benchmark recompiles the three measured files with counters.
+    # ベンチマークだけカウンタ付きの探索処理を使う。
+    add_solver_scenario(cs-benchmark)
+    target_sources(cs-benchmark-driver PRIVATE VehicleEV.cpp RouterBase.cpp RouterAStar.cpp)
+    target_compile_definitions(cs-benchmark-driver PRIVATE EMATES_CS_BENCHMARK)
+    set_tests_properties(cs-benchmark PROPERTIES LABELS "short;charging;performance" TIMEOUT 240)
     add_solver_scenario(ev-wltc)
     set_tests_properties(ev-wltc PROPERTIES LABELS "short;charging;energy" TIMEOUT 60)
     add_test(NAME ev-downhill

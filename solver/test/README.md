@@ -32,6 +32,15 @@ cmake --build build-software --target lane-inspection-driver -j4
 (cd build-software && ctest -R '^lane-inspection$' --output-on-failure)
 ```
 
+### CS 選択の計測 / Measuring charging-station choice
+
+[実行と比較手順 / How to run and compare](../../doc/cs-benchmark.md)
+
+```sh
+cmake --build build --target cs-benchmark-driver -j4
+(cd build && ctest -R '^cs-benchmark$' --output-on-failure)
+```
+
 ### A* の優先度更新 / A* priority changes
 
 `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failure` をビルド先で実行する。`astar-queue` は通常版と階層版の実際のキュー更新で、10・20・30・40の20を5に下げた直後に5を取り出す。連続改善・同順位の登録順・古い要素の破棄・階層間の引継ぎも検査する。道路網上の比較には `routing-ranks` と `charging-routes` で物理経路から独立に計算した期待費用を使う。
