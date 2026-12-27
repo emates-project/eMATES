@@ -67,9 +67,38 @@ class ManualTripAnalysis(unittest.TestCase):
         self.assertEqual(self.analyze(), {
             "trips": 7, "completed": 3, "ev_completed": 2, "reached_goal": 2,
             "unfinished": 1, "interrupted": 1, "routing_failed": 1, "pre_entry": 1,
-            "stranded": 1, "charged": 1, "missing_cs_end": 0,
+            "unintended_exit": 0, "stranded": 1, "charged": 1, "missing_cs_end": 0,
             "wait_ms": 100, "service_ms": 400,
         })
+
+    def test_unintended_exit_current_and_legacy(self):
+        # The EV ends at 03 instead of 02. The car exits at its initial goal
+        # after its final goal changed to 04. Both have physical removal times.
+        self.trips.append(["02", "2-1", 100, 1000, 900, "01", "04", 12.5])
+        changed = observation("02", "exited", "2-1", "04")
+        changed[8], changed[11] = "02", "1"
+        self.obs.append(changed)
+        self.obs[0][8] = "03"
+        for status in ("unintended_exit", "exited"):
+            with self.subTest(status=status):
+                for row in self.obs:
+                    row[9] = status
+                counts = self.analyze()
+                self.assertEqual(counts["trips"], 2)
+                self.assertEqual(counts["unintended_exit"], 2)
+                for key in ("completed", "reached_goal", "ev_completed", "charged",
+                            "wait_ms", "service_ms"):
+                    self.assertEqual(counts[key], 0, counts)
+
+    def test_invalid_unintended_exit(self):
+        self.obs[0][9] = "unintended_exit"
+        for actual in ("", "02"):
+            with self.subTest(actual=actual):
+                self.obs[0][8] = actual
+                self.assertIn("inconsistent exit/status", self.analyze(2))
+        self.obs[0][8] = "03"
+        self.trips[0][3] = "******"
+        self.assertIn("vehicleTrip.txt:1", self.analyze(2))
 
     def test_depleted_ev_still_present_at_shutdown(self):
         self.trips = [["01", "8-1", 100, "******", 900, "01", "02", 12]]

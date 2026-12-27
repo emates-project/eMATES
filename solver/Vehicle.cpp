@@ -317,7 +317,19 @@ int Vehicle::directionTo() const
 }
 
 //==============================================================================
-bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
+bool Vehicle::isUnintendedTerminal(const Intersection* next) const
+{
+    if (!next || next == _globalRoute.goal() || !endsRoadLegAt(next))
+    {
+        return false;
+    }
+    const auto* ev = dynamic_cast<const VehicleEV*>(this);
+    return !ev || ev->targetCS() != next;
+}
+
+//==============================================================================
+bool Vehicle::reroute(const Intersection* rear, const Intersection* front,
+                      bool allowGoalChange)
 {
     /*
      * 経路探索に失敗した場合の繰り返し回数
@@ -389,6 +401,12 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
 
         if (_globalRoute.route().isValid())
         {
+            if (!allowGoalChange)
+            {
+                // 現在の単路から復帰する。通過済みの経由地を再消費しない。
+                // Rebase at this section without consuming another waypoint.
+                _globalRoute.resetLastPassedIntersectionIndex();
+            }
             break;
         }
 
@@ -401,6 +419,10 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front)
         if (_strictRouting)
         {
             stopRouting(rear, nullptr, _globalRoute.goal(), "no_route");
+            return false;
+        }
+        if (!allowGoalChange)
+        {
             return false;
         }
         _setNewGoal();

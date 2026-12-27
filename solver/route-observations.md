@@ -14,9 +14,9 @@ Join by `vehicle_id` within each run's directory (`result/`, `result2/`, etc.). 
 
 ## 厳格モード / Strict routing
 
-`init.txt` の `FLAG_STRICT_ROUTING` は既定で `false`。従来どおり、実走用の探索に失敗すると目的地を変更でき、局所経路に合法な候補がなければ規制を外して継続できる。`exited` は退出の事実だけを表す。元の目的地への到達は `requested_goal` と `actual_exit` で確認し、目的地変更、規制緩和、実進入は各回数で別に集計する。
+`init.txt` の `FLAG_STRICT_ROUTING` は既定で `false`。実走用の探索に失敗すると目的地を変更でき、局所経路に合法な候補がなければ規制を外して継続できる。変更後の目標での退出も `exited` となる。当初の目的地への到着を数えるには、そのうち `actual_exit == requested_goal` の車両を抽出する。
 
-`FLAG_STRICT_ROUTING` defaults to `false` in `init.txt`. The existing policy may replace the goal after a driving search fails or relax restrictions when local routing has no legal candidate. An `exited` vehicle has left the network. Compare `requested_goal` with `actual_exit` to check arrival and use the counters to identify goal changes, relaxed choices and prohibited movements separately.
+`FLAG_STRICT_ROUTING` defaults to `false` in `init.txt`. The solver may replace the goal after a driving search fails or relax restrictions when local routing has no legal candidate. Arrival at a replacement goal also counts as `exited`. To count arrivals at the original destination, select the `exited` rows where `actual_exit == requested_goal`.
 
 ```ini
 FLAG_STRICT_ROUTING=true
@@ -43,9 +43,17 @@ One row per vehicle placed on the road. A strict routing failure before insertio
 | `requested_origin`, `requested_waypoints`, `requested_goal` | 初回探索前のODと経由地。経由地は順に `\|` で連結 / Resolved initial OD and ordered waypoints, separated by a pipe |
 | `final_goal` | 最後の経路目標 / Last assigned routing goal |
 | `actual_exit` | 車両を削除したODノード。未退出は空欄 / Removing OD node, blank if no exit was observed |
-| `status` | `exited` 退出、`unfinished` 設定時刻に残存、`interrupted` 計算中断時の他の走行車、`stranded` 実電欠、`routing_failed` 経路・充電計画の不成立による走行打ち切り / Exited, active at the time limit, interrupted by shutdown, physical depletion, or trip stopped by routing or charging plan failure |
+| `status` | `exited` 最終目標で退出、`unintended_exit` 最終目標以外で退出、`unfinished` 設定時刻に残存、`interrupted` 計算中断時の他の走行車、`stranded` 実電欠、`routing_failed` 経路・充電計画の不成立による走行打ち切り / Exit at the final goal, exit elsewhere, active at the time limit, interrupted by shutdown, physical depletion, or trip stopped by routing or charging plan failure |
 | `search_failures`, `goal_changes` | 実走用の探索失敗回数と目標変更回数 / Failed driving searches and actual goal changes |
 | `relaxed_choices`, `prohibited_entries` | 規制を外した候補の選択回数と禁止方向への実進入回数 / Relaxed choices and actual prohibited entries |
+
+例えば要求終点2を3へ変更して3で退出すれば `exited`、目標が2のまま3で退出すれば `unintended_exit`。どちらもトリップ出力を有効にすると `vehicleTrip.txt` に削除時刻と最終目標が残る。旧版で両方が `exited` と記録された場合も、[集計例](../doc/manual/analyze_trips.py)は空欄でない `actual_exit` と `final_goal` を比較して誤退出を分ける。
+
+If the goal changes from 2 to 3 and the vehicle exits at 3, the status is `exited`. If the goal stays at 2 and the vehicle exits at 3, the status is `unintended_exit`. With trip output enabled, both cases produce a `vehicleTrip.txt` row with the removal time and final goal. For older files that label both cases `exited`, the [analyzer](../doc/manual/analyze_trips.py) compares each nonempty `actual_exit` with `final_goal` to identify unintended exits.
+
+交差点の進路を選ぶ前に、経路が指定外の終端へ続くと分かった場合は、現在の目標と未通過の経由地を保って再探索する。許可された充電立寄りや急速CSの通過は対象外。すでに流出方向が確定しているときは、車両を別の車線へ移さず、実際の退出先と到着の成否を記録する。
+
+Before choosing a junction connector, the vehicle retries a stale path to an unintended terminal with the same goal and remaining waypoints. An authorized charging stop or passage through a fast station is allowed. Once the exit direction is committed, the vehicle stays on its physical path and the observation records both the exit and whether the final goal was reached.
 
 ## routeEvents.csv
 

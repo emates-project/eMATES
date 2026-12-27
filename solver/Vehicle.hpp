@@ -144,9 +144,10 @@ public:
      */
     bool isAwayFromOriginNode() const;
 
-    // この車両が目的地または充電のために道路走行を終える地点か
-    // Does this vehicle stop here for arrival or charging?
+    // 通過せず道路走行を終える地点か。指定先への到着とは区別する。
+    // Physical terminal or service stop, irrespective of the requested goal.
     bool endsRoadLegAt(const LaneBundle* bundle) const;
+    bool isUnintendedTerminal(const Intersection* next) const;
 
     /**
      * @~japanese
@@ -173,7 +174,8 @@ public:
      * @~english  Search a route and set it to own _route
      * @return    Whether the route found
      */
-    bool reroute(const Intersection* rear, const Intersection* front);
+    bool reroute(const Intersection* rear, const Intersection* front,
+                 bool allowGoalChange = true);
 
     bool strictRouting() const { return _strictRouting; }
     bool routingFailed() const { return _routingFailed; }

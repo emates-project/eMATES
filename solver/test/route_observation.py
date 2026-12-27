@@ -55,7 +55,7 @@ class RouteObservationTest(RoutingTestCase):
                 self.assertEqual(summary["requested_goal"], "000002")
                 self.assertEqual(summary["final_goal"], "000001")
                 self.assertEqual(summary["actual_exit"], "000002")
-                self.assertEqual(summary["status"], "exited")
+                self.assertEqual(summary["status"], "unintended_exit")
                 self.assertEqual(int(summary["recorded_ms"]), result.trips[0].end_ms)
                 for key in ("search_failures", "goal_changes", "relaxed_choices",
                             "prohibited_entries"):

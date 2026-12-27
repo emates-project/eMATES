@@ -12,7 +12,8 @@ HEADER = (
     "requested_waypoints,requested_goal,final_goal,actual_exit,status,"
     "search_failures,goal_changes,relaxed_choices,prohibited_entries"
 ).split(",")
-STATUSES = ("exited", "stranded", "unfinished", "interrupted", "routing_failed")
+EXIT_STATUSES = ("exited", "unintended_exit")
+STATUSES = EXIT_STATUSES + ("stranded", "unfinished", "interrupted", "routing_failed")
 
 
 def natural(value):
@@ -40,13 +41,18 @@ def observations(directory):
         vehicle, status = obs["vehicle_id"], obs["status"]
         if not vehicle or vehicle in result:
             raise ValueError("{}: missing or duplicate vehicle ID".format(where))
-        if status not in STATUSES or (status == "exited") != bool(obs["actual_exit"]):
+        if status not in STATUSES or (status in EXIT_STATUSES) != bool(obs["actual_exit"]):
             raise ValueError("{}: inconsistent exit/status".format(where))
         if not obs["start_ms"] and status != "routing_failed":
             raise ValueError("{}: missing insertion time".format(where))
         if not all(obs[key] for key in ("vehicle_type", "requested_origin",
                                         "requested_goal", "final_goal")):
             raise ValueError("{}: missing vehicle type or OD".format(where))
+        # 旧版では目標外の退出も exited。Compare the final goal even for older runs.
+        if status == "exited" and obs["actual_exit"] != obs["final_goal"]:
+            obs["status"] = "unintended_exit"
+        elif status == "unintended_exit" and obs["actual_exit"] == obs["final_goal"]:
+            raise ValueError("{}: inconsistent exit/status".format(where))
         for key in ("recorded_ms", *HEADER[10:]):
             natural(obs[key])
         result[vehicle] = obs
@@ -95,7 +101,7 @@ def add_trip(counts, obs, row):
         raise ValueError("elapsed time mismatch")
 
     status = obs["status"]
-    if status == "exited" or (status == "stranded" and ev_record):
+    if status in EXIT_STATUSES or (status == "stranded" and ev_record):
         if natural(row[3]) != last:
             raise ValueError("inconsistent removal")
     elif row[3] != "******" or ev_record:
@@ -120,7 +126,7 @@ def add_trip(counts, obs, row):
 def summarize(directory):
     remaining = observations(directory)
     counts = dict.fromkeys(("trips", "completed", "reached_goal", "ev_completed",
-                            "unfinished", "interrupted", "stranded", "routing_failed",
+                            "unintended_exit", "unfinished", "interrupted", "stranded", "routing_failed",
                             "pre_entry", "charged", "missing_cs_end", "wait_ms",
                             "service_ms"), 0)
     for where, row in rows(directory / "vehicleTrip.txt"):

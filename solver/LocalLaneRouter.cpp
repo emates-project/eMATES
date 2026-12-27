@@ -235,6 +235,22 @@ void LocalLaneRouter::_getFrontIntersectionAndTurning(
     // Proper next intersection along the global route
     *result_nextIntersection
         = _globalRoute->next(rearIntersection, *result_frontIntersection);
+    // 交差点内の進路を決める前に、行止まりへの誤った経路を修復する。
+    // Repair a stale path before committing a connector. Keep the goal and
+    // outstanding waypoints even when recovery fails.
+    if (_vehicle->isUnintendedTerminal(*result_nextIntersection))
+    {
+        *result_nextIntersection = nullptr;
+        if (_vehicle->reroute(rearIntersection, *result_frontIntersection, false))
+        {
+            *result_nextIntersection
+                = _globalRoute->next(rearIntersection, *result_frontIntersection);
+        }
+        else if (_vehicle->routingFailed())
+        {
+            return;
+        }
+    }
     if (_vehicle->strictRouting() && *result_nextIntersection)
     {
         const auto* outgoing
