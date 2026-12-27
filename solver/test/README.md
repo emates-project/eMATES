@@ -246,6 +246,10 @@ Cache keys compare weights exactly, so the file preserves enough digits to recov
 
 `cache-approach-test` checks filtering and use counts in all three routers. In `cache_approach.py`, the first vehicle visits 13 and the second visits 13 then 14. The second vehicle must enter via 22→13 with or without reuse. Reverse the requests and it takes 14→13 on a fresh search but reuses the legal 22→13 detour on a hit. Reload tests check directed passages, search failures and saved counts across solver processes.
 
+`cache-approach-test` は同一車両の複数候補、同じキー・経路の重複集約、更新時の車両ID順と同一ID内の登録順も検査する。1・2・4・8スレッドで同一のキャッシュを検索し、使用回数の補正や重複登録を含めて、各経路の保存回数が実際の選択・登録数と一致することを確認する。並列検索ではロック取得順に抽選するため、同じシードでも各車両が受け取る乱数は変わり得る。
+
+`cache-approach-test` also checks multiple candidates per vehicle, duplicate key/route pairs and renewal order by vehicle ID then registration order. With 1, 2, 4 and 8 threads querying one cache, saved counts must match actual selections and registrations for each route after rescaling. Concurrent draws follow lock acquisition order, so a fixed seed alone does not determine which vehicle receives each draw.
+
 ## 走行条件の追加 / Adding scenarios
 
 `routing_fixture.run_case` は一時ディレクトリに道路網を作り、既定では車種 2-1 の1台を 1 から 2 へ走らせる。直進は 10→11→12→14→13、迂回は 10→21→22→13。シードは1、スレッド数は既定で1とし、経路キャッシュの読み書きとメモリ上の再利用を既定で無効にする。

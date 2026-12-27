@@ -7,9 +7,11 @@
 #include "../RouteKeyHierarchy.hpp"
 #include "../RouterAStarHierarchy.hpp"
 #include "../RouterDijkstra.hpp"
+#include <atomic>
 #include <climits>
 #include <iostream>
 #include <sstream>
+#include <thread>
 
 namespace
 {
@@ -124,6 +126,16 @@ namespace
         return ok;
     }
 
+    std::string line(const RouteKeyHierarchy& key, const Route& route, int count)
+    {
+        RouteCache entry;
+        entry.makeCache(new RouteKeyHierarchy(key), route);
+        entry.setCount(count);
+        std::ostringstream out;
+        entry.print(out);
+        return out.str();
+    }
+
     bool checkRegistrations(
         const RouteKeyHierarchy& first, const RouteKeyHierarchy& second,
         const Intersection* via)
@@ -134,15 +146,6 @@ namespace
         detour.addIntersections({first.start(), via, first.goal()}, 23.0);
         direct.setIsValid(true);
         detour.setIsValid(true);
-
-        auto line = [](const RouteKeyHierarchy& key, const Route& route, int count) {
-            RouteCache entry;
-            entry.makeCache(new RouteKeyHierarchy(key), route);
-            entry.setCount(count);
-            std::ostringstream out;
-            entry.print(out);
-            return out.str();
-        };
 
         // Both ranks must be available even when the same vehicle submitted both.
         for (const char* id : {"evA", "evB"})
@@ -200,6 +203,86 @@ namespace
                                        + line(first, direct, 4))
         {
             std::cerr << "Repeated hits changed cache order or usage\n";
+            return false;
+        }
+        return true;
+    }
+
+    bool checkConcurrent(
+        const RouteKeyHierarchy& key, const Intersection* via,
+        int threads, int draws, bool multiple)
+    {
+        auto& manager = AppMates::getRouteCacheManager();
+        Route direct, detour;
+        direct.addIntersections({key.start(), key.goal()}, 12.0);
+        detour.addIntersections({key.start(), via, key.goal()}, 23.0);
+        direct.setIsValid(true);
+        detour.setIsValid(true);
+
+        RouteCacheContainer cache;
+        // Two equal counts just over the combined limit force one rescale.
+        const int initial = multiple ? INT_MAX / 4 + 1 : 1;
+        cache.addRouteCacheDirectly(new RouteKeyHierarchy(key), direct, initial);
+        if (multiple)
+        {
+            cache.addRouteCacheDirectly(new RouteKeyHierarchy(key), detour, initial);
+        }
+
+        std::atomic<int> ready {0};
+        std::vector<std::thread> workers;
+        std::vector<int> directHits(threads), detourHits(threads);
+        std::vector<RouteCacheContainer> local(threads);
+        for (int id = 0; id < threads; ++id)
+        {
+            workers.emplace_back([&, id]() {
+                RouteKeyHierarchy lookup(key);
+                const auto user = std::to_string(id);
+                Route result;
+                ++ready;
+                while (ready.load() < threads) std::this_thread::yield();
+                // Independent containers also share the manager's renewal list.
+                if (multiple)
+                {
+                    local[id].addRouteCache(user, new RouteKeyHierarchy(key), direct);
+                }
+                for (int i = 0; i < draws; ++i)
+                {
+                    if (!cache.searchRouteCache(user, &lookup, {key.start(), via}, result))
+                    {
+                        return;
+                    }
+                    if (result == direct) ++directHits[id];
+                    else if (result == detour) ++detourHits[id];
+                    // Exercise the duplicate-registration increment during draws.
+                    if (multiple)
+                    {
+                        cache.addRouteCache(user, new RouteKeyHierarchy(key), direct);
+                    }
+                }
+            });
+        }
+        for (auto& worker : workers) worker.join();
+        manager.renewContainers();
+        int a = 0, b = 0;
+        for (int id = 0; id < threads; ++id)
+        {
+            if (multiple && contents(local[id]) != line(key, direct, 1))
+            {
+                std::cerr << "Lost a container from the renewal list\n";
+                return false;
+            }
+            a += directHits[id];
+            b += detourHits[id];
+        }
+        const int calls = threads * draws;
+        const auto directLine = line(key, direct, a + (multiple ? initial / 2 + calls : 1));
+        const auto detourLine = multiple ? line(key, detour, b + initial / 2) : "";
+        const auto saved = contents(cache);
+        if (a + b != calls || (saved != directLine + detourLine
+                               && saved != detourLine + directLine))
+        {
+            std::cerr << "Lost cache hits with " << threads << " worker(s), "
+                      << draws << " draw(s) each, multiple=" << multiple << "\n";
             return false;
         }
         return true;
@@ -281,5 +364,11 @@ int main()
     ok &= checkLifetime(base, &d);
     const RouteKeyHierarchy rank2(type, 2, weights, &a, &b, &c);
     ok &= checkRegistrations(hierarchy, rank2, &d);
+    ok &= checkConcurrent(hierarchy, &d, 2, 1, false); // One entry, two hits, count 3.
+    for (int threads : {1, 2, 4, 8})
+    {
+        ok &= checkConcurrent(hierarchy, &d, threads, 64, false);
+        ok &= checkConcurrent(hierarchy, &d, threads, 64, true);
+    }
     return ok ? 0 : 1;
 }

@@ -52,9 +52,6 @@ RouteCacheContainer::RouteCacheContainer()
     _intersection = nullptr;
     _rng.reset();
     _isUsed = false;
-#ifdef _OPENMP
-    omp_init_lock(&_lock);
-#endif //_OPENMP
 }
 
 //======================================================================
@@ -65,14 +62,6 @@ RouteCacheContainer::RouteCacheContainer(Intersection* inter)
 }
 
 //======================================================================
-RouteCacheContainer::~RouteCacheContainer()
-{
-#ifdef _OPENMP
-    omp_destroy_lock(&_lock);
-#endif //_OPENMP
-}
-
-//======================================================================
 void RouteCacheContainer::addRouteCacheDirectly(
     const RouteKeyBase* key, const Route& route, int count)
 {
@@ -80,6 +69,7 @@ void RouteCacheContainer::addRouteCacheDirectly(
     CachePtr component(new RouteCache());
     component->makeCache(ownedKey.release(), route);
     component->setCount(count);
+    lock_guard<mutex> lock(_mutex);
     _components.push_back(std::move(component));
     _trimToCapacity();
 }
@@ -89,6 +79,7 @@ void RouteCacheContainer::addRouteCache(
     const std::string& userId, const RouteKeyBase* key, const Route& route)
 {
     unique_ptr<const RouteKeyBase> ownedKey(key);
+    lock_guard<mutex> lock(_mutex);
     // 同じ内容が既に格納されていないかチェックする．
     // Check if the same cache is already stored.
     for (const auto& itr : _components)
@@ -107,10 +98,6 @@ void RouteCacheContainer::addRouteCache(
     CachePtr component(new RouteCache());
     component->makeCache(ownedKey.release(), route);
     component->setCount(1);
-
-#ifdef _OPENMP
-    omp_set_lock(&_lock);
-#endif //_OPENMP
 
     // 同一キーかつ同一経路だけを統合し，最小IDの最初の登録位置を使う．
     // Merge only identical key/route pairs. The first registration by
@@ -142,10 +129,6 @@ void RouteCacheContainer::addRouteCache(
         _isUsed = true;
         AppMates::getRouteCacheManager().addUsedContainer(this);
     }
-
-#ifdef _OPENMP
-    omp_unset_lock(&_lock);
-#endif //_OPENMP
 }
 
 //======================================================================
@@ -153,6 +136,10 @@ bool RouteCacheContainer::searchRouteCache(
     const std::string& userId, RouteKeyBase* key,
     const vector<const Intersection*>& approaches, Route& result_route)
 {
+    // 抽選中は他の検索や重複登録による使用回数の変更を防ぐ．
+    // Sampling, rescaling, and counting a hit must use one consistent state.
+    lock_guard<mutex> lock(_mutex);
+
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // コピーする候補を収集する．
     // Collect candidates to copy.
@@ -237,10 +224,6 @@ bool RouteCacheContainer::searchRouteCache(
     result_route.clearIntersections();
     result_route = route;
 
-#ifdef _OPENMP
-    omp_set_lock(&_lock);
-#endif //_OPENMP
-
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 選択されたキャッシュを次ステップのrenewRouteCacheで更新する
     // Update selected caches with renewRouteCache in the next step
@@ -272,16 +255,13 @@ bool RouteCacheContainer::searchRouteCache(
         AppMates::getRouteCacheManager().addUsedContainer(this);
     }
 
-#ifdef _OPENMP
-    omp_unset_lock(&_lock);
-#endif //_OPENMP
-
     return true;
 }
 
 //======================================================================
 void RouteCacheContainer::renewRouteCache()
 {
+    lock_guard<mutex> lock(_mutex);
     // componentsReordered，_componentsAddedの順で処理する
     // Process _componentsReordered and _componentsAdded in order.
 
@@ -339,6 +319,7 @@ void RouteCacheContainer::_trimToCapacity()
 //======================================================================
 void RouteCacheContainer::removeDynamicComponent()
 {
+    lock_guard<mutex> lock(_mutex);
     // 所有者より先に並べ替え待ちの参照を除き、追加待ちからの復活も防ぐ。
     // Drop borrowed references first and prevent pending additions from
     // reintroducing expired routes on the next renewal.
@@ -359,6 +340,7 @@ void RouteCacheContainer::removeDynamicComponent()
 //======================================================================
 void RouteCacheContainer::print(ostream& out) const
 {
+    lock_guard<mutex> lock(_mutex);
     for (const auto& itr : _components)
     {
         itr->print(out);
@@ -368,6 +350,7 @@ void RouteCacheContainer::print(ostream& out) const
 //======================================================================
 void RouteCacheContainer::printStatic(ostream& out) const
 {
+    lock_guard<mutex> lock(_mutex);
     for (const auto& itr : _components)
     {
         if (itr->isStatic())

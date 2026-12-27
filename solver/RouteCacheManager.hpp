@@ -11,6 +11,7 @@
 #include "ManagerBase.hpp"
 #include "RoadMap.hpp"
 #include "RouteCacheContainer.hpp"
+#include <mutex>
 #include <vector>
 #include <typeinfo>
 
@@ -63,6 +64,7 @@ public:
      */
     void addUsedContainer(RouteCacheContainer* container)
     {
+        std::lock_guard<std::mutex> lock(_usedMutex);
         _usedContainers.emplace_back(container);
     }
 
@@ -73,11 +75,18 @@ public:
     void renewContainers()
     {
 #ifdef INCLUDE_VEHICLES
-        for (auto itr : _usedContainers)
+        // 登録時と逆の順序でロックを取得しないよう，一覧だけを取り出す．
+        // Release the list lock before locking a container, as registration
+        // takes the container lock first.
+        std::vector<RouteCacheContainer*> pending;
+        {
+            std::lock_guard<std::mutex> lock(_usedMutex);
+            pending.swap(_usedContainers);
+        }
+        for (auto itr : pending)
         {
             itr->renewRouteCache();
         }
-        _usedContainers.clear();
 #endif //INCLUDE_VEHICLES
     }
 
@@ -107,16 +116,17 @@ private:
      * @~japanese
      * 更新のあった経路探索結果コンテナ
      *
-     * _usedContainerの要素に対してのみrenewRouteResultを実行する．
-     * renewContainer()の最後にクリアされる．
+     * renewContainers() の開始時に一覧を取り出し，登録済みの
+     * コンテナにだけ renewRouteCache() を実行する．
      *
      * @~english
      * Updated route search result container
      *
-     * Run renewRouteResult() only for components _usedRouteContainer.
-     * Cleared at the end of renewRouteCacheContainer().
+     * Drain the list at the start of renewContainers() and call
+     * renewRouteCache() only on the containers in that batch.
      */
     std::vector<RouteCacheContainer*> _usedContainers;
+    std::mutex _usedMutex;
 
     //==================================================================
     /**
