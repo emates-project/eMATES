@@ -2,6 +2,7 @@
 #include "../CSNodeFast.hpp"
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
+#include "../Lane.hpp"
 #include "../ObjectManager.hpp"
 #include "../RandomNumberGenerator.hpp"
 #include "../RoadMap.hpp"
@@ -46,6 +47,7 @@ namespace
             {
                 return true; // Run the unmodified batch for CSV comparisons.
             }
+            if (mode == "stranded") return checkStranded();
             if (mode.compare(0, 4, "aux-") == 0)
             {
                 return checkRouteBudget(std::stoi(mode.substr(4)), mode);
@@ -83,6 +85,54 @@ namespace
         }
 
     private:
+        bool checkStranded()
+        {
+            auto* map = _simulator->roadMap();
+            const auto& live = getObjectManager().vehicles();
+            if (!_simulator->run(2000) || live.size() != 1) return false;
+            auto* ev = dynamic_cast<VehicleEV*>(live.front());
+            if (!ev) return false;
+            ev->addBatteryRemain(-ev->batteryRemain());
+
+            // A queued request must not retire an EV waiting for or using a port.
+            charging_test::FastPorts ports;
+            ports.fill();
+            auto& station = ports.station;
+            station.addEV(ev);
+            map->addStrandedAgent(ev);
+            map->deleteStrandedAgents();
+            if (live.size() != 1 || !ev->isWaiting() || ev->isChargingInCS()
+                || station.waitingVehicles().size() != 3) return false;
+            station.removeEV(&ports.first);
+            map->addStrandedAgent(ev);
+            map->deleteStrandedAgents();
+            if (live.size() != 1 || !ev->isChargingInCS()
+                || station.waitingVehicles().size() != 2) return false;
+            station.removeEV(ev);
+            station.removeEV(&ports.second);
+            if (!station.waitingVehicles().empty()) return false;
+
+            // Simulate both kinds of pending lane registration away from the EV.
+            auto* other = map->intersection("000013")->lanes().begin()->second;
+            other->putAgent(ev);
+            other->registerAgentToAdd(ev);
+            map->addStrandedAgent(ev);
+            map->addStrandedAgent(ev);
+            map->deleteStrandedAgents();
+            if (!live.empty()) return false;
+            for (auto* bundle : map->laneBundles())
+            {
+                for (const auto& entry : bundle->lanes())
+                {
+                    auto* lane = entry.second;
+                    if (!lane->agents().empty()) return false;
+                    lane->renewAgentOrder();
+                    if (!lane->agents().empty()) return false;
+                }
+            }
+            return true;
+        }
+
         bool checkRouteBudget(int watts, const std::string& mode)
         {
             charging_test::TypeGenerator generator;

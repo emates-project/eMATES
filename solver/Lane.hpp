@@ -18,6 +18,7 @@
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #ifdef _OPENMP
 #include <omp.h>
@@ -511,6 +512,10 @@ public:
      * @~english  Register @p agent as an agent to be newly added
      */
     bool registerAgentToAdd(ObjectInLane* agent);
+
+    // 並列走査の終了後、現在と次ステップの全登録から対象を除く。
+    // Detach retired agents from this and the next step after parallel traversal.
+    void removeRetiredAgents(const std::unordered_set<const ObjectInLane*>& retired);
 
     /**
      * @~japanese このレーンで車線変更実行可能かどうか

@@ -9,6 +9,15 @@ from routing_fixture import DETOUR, DIRECT, simulate
 
 
 class ChargingRoutesTest(unittest.TestCase):
+    def test_stranded_lane_cleanup(self):
+        result = simulate(DRIVER, duration_ms=5000, ev_capacity_kwh=50, observe=True,
+                          vehicles=("1000,1,2,8-1,0",), injection="stranded", trip_output=False)
+        self.assertIsNone(result.trip_bytes)
+        summary, = result.observations
+        event, = result.events
+        self.assertEqual((summary["status"], summary["recorded_ms"]), ("stranded", "2000"))
+        self.assertEqual((event["event"], event["time_ms"]), ("stranded", "2000"))
+
     def test_auxiliary_route_budget(self):
         demand = {}
         for rows, watts in (((), 2000), (("default,600",), 600),

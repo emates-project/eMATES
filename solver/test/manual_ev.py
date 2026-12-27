@@ -97,7 +97,7 @@ def analyze_examples(root):
 
 
 def check_depletion(calc, root):
-    # A depleted EV can remain on the road at shutdown with an eight-field trip.
+    # A depleted EV leaves an eight-field trip at the time of removal.
     case = root / "depleted"
     case.mkdir()
     for source in (ROOT / SCENARIO).glob("*.txt"):

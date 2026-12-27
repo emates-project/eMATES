@@ -88,9 +88,9 @@ Unless specified, timestamps are simulation milliseconds, durations are in ms an
 
 ### vehicleTrip.txt
 
-[VehicleTripWriter.cpp](../../solver/io/VehicleTripWriter.cpp) がヘッダーなしで書き出す。**行ごとに列数を確認**する。終了時に残るEVは電欠でも8列の `******` となる。時間切れとの区別には `routeObservations.csv` の `status` を使い、電欠発生時刻は `routeEvents.csv` の `time_ms` で確認する。
+[VehicleTripWriter.cpp](../../solver/io/VehicleTripWriter.cpp) がヘッダーなしで書き出す。**行ごとに列数を確認**する。待機・充電中を除き、走行時に電欠を確認したEVはそのステップの並列処理後に取り除く。未到着の8列形式で1回記録し、5列目は電欠確認までの経過時間となる。時間切れとの区別には `routeObservations.csv` の `status` を使い、確認時刻は `routeEvents.csv` の `time_ms` で確認する。
 
-[VehicleTripWriter.cpp](../../solver/io/VehicleTripWriter.cpp) writes no header. **Check the width of each row.** An EV still on the road at shutdown can have eight fields and `******` even after depletion. Use `status` in `routeObservations.csv` to distinguish depletion from a time limit. Look up the depletion event's `time_ms` in `routeEvents.csv`.
+[VehicleTripWriter.cpp](../../solver/io/VehicleTripWriter.cpp) writes no header. **Check the width of each row.** When an EV is confirmed depleted while driving, the solver removes it after that step's parallel actions. Waiting and charging EVs are exempt. The incomplete trip is written once with eight fields. Column 5 measures elapsed time up to confirmation. Use `status` in `routeObservations.csv` to distinguish depletion from a time limit and `time_ms` in `routeEvents.csv` for the confirmation time.
 
 | 形式 / Width | 列 / Columns | 順番と意味 / Fields in order |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ vehicle_id,vehicle_type,start_ms,recorded_ms,requested_origin,requested_waypoint
 | `unfinished` | 設定終了時刻に残存 / Still present at time limit |
 | `interrupted` | 計算中断時などに残存した他車 / Other vehicle present at an early stop |
 | `routing_failed` | 経路・充電計画の不成立で走行を打ち切った車両。配置前は `start_ms` が空欄 / Trip stopped by routing or charging plan failure. Blank `start_ms` before insertion |
-| `stranded` | 電欠。終了時まで残る場合がある / Depleted, possibly still present at shutdown |
+| `stranded` | 電欠を確認したステップで除去 / Removed in the step that confirmed depletion |
 
 ### routeEvents.csv
 
