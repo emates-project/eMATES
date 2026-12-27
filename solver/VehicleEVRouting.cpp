@@ -28,6 +28,7 @@ const char* VehicleEV::ChargingRouteTrial::reason() const
             ? "search_incomplete" : "battery_infeasible";
     case Status::MissingForecast:   return "missing_forecast";
     case Status::Unavailable:       return "unavailable";
+    case Status::ContinuationUnavailable: return "continuation_unavailable";
     }
     return "invalid_input";
 }
@@ -221,17 +222,31 @@ EVRouteForecast::Status EVRouteForecast::advance(
     return Status::Valid;
 }
 
-void EVRouteForecast::finish(const State& state, const Intersection* approach,
-                             const Intersection* exit, VehicleEV::ChargingRouteTrial& trial) const
+EVRouteForecast::Status EVRouteForecast::finish(
+    const State& state, const Intersection* approach, const Intersection* exit,
+    VehicleEV::ChargingRouteTrial* trial) const
 {
-    trial.terminalTimeMs = state.timeMs;
-    trial.terminalEnergyJ = state.budget.remainingJ;
-    const auto* map = _ev.location()->roadMap();
-    if (map && !map->externalCS().empty())
+    const auto* selected = _ev.departureContinuation();
+    if (!trial && !selected) return Status::Valid;
+    if (trial)
     {
-        trial.external = map->externalCS().forecast(exit->id(), approach->id(),
-                                                    state.timeMs, state.budget);
+        trial->terminalTimeMs = state.timeMs;
+        trial->terminalEnergyJ = state.budget.remainingJ;
     }
+    const auto* map = _ev.location()->roadMap();
+    if (!map || map->externalCS().empty())
+        return selected ? Status::ContinuationUnavailable : Status::Valid;
+    auto options = map->externalCS().forecast(exit->id(), approach->id(),
+                                               state.timeMs, state.budget);
+    // 出庫時は選んだ行程を再検査する。別の施設・無充電へ暗黙に切り替えない。
+    // Recheck the chosen continuation on departure without silently substituting another.
+    const bool accepted = !selected || std::any_of(
+        options.plans.begin(), options.plans.end(), [&](const ev_external::Plan& plan)
+    {
+        return plan.feasible() && plan.key() == *selected;
+    });
+    if (trial) trial->external = std::move(options);
+    return accepted ? Status::Valid : Status::ContinuationUnavailable;
 }
 
 // 試算中は車両・経路・施設の状態を変更しない。
@@ -335,6 +350,7 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
                             + (plan.serviceSeconds + seconds) * policy.valuePerSecond;
                     if (!(cost < score)) continue;
                     score = cost;
+                    test.action.continuation = next.key();
                     plan.laterJ = next.chargeJ;
                     plan.laterPaymentYen = next.costYen;
                     plan.laterSeconds = seconds;
@@ -355,12 +371,13 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             trial->terminalTimeMs = test.terminalTimeMs;
             trial->terminalEnergyJ = test.terminalEnergyJ;
             trial->external = test.external;
+            trial->action.continuation = test.action.continuation;
             break;
         }
     }
-    else if (trial && path.size() >= 2)
+    else if (path.size() >= 2)
     {
-        forecast.finish(state, path[path.size() - 2], path.back(), *trial);
+        return forecast.finish(state, path[path.size() - 2], path.back(), trial);
     }
     return ChargingRouteTrial::Status::Valid;
 }

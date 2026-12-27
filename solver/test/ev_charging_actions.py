@@ -17,7 +17,7 @@ LOG = re.compile(
 
 def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         time_value=1, penalty=0, terminal=0, overlap=0, duration=360000, extra=(),
-        failure=None, destination_power=500, external_power=60):
+        failure=None, destination_power=500, external_power=60, first_leg=1):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
 
@@ -54,11 +54,11 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
                   f"3,2,{purpose},0,900000,A,CLOSED,0,0,0,0,15,1000:60:1,1000:60:1")
         elif tariff is not None:
             settings.append("FLAG_USE_EV_EXTERNAL_CS=true")
-            # Either continuation drives 2 kWh to the same endpoint, targeting 15 kWh.
+            # Both continuations have the same total road demand and terminal target.
             prefix = f"3,{nodes[-2]},DEFAULT,0,900000,"
             write("evExternalCS",
-                  prefix + f"A,OPEN,{external_power},{tariff},0,3600,15,1000:60:1,1000:60:1",
-                  prefix + "NONE,OPEN,0,0,0,0,15,2000:120:2,0:0:0")
+                  prefix + f"A,OPEN,{external_power},{tariff},0,3600,15,1000:60:{first_leg},1000:60:1",
+                  prefix + f"NONE,OPEN,0,0,0,0,15,2000:120:{first_leg+1},0:0:0")
         write("init", *settings, *extra)
         proc = subprocess.run(
             [str(exe), "-d", directory + "/", "-r", str(seed), "-t", str(duration),
@@ -154,6 +154,19 @@ class ChargingActionsTest(unittest.TestCase):
         # A 9 kWh reserve makes the first external leg infeasible without a local stop.
         self.decision("local_fast", station="000002", tariff=0,
                       extra=("EV_ROUTING_RESERVE_SOC=0.18",), **common)
+
+    def test_local_purchase_to_reach_external_station(self):
+        # The original 10 kWh covers the internal trip but not 8 kWh beyond
+        # the exit plus a 2.5 kWh reserve. A higher departure target can cover it.
+        common = dict(fast=True, seed=132, first_leg=8, tariff=0, penalty=100)
+        reserve = ("EV_ROUTING_RESERVE_SOC=0.05",)
+        _, _, control, _ = run(EXE, mode=False, extra=reserve, **common)
+        self.assertEqual(control[0]["plan_reason"], "station_unreachable")
+        _, visits, plans, log = run(EXE, extra=reserve + (
+            "FLAG_SELECT_CS_QUANTITY=true", "CS_QUANTITY_TARGET_SOC=0.25"), **common)
+        self.assertIn("kind=local_fast station=000002", log)
+        self.assertAlmostEqual(float(visits[0]["charge_end_soc"]), .25)
+        self.assertEqual(plans[0]["plan_reason"], "external_charge")
 
     def test_external_price_and_skip(self):
         common = dict(time_value=0, penalty=50, terminal=0.3)

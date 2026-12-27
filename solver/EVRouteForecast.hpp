@@ -35,8 +35,8 @@ public:
     EVRouteForecast(const VehicleEV& ev, const Intersection* target,
                     const std::vector<const Intersection*>& gates, double targetJ = -1);
     State initial() const;
-    void finish(const State& state, const Intersection* approach, const Intersection* exit,
-                VehicleEV::ChargingRouteTrial& trial) const;
+    Status finish(const State& state, const Intersection* approach, const Intersection* exit,
+                  VehicleEV::ChargingRouteTrial* trial) const;
 
     // 指定の訪問での充電を含めて次の停止線まで進める。初回だけ進入元なし。
     // Advance to the next stop line, including designated service. No approach on step one.
