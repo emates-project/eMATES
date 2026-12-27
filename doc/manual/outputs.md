@@ -68,6 +68,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_ROUTE_EVENTS_FILE` | `routeEvents.csv` | 同上 / Same flag |
 | `RESULT_EV_AUXILIARY_FILE` | `evAuxiliary.csv` | `FLAG_OUTPUT_EV_AUXILIARY=false` |
 | `RESULT_EV_VISITS_FILE` | `evVisits.csv` | `FLAG_OUTPUT_EV_VISITS=false` |
+| `RESULT_EV_LINK_ENERGY_FILE` | `evLinkEnergy.csv` | `FLAG_OUTPUT_EV_LINK_ENERGY=false` |
 | `RESULT_VEHICLE_COUNT_FILE` | `vehicleCount.txt` | `FLAG_OUTPUT_TIMELINE_S=true` |
 | `RESULT_PEDESTRIAN_COUNT_FILE` | `pedestrianCount.txt` | 同上、歩行者対応時 / Same flag with pedestrian support |
 | `RESULT_TIMELINE_DIRECTORY` | `timeline/` | 時刻別の詳細 / Detailed snapshots |
@@ -125,6 +126,11 @@ For an unintended exit, `vehicleTrip.txt` still records the removal time and the
 列17は最後のCS、列18は出力時のSOC、列19は受信能力を示す。未訪問の時刻と滞在時間は0。終点では給電終了から車両消去までの時間も滞在に含むため、列13は列11と12の和より長くなる場合がある。旧版の普通CSの列8が0の場合は集計例で `missing_cs_end` に数える。予測待ち時間の単位は秒、実績はms。
 
 Column 17 identifies the last station, 18 gives SOC at recording and 19 indicates receiver capability. Unvisited trips have zero station times. Destination dwell includes time from service end to removal, so column 13 can exceed the sum of 11 and 12. The analyzer counts older normal-station rows with zero end time in `missing_cs_end`. Predicted waits use seconds, measured waits use ms.
+
+### evLinkEnergy.csv
+
+`FLAG_OUTPUT_EV_LINK_ENERGY=true` で、車種・単路方向・下流の進行方向別に完走時の電力量を出力します。`to_id` が空なら単路、値があれば交差点です。時刻は ms、電力量は Wh、母分散は Wh² です。`closed=0` は計算終了時にまだ開いている窓です。給電を含まず、標本のない組合せは出力しません。<br>
+Enable `FLAG_OUTPUT_EV_LINK_ENERGY=true` for energy by vehicle type, directed section and downstream turn. An empty `to_id` denotes a section. A populated value denotes an intersection movement. Times are in ms, energy in Wh, and population variance in Wh². A final open window has `closed=0`. Samples exclude charging. Unobserved combinations have no row.
 
 ### evVisits.csv
 
