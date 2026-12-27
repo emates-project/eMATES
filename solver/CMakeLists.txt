@@ -645,6 +645,10 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_choice.py"
         $<TARGET_FILE:${MATES_CALC}>)
     set_tests_properties(charging-logit charging-choice PROPERTIES LABELS "short;charging" TIMEOUT 180)
+    add_test(NAME ev-charging-actions
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/ev_charging_actions.py"
+        $<TARGET_FILE:${MATES_CALC}>)
+    set_tests_properties(ev-charging-actions PROPERTIES LABELS "short;charging" TIMEOUT 180)
     add_test(NAME charging-visits
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_visits.py"
         $<TARGET_FILE:${MATES_CALC}>)

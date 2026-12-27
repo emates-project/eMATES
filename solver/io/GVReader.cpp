@@ -217,6 +217,13 @@ bool GVReader::readGV(GVManager* gv)
         gv->resetNumeric(key, number);
     }
     fin.close();
+    if (gv->getFlag("FLAG_COMPARE_CHARGING_ACTIONS")
+        && !gv->getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+    {
+        cerr << "ERROR: FLAG_COMPARE_CHARGING_ACTIONS requires FLAG_CHECK_EV_ROUTE_ENERGY"
+             << endl;
+        exit(EXIT_FAILURE);
+    }
 
     ss << "done";
     amu::msg::status(cout, ss.str());
