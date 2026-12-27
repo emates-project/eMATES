@@ -13,6 +13,7 @@
 
 // [EV]
 class RouterBase;
+class TrialArrivalBatch;
 class VehicleEV : public Vehicle {
 
 public:
@@ -343,7 +344,8 @@ protected:
       const std::vector<const Intersection*>& gates, const Section*& failedSection) const;
   ChargingRouteTrial _trialChargingRoute(
       RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
-      const Intersection* front, const Intersection* target);
+      const Intersection* front, const Intersection* target,
+      TrialArrivalBatch* arrivals = nullptr);
 
   enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
 
