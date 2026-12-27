@@ -62,6 +62,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | `routeObservations.csv` | `FLAG_OUTPUT_ROUTE_OBSERVATIONS=false` |
 | `RESULT_ROUTE_EVENTS_FILE` | `routeEvents.csv` | 同上 / Same flag |
 | `RESULT_EV_AUXILIARY_FILE` | `evAuxiliary.csv` | `FLAG_OUTPUT_EV_AUXILIARY=false` |
+| `RESULT_EV_VISITS_FILE` | `evVisits.csv` | `FLAG_OUTPUT_EV_VISITS=false` |
 | `RESULT_VEHICLE_COUNT_FILE` | `vehicleCount.txt` | `FLAG_OUTPUT_TIMELINE_S=true` |
 | `RESULT_PEDESTRIAN_COUNT_FILE` | `pedestrianCount.txt` | 同上、歩行者対応時 / Same flag with pedestrian support |
 | `RESULT_TIMELINE_DIRECTORY` | `timeline/` | 時刻別の詳細 / Detailed snapshots |
@@ -96,15 +97,36 @@ Unless specified, timestamps are simulation milliseconds, durations are in ms an
 | 8, 19 | 1–2 | 車両ID、車種（例 `8-1`） / Vehicle ID, type (e.g. `8-1`) |
 | 8, 19 | 3–5 | 流入時刻、退出時刻（未到着は `******`）、流入から記録までの時間 / Insertion, exit (`******` for incomplete trips), elapsed time to recording |
 | 8 | 6–8 | 出発地、最終の経路目標、走行距離 / Origin, last assigned goal, distance |
-| 19 | 6–8 | CS待ち行列への入庫、給電開始、給電終了の各時刻 / Station admission, service start, service end |
-| 19 | 9–10 | CS滞在を除く時間（5−13）、総時間（5と同じ） / Elapsed less station stay (5−13), total (same as 5) |
-| 19 | 11–13 | 待ち（7−6）、給電（8−7）、滞在（8−6） / Wait (7−6), service (8−7), stay (8−6) |
+| 19 | 6–8 | 最終訪問の入庫、給電開始、給電終了の各時刻 / Admission, service start and service end at the last visit |
+| 19 | 9–10 | 全CS滞在を除く時間（5−13）、総時間（5と同じ） / Elapsed less all station stays (5−13), total (same as 5) |
+| 19 | 11–13 | 全訪問の待ち、給電、構内滞在の各合計 / Total waiting, service and on-site time across all visits |
 | 19 | 14–16 | 出発地、最終の経路目標、走行距離 / Origin, last assigned goal, distance |
 | 19 | 17–19 | 訪問CSのID（未訪問は空欄）、出力時SOC（0～1）、待ち情報を受信できるか（1/0） / Visited CS ID (blank if none), SOC at recording (0–1), ability to receive wait information (1/0) |
 
-列19は受信実績や退出先を表さない。CS記録は1組で、複数回の訪問を個別に集計できない。未訪問の時刻は0。急速CSでは終点でも給電終了時刻を記録するが、普通CSでは列8が0のままの場合がある。この場合、符号なしの差分は非常に大きくなり得るため、集計例は当該滞在を除外する。待ち時間の予測値は秒なので実績との比較時に換算する。
+列17は最後のCS、列18は出力時のSOC、列19は受信能力を示す。未訪問の時刻と滞在時間は0。終点では給電終了から車両消去までの時間も滞在に含むため、列13は列11と12の和より長くなる場合がある。旧版の普通CSの列8が0の場合は集計例で `missing_cs_end` に数える。予測待ち時間の単位は秒、実績はms。
 
-Column 19 does not establish receipt or identify the exit. There is only one set of station fields per vehicle. It cannot represent every visit. Unused timestamps are zero. Fast stations record service end even at the final destination. At a normal station, column 8 may remain zero. Unsigned differences can then be very large, so the example excludes that stay. Convert realized waits from ms to seconds before comparing against forecasts.
+Column 17 identifies the last station, 18 gives SOC at recording and 19 indicates receiver capability. Unvisited trips have zero station times. Destination dwell includes time from service end to removal, so column 13 can exceed the sum of 11 and 12. The analyzer counts older normal-station rows with zero end time in `missing_cs_end`. Predicted waits use seconds, measured waits use ms.
+
+### evVisits.csv
+
+`init.txt` で `FLAG_OUTPUT_EV_VISITS=true` を指定する。トリップ出力や経路観測が無効でも、車両の退出・計算終了時に訪問ごとに1行書き出す。同じ反復内で車両IDと流入時刻を使ってトリップと照合する。`visit_index` は1始まりで、同じ施設への再訪も区別する。
+
+Set `FLAG_OUTPUT_EV_VISITS=true` in `init.txt`. The solver writes one row per visit at trip removal or shutdown, independently of trip and route output. Within a run, join on vehicle ID and insertion time. The one-based `visit_index` distinguishes repeated visits to the same station.
+
+```csv
+vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms
+```
+
+| 状態 / State | 記録した事象 / Events recorded |
+| --- | --- |
+| `waiting`, `charging` | 入庫済みで給電開始前、または給電中 / Admitted and queued, or still charging |
+| `charged` | 給電終了後、道路再出発も終点での消去も未観測 / Service ended with no observed restart or destination removal |
+| `restarted` | 道路へ再出発（`restart_ms`） / Resumed travel on the road (`restart_ms`) |
+| `removed` | 目的地のCSで消去（`removal_ms`） / Removed at the destination station (`removal_ms`) |
+
+未発生のイベント時刻は空欄。待ち・給電・滞在の時間は、打切り時には `recorded_ms` までの観測値。たとえば入庫・給電開始が398300 ms、給電終了が466100 ms、消去が466200 msなら、給電は67800 ms、滞在は67900 msで、道路再出発は空欄となる。
+
+Missing events have blank timestamps. For censored visits, wait, service and dwell cover only the interval observed through `recorded_ms`. Admission and service start at 398300 ms, completion at 466100 ms and removal at 466200 ms give 67800 ms of service and 67900 ms on site. Road restart is blank.
 
 ### routeObservations.csv
 

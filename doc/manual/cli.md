@@ -75,9 +75,9 @@ These tables match the option declarations to their handlers. `--help` lists a s
 | `-L`, `--output-tripinfo` | — | calc | トリップ出力を有効化 | Enable trip output |
 | `-l`, `--no-output-tripinfo` | — | calc | トリップ出力を無効化 | Disable trip output |
 
-経路観測と EV 補機消費内訳は、`init.txt` で `FLAG_OUTPUT_ROUTE_OBSERVATIONS` と `FLAG_OUTPUT_EV_AUXILIARY` を個別に指定します。`-l` でもこれらの設定は変わりません。
+経路観測、EV 補機消費内訳、CS 訪問記録は、`init.txt` で `FLAG_OUTPUT_ROUTE_OBSERVATIONS`、`FLAG_OUTPUT_EV_AUXILIARY`、`FLAG_OUTPUT_EV_VISITS` を個別に指定します。`-l` でもこれらの設定は変わりません。
 
-Use `FLAG_OUTPUT_ROUTE_OBSERVATIONS` and `FLAG_OUTPUT_EV_AUXILIARY` in `init.txt` for route observations and EV auxiliary energy details. `-l` leaves both settings unchanged.
+Use `FLAG_OUTPUT_ROUTE_OBSERVATIONS`, `FLAG_OUTPUT_EV_AUXILIARY` and `FLAG_OUTPUT_EV_VISITS` in `init.txt` for route observations, EV auxiliary energy and charging visits. `-l` leaves these settings unchanged.
 
 ## 観測器 / Monitors
 

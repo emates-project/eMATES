@@ -87,6 +87,11 @@ class ManualTripAnalysis(unittest.TestCase):
         for key in ("charged", "wait_ms", "service_ms"):
             self.assertEqual(result[key], 0)
 
+    def test_earlier_service_must_fit_before_last_admission(self):
+        self.trips[0][8] = 200
+        self.trips[0][11:13] = [600, 700]
+        self.assertIn("inconsistent CS times", self.analyze(2))
+
     def test_empty_run(self):
         self.trips.clear()
         self.obs.clear()
@@ -144,7 +149,7 @@ class OutputReference(unittest.TestCase):
         text = (MANUAL / "outputs.md").read_text(encoding="utf-8")
         source = (SOLVER / "io" / "VehicleTripWriter.cpp").read_text(encoding="utf-8")
         headers = re.findall(r'<<\s*("vehicle_id,[^;]+?\\n")\s*;', source)
-        self.assertEqual(len(headers), 3)
+        self.assertEqual(len(headers), 4)
         for parts in headers:
             header = "".join(re.findall(r'"([^"]+)"', parts))[:-2]
             self.assertIn(header, text.splitlines())

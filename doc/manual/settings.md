@@ -140,6 +140,7 @@ Provide definitions for each monitor. The current `-m` / `-M` switches toggle tr
 | `FLAG_OUTPUT_TRIP_INFO` | Flag | `true / false` | トリップの距離・時間を出力 | Write trip distance and time |
 | `FLAG_OUTPUT_ROUTE_OBSERVATIONS` | Flag | `false` | 要求経路・実走行・イベントの記録。トリップ出力から独立 | Record requested and actual routes and events independently of trip output |
 | `FLAG_OUTPUT_EV_AUXILIARY` | Flag | `false` | EV ごとの補機消費内訳を独立に出力 | Write an independent auxiliary energy breakdown per EV |
+| `FLAG_OUTPUT_EV_VISITS` | Flag | `false` | EV の CS 訪問記録を独立に出力 | Write EV station visits independently of trip output |
 | `NO_OUTPUT_LENGTH_FROM_ORIGIN_NODE` | Numeric | `5` | 車両時系列の出力と停止計測を始める起点からの走行距離 [m] | Distance traveled from the origin before vehicle time series and stop measurements begin [m] |
 | `ADDITIONAL_VEHICLE_DATA_LEVEL` | Numeric | `0` | 車両詳細の追加項目。0 はなし、1 は方向指示、2 は仮想先行車情報も出力 | Extra detail level. 0 for none, 1 adds indicators, 2 also adds virtual leaders |
 
@@ -203,6 +204,7 @@ Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See 
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | String | `R/routeObservations.csv` | 経路観測記録 | Route observations |
 | `RESULT_ROUTE_EVENTS_FILE` | String | `R/routeEvents.csv` | 経路イベント | Route events |
 | `RESULT_EV_AUXILIARY_FILE` | String | `R/evAuxiliary.csv` | EV 補機消費内訳 | EV auxiliary energy details |
+| `RESULT_EV_VISITS_FILE` | String | `R/evVisits.csv` | EV の CS 訪問別記録 | EV charging visits |
 | `RESULT_VEHICLE_COUNT_FILE` | String | `R/vehicleCount.txt` | 車両数の時系列 | Vehicle counts over time |
 | `RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX` | String | `piflw` | 歩行者流入観測結果の接頭辞 | Pedestrian inflow prefix |
 | `RESULT_PEDESTRIAN_COUNT_FILE` | String | `R/pedestrianCount.txt` | 歩行者数の時系列 | Pedestrian counts over time |

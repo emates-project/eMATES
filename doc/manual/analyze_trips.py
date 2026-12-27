@@ -54,7 +54,7 @@ def observations(directory):
 
 
 def charging_times(row, first, last):
-    """急速CSの完了時刻を確認する。Check for a complete fast-station interval."""
+    """最終訪問の時刻と全訪問の合計を検査する。Check last stop and trip totals."""
     entry, start, end, travel, total, wait, service, stay = map(natural, row[5:13])
     soc = float(row[17])
     if not 0 <= soc <= 1 or row[18] not in ("0", "1") or total != last - first:
@@ -63,11 +63,16 @@ def charging_times(row, first, last):
         if entry or start or end or wait or service or stay or travel != total:
             raise ValueError("CS times without a station")
         return 0, 0
-    # 普通CSでは終了時刻が未設定の場合がある。A normal CS may have no end time.
+    # 旧版の普通CSは終了時刻なし。Older normal-station rows can lack an end.
     if not end:
         return None
-    if not (first <= entry <= start <= end <= last and wait == start - entry
-            and service == end - start and stay == end - entry and travel == total - stay):
+    # Earlier waits and sessions must fit before the last admission. At a
+    # destination, removal can be later than the final battery update.
+    earlier = wait + service - (end - entry)
+    if not (first <= entry <= start <= end <= last and wait >= start - entry
+            and service >= end - start and earlier <= entry - first
+            and wait + service <= stay <= total and travel == total - stay
+            and stay - (wait + service) <= last - end):
         raise ValueError("inconsistent CS times")
     return wait, service
 

@@ -6,8 +6,10 @@
 #define __VEHICLE_EV_HPP__
 
 #include "Vehicle.hpp"
+#include "ChargingVisit.hpp"
 #include "EVDrivetrain.hpp"
 #include "VehicleEVAuxiliary.hpp"
+#include <vector>
 
 // [EV]
 class RouterBase;
@@ -51,8 +53,6 @@ protected:
   /// 目的CS
   /// 目的地直行の場合もあるため、Intersection* とした
   Intersection* _targetCS {nullptr};
-  // 最後に到達したCS（旧 _stopCSTemp）
-  const Intersection* _visitedCS {nullptr};
 
   // 充電走行フラグ
   bool _isRunningToCharge {false};
@@ -90,11 +90,7 @@ protected:
   //--------------------------------------------------
   // CS関連ログ
 
-  ulint _startChargingTime {0};
-
-  ulint _restartTime {0};
-
-  ulint _waitingLineEntryTime {0};
+  std::vector<ChargingVisit> _visits;
 
 public:
   //--------------------------------------------------
@@ -137,13 +133,9 @@ public:
   }
 
   // 到達済みCS
-  const Intersection* visitedCS()
+  const Intersection* visitedCS() const
   {
-      return _visitedCS;
-  }
-  void setVisitedCS(const Intersection* cs)
-  {
-    _visitedCS = cs;
+      return _visits.empty() ? nullptr : _visits.back().station;
   }
 
   void setRunningToCharge(bool state)
@@ -368,40 +360,46 @@ public:
   //--------------------------------------------------
   // CS関連ログ
 
-  /// CSの入庫時刻を指定する
-  void setStartChargingTime(ulint startChargingTime)
+  void enterCS(const Intersection* station, ulint now)
   {
-    _startChargingTime = startChargingTime;
+      _visits.emplace_back(station, now);
   }
 
-  /// CSの入庫時刻を取得する
+  void finishCharging(ulint now)
+  {
+      if (_visits.empty() || _visits.back().stage != ChargingVisit::Stage::Charging) return;
+      auto& visit = _visits.back();
+      visit.finish = now;
+      visit.stage = ChargingVisit::Stage::Charged;
+  }
+
+  void setRestartTime(ulint now)
+  {
+      if (_visits.empty() || _visits.back().stage != ChargingVisit::Stage::Charged) return;
+      auto& visit = _visits.back();
+      visit.restart = now;
+      visit.stage = ChargingVisit::Stage::Restarted;
+  }
+
+  const std::vector<ChargingVisit>& chargingVisits() const
+  {
+      return _visits;
+  }
+
   ulint startChargingTime() const
   {
-    return _startChargingTime;
+      return _visits.empty() ? 0 : _visits.back().start;
   }
 
-  /// CSからの再出発時刻を指定する
-  void setRestartTime(ulint restartTime)
-  {
-    _restartTime = restartTime;
-  }
-
-  /// CSからの再出発時刻を取得する
   ulint restartTime() const
   {
-    return _restartTime;
-  }
-
-  // CSのwaitingLineに入庫した時刻を登録する
-  void setWaitingLineEntryTime(ulint waitingLineEntryTime)
-  {
-    _waitingLineEntryTime = waitingLineEntryTime;
+      return _visits.empty() ? 0 : _visits.back().restart;
   }
 
   // CSのwaitingLineに入庫した時刻を取得する
   ulint waitingLineEntryTime() const
   {
-    return _waitingLineEntryTime;
+      return _visits.empty() ? 0 : _visits.back().entry;
   }
 
   bool canReceiveWaitingInfo() const

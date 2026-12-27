@@ -595,6 +595,10 @@ if(BUILD_MATES_CALC)
 
     set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME charging-estimates COMMAND charging-test)
+    add_test(NAME charging-visits
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_visits.py"
+        $<TARGET_FILE:${MATES_CALC}>)
+    set_tests_properties(charging-visits PROPERTIES LABELS "short;charging" TIMEOUT 300)
     foreach(kind normal fast)
       add_test(NAME ${kind}-charging
         COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${kind}_charging.py"

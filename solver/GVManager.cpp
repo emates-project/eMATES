@@ -16,11 +16,58 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <cstring>
+#endif
 #include <typeinfo>
 #include <vector>
 
 using namespace std;
 using namespace amu::string_operator;
+
+namespace
+{
+    bool sameFile(const string& a, const string& b)
+    {
+        if (a == b) return true;
+#ifdef _WIN32
+        char x[_MAX_PATH], y[_MAX_PATH];
+        return _fullpath(x, a.c_str(), sizeof(x)) && _fullpath(y, b.c_str(), sizeof(y))
+            && _stricmp(x, y) == 0;
+#else
+        struct stat x, y;
+        const auto match = [&](const string& first, const string& second) {
+            return stat(first.c_str(), &x) == 0 && stat(second.c_str(), &y) == 0
+                && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+        };
+        if (match(a, b)) return true;
+        // 新規ファイルは親ディレクトリの別名も検出する。
+        // Compare the parent directories as well when the file does not exist yet.
+        const auto i = a.rfind('/'), j = b.rfind('/');
+        return a.substr(i + 1) == b.substr(j + 1)
+            && match(i == string::npos ? "." : a.substr(0, i + 1),
+                     j == string::npos ? "." : b.substr(0, j + 1));
+#endif
+    }
+}
+
+void GVManager::requireDistinctFile(const string& key) const
+{
+    const auto path = getString(key);
+    for (const auto& item : _strings)
+    {
+        const auto& other = item.first;
+        if (other != key && other.size() >= 5
+            && other.compare(other.size() - 5, 5, "_FILE") == 0
+            && sameFile(path, item.second))
+        {
+            cerr << "ERROR: " << key << " requires a distinct file from "
+                 << other << " - " << path << endl;
+            exit(EXIT_FAILURE);
+        }
+    }
+}
 
 //======================================================================
 GVManager::GVManager()

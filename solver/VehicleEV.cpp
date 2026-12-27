@@ -81,7 +81,12 @@ void VehicleEV::setChargingInCS(bool state)
     // 充電開始時刻を登録
     if (state)
     {
-        setStartChargingTime(AppMates::getTimeManager().time());
+        if (!_visits.empty() && _visits.back().stage == ChargingVisit::Stage::Waiting)
+        {
+            auto& visit = _visits.back();
+            visit.start = AppMates::getTimeManager().time();
+            visit.stage = ChargingVisit::Stage::Charging;
+        }
 
         // 直後のperceiveを抑制するためにsleepにする
         _behavior.setSleepDuration(AppMates::getTimeManager().unit());

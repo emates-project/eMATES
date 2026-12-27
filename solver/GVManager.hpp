@@ -28,6 +28,10 @@ class GVManager : public ManagerBase
 public:
     enum class Type { Unknown, Flag, Numeric, String };
 
+    // 観測ファイルを開く前に他の入出力先との衝突を検出する。
+    // Reject collisions with registered input/output paths before opening a log.
+    void requireDistinctFile(const std::string& key) const;
+
     // 設定値の見た目に依存せず、登録時の型を使う。
     // Resolve the declared type before inspecting a setting's value.
     Type registeredType(const std::string& key) const
