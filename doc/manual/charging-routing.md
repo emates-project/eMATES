@@ -335,6 +335,10 @@ The log fields `first_path=battery_infeasible` and `section` describe the initia
 
 If the current route and every tested candidate fail solely because of predicted energy shortfall, normal mode ends that EV's trip and removes it right after generation for a failed departure plan, or after parallel actions for an on-road failure. Other vehicles continue. With `RANDOM` and no fast stations, the current route alone determines the outcome. An untested route might still be feasible.
 
+通常モードでは、すでに通過した任意の急速CSへ戻れない場合も、終点までの一本道で直行と現経路の両方が予測電力量不足なら、そのEVだけを除去します。残る必須訪問は通常のOD終点だけで、進入する単路の先に分岐・折返し・別のCSがなく、全ての立寄り案が実際に到達済みのCSへの `no_route` である場合に限ります。候補別ログの `no_route` は残し、走行打ち切り理由は `battery_infeasible` とします。充電せずに通過したCSは充電訪問数に含めません。
+
+In normal mode, an EV can also be removed individually on the final corridor if both its direct trial and its current plan fail the energy check. Only the terminal OD may remain mandatory. There must be no branch, U-turn or other station ahead of the committed exit. Every optional stop must have returned `no_route` for a fast station the EV has physically reached. Candidate logs retain `no_route`, while the trip ends with `battery_infeasible`. Passing through without charging does not count as a charging visit.
+
 厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、予備量 `reserve_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
 
 Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J), required reserve (`reserve_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).

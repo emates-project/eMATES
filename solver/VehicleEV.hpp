@@ -10,6 +10,7 @@
 #include "ChargingDecisionSchedule.hpp"
 #include "ChargingChoices.hpp"
 #include "EVChargingAction.hpp"
+#include <memory>
 #include <random>
 #include "CSWaitInformation.hpp"
 #include "EVDrivetrain.hpp"
@@ -189,6 +190,9 @@ public:
   {
       return _visits.empty() ? nullptr : _visits.back().station;
   }
+  // 通過と入庫の両方を記録する。充電訪問の実績には加えない。
+  // Track physical arrivals, including pass-throughs, separately from charging visits.
+  void recordFastStationArrival(const Intersection* station);
 
   void setRunningToCharge(bool state)
   {
@@ -366,8 +370,8 @@ public:
     const Section* failedSection {nullptr};
     const char* reason() const;
     bool canKeepCurrent {false};
-    // 全候補と現経路が電力量だけで棄却された場合に限る。
-    // True only for energy rejection of every candidate and the active route.
+    // 通過済みで戻れない任意のCSを除き、全候補と現経路が電力量不足の場合に限る。
+    // Energy rejection of all plans except proven unreachable, already passed optional stops.
     bool energyOnlyFailure {false};
     // 当初経路の判定と、候補全体の探索状況を分ける。
     // A rejected path is not proof that its destination is unreachable.
@@ -472,6 +476,9 @@ protected:
       int initialPosition;
   };
   std::unique_ptr<Deferred> _deferred;
+  using StationHistory = std::vector<const Intersection*>;
+  std::unique_ptr<StationHistory> _reachedFastStations;
+  bool _onFinalCorridor() const;
   bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
                     const Intersection* rear, const Intersection* front,
                     ChargingRouteTrial* failure, double fixedTargetJ = -1) const;

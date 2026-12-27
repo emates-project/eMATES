@@ -215,6 +215,54 @@ class ChargingFeasibilityTest(ChargingCase):
         # the auxiliaries alone require more than an 80% departure provides.
         self.check_trip(limits=("150000,300000,3,10,3",), infeasible=True)
 
+    def test_passed_stations_on_final_corridor(self):
+        # A direct shortfall occurs on 21 -> 20 or later on 20 -> 10 after
+        # charging. Both upstream stops are optional and cannot be revisited.
+        for capacity, strict, branch, actions in (
+                (0.6, False, False, False), (0.45, False, False, False),
+                (0.6, True, False, False), (0.6, False, True, False),
+                (0.6, False, False, True), (0.6, True, False, True)):
+            with self.subTest(kWh=capacity, strict=strict, branch=branch, actions=actions), \
+                    tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                settings = ["RECEIVE_WAITING_INFO_RATE=1", "FLAG_DELAYED_CS_WAIT_INFO=true",
+                            f"FLAG_COMPARE_CHARGING_ACTIONS={str(actions).lower()}",
+                            "RUN_INFO_INTERVAL_MS=60000",
+                            "CS_WAIT_OBSERVATION_INTERVAL_MS=1000", "CS_WAIT_DELIVERY_DELAY_MS=60000",
+                            "CS_WAIT_FALLBACK_SECONDS=0", f"FLAG_STRICT_ROUTING={str(strict).lower()}"]
+                if capacity == 0.45:
+                    settings += ["FLAG_SELECT_CS_QUANTITY=true", "CS_SELECTION_RULE=TOP_K_LOGIT",
+                                 "CS_LOGIT_K=2", "CS_LOGIT_TEMPERATURE=30"]
+                write = prepare_case(case, capacity, *settings)
+                tail = ("20,111111,21,10,22", "22,11,20") if branch else ("20,1111,21,10",)
+                write("network", "0,11,1", "1,1111,0,2", "2,1111,1,19", "19,1111,2,21",
+                      "21,1111,19,20", *tail, "10,11,20")
+                side = ("22,4450,200,0",) if branch else ()
+                write("mapPosition", "0,0,0,0", "1,1950,0,0", "2,2050,0,0", "19,2150,0,0",
+                      "21,2250,0,0", "20,4450,0,0", "10,4550,0,0", *side)
+                write("unsignalizedIntersection", "1", "2", "19", "21", "20")
+                write("fixedGenerateTable", *(f"{1000+6000*i},0,10,8-1,0" for i in range(12)))
+                write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
+                write("csList", "19,1,45,ALLOW,0,0", "21,1,45,ALLOW,0,0")
+                if strict or branch:
+                    proc = self.simulate_case(case, 800000)
+                    self.assertEqual(proc.returncode, 1, proc.stdout[-2000:])
+                    self.assertRegex(proc.stdout,
+                                     r"ERROR: no feasible charging plan: vehicle=\d+ reason=no_route")
+                    self.assertNotIn("WARNING: isolated charging plan failures:", proc.stdout)
+                    continue
+                obs, log = self.check_run(case, 800000)
+                self.assertEqual(len(obs), 12)
+                self.assertTrue(all(o["status"] in ("exited", "stranded", "routing_failed")
+                                    for o in obs))
+                failed = {o["vehicle_id"] for o in obs if o["status"] == "routing_failed"}
+                for station, reason in (("000019", "no_route"), ("000021", "no_route"),
+                                        ("000010", "battery_infeasible")):
+                    failed &= set(re.findall(rf"rejected CS veh (\d+) CS {station} reason={reason}", log))
+                self.assertTrue(failed, log[-2000:])
+                if capacity == 0.45:
+                    self.assertTrue(failed & set(re.findall(r"entered CS Veh: (\d+)", log)))
+
     def test_mixed_fleet(self):
         # Compare the same 60 departures in both modes, up to the first failure.
         # Subsequent EVs can arrive, physically deplete, or fail their own plan.

@@ -212,6 +212,10 @@ vehicle_id,time_ms,event,from,via,to,reason
 
 Events are flushed per vehicle. Sort by `time_ms` for chronology across vehicles. Node fields vary by event and are blank when inapplicable. Aggregate by vehicle before joining to trips to avoid counting one trip repeatedly. See [イベント・理由の対応表 / Event and reason definitions](../../solver/route-observations.md).
 
+候補別の `no_route` は、その施設への経路探索の結果です。終点まで一本道で通過済み施設へ戻れない場合、直行と現経路の残量検査に基づいて、車両の終了理由が `battery_infeasible` になることがあります。
+
+A candidate log can report `no_route` for a station already passed on a final road without a return path. The trip can still end with `battery_infeasible` based on the direct and current route checks.
+
 通常モードで[予測電力量の不足だけで走行を打ち切ったEV](charging-routing.md)は、`routing_failed`（`actual_exit` は空欄）とイベント `routing_stopped`（`battery_infeasible`、探索上限で判定未完了の場合は `search_incomplete`）を各1回記録する。`vehicleTrip.txt` は8列で、4列目は `******`、5列目は打ち切りまでの経過時間 [ms]。観測が無効でも、該当車があれば終了時の標準エラーに `WARNING: isolated charging plan failures: N` と台数を表示する。計算が正常終了してもこの台数を確認する。
 
 In normal mode an EV removed [solely for a predicted energy shortfall](charging-routing.md) has one `routing_failed` outcome (blank `actual_exit`) and one `routing_stopped` event (`battery_infeasible`, or `search_incomplete` when the search limit leaves reachability unresolved). Its eight-field trip row has `******` in field 4 and elapsed time to removal [ms] in field 5. Check stderr even on success. If any such trips occurred, the final warning reports `WARNING: isolated charging plan failures: N` even with observations disabled.

@@ -181,6 +181,10 @@ Set `CS_TIME` (service, column 6), `CS_YEN` (price, column 7) and `CS_WAIT_TIME`
 
 現在の経路と試算した全候補が予測電力量の不足だけで棄却された場合、既定の `FLAG_STRICT_ROUTING=false` では当該EVだけを除去し、他車の計算を続けます。`true` では計算全体を停止します。利用できる案がなく、通行禁止、予測欠損、経路異常などを伴う場合はどちらの設定でも停止します。[充電計画の判定](charging-routing.md)と[出力の読み方](outputs.md)を参照してください。
 
+通常モードでは、分岐も折返しもない終点手前で、すでに通過して戻れない任意の急速CSを除いて電力量不足を判定できる場合があります。厳格モードではこの例外を適用しません。
+
+Normal mode can exclude unreachable optional fast stations already passed on the unbranched final approach. Strict routing keeps the original stop condition.
+
 If the current route and all tested candidates fail solely for insufficient predicted energy, the default `FLAG_STRICT_ROUTING=false` removes only the affected EV. Setting it to `true` stops the entire run. Both modes stop if no usable plan remains and a restriction, missing forecast or invalid route is involved. See [charging decisions](charging-routing.md) and [output interpretation](outputs.md).
 
 | キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
