@@ -244,6 +244,10 @@ In a fresh search, check the vehicle type and routing probability on the incomin
 
 Run `ctest -R '^(unintended-terminal|terminal-branch)$' --output-on-failure` in the build directory. The first test injects a stale path in Data1 before and after the exit direction is committed. The second uses the standard solver and varies the spacing between two unsignalized junctions, seed and vehicle class for a requested right turn. Both reconcile one inflow record with the legacy trip, physical exit and summary counts.
 
+`route-deviation` は Data3 の 1→2 に流出した直後の大域経路、再探索回数、次車線を通常車とEVで確認する。通常流出では追加探索0回、逸脱では1回。経路の後半に同じ単路が再登場する場合と必須経由地がある場合も試す。充電中継を予定したEVでは到達可能な施設19を維持し、進入禁止時は終点への直行を再選択する。いずれも指定先4での退出まで追跡する。
+
+`route-deviation` checks the global path, search count and next lane immediately after a car or EV enters 1→2 in Data3. Normal exits cause no additional search and deviations cause one, including repeated links and mandatory waypoints. An EV keeps its planned stop at station 19 when feasible and selects a direct route to the goal when access closes. Every trip is followed to exit 4.
+
 ### キャッシュの再利用 / Route cache reuse
 
 メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。ヒット時は最下層のリンクと終端単路から費用を再計算する。

@@ -12,6 +12,7 @@ import unittest
 
 from manual_samples import EXAMPLES
 from routing_fixture import rows
+from station_flow import prepare_station
 
 summarize = runpy.run_path(str(EXAMPLES.parent / "doc/manual/analyze_trips.py"))["summarize"]
 
@@ -31,32 +32,46 @@ def prepare_branch(case, x):
 
 
 class DriverCase(unittest.TestCase):
-    def run_vehicle(self, kind, *, mode=None, normal_cs=False, seed=1, spacing=None):
+    def run_vehicle(self, kind, *, mode=None, normal_cs=False, seed=1, spacing=None, gates=()):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
-            init = "NUM_THREAD=1\nFLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n"
+            init = ("NUM_THREAD=1\nFLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n"
+                    f"RESULT_RUN_INFO_FILE={os.devnull}\n")
             env = dict(os.environ, OMP_NUM_THREADS="1")
+            deviation = mode and mode.startswith("deviation")
+            charging = mode in ("deviation_charge", "deviation_closed")
+            origin, goal = (0, 4) if deviation or not mode else (1, 2)
+            duration = 75000
             if mode:
-                origin, goal = 1, 2
-                source = EXAMPLES / "Data1"
+                env["EMATES_TEST_INJECTION"] = mode
+                duration = 300000 if charging else 120000 if deviation else 50000
+            if charging:
+                prepare_station(case, 1200, deadend=True)
+                if mode == "deviation_closed":
+                    (case / "trafficControlSection.txt").write_text("16,19,-,8-1\n")
+            elif mode:
+                source = EXAMPLES / ("Data3" if deviation else "Data1")
                 shutil.copytree(source / "signals", case / "signals")
                 for name in ("network.txt", "mapPosition.txt", "unsignalizedIntersection.txt"):
                     if (source / name).is_file():
                         shutil.copyfile(source / name, case / name)
-                env["EMATES_TEST_INJECTION"] = mode
             else:
                 origin, goal = 0, 4
                 prepare_branch(case, spacing)
                 init += "THRESHOLD_VEHICLE_LANESHIFT=50\n"
+            if deviation:
+                init += "RECEIVE_WAITING_INFO_RATE=0\n"
             (case / "init.txt").write_text(init)
             (case / "inflowMonitor.txt").write_text(f"1,{origin}\n")
-            (case / "fixedGenerateTable.txt").write_text(f"1000,{origin},{goal},{kind},0\n")
+            request = (1000, origin, goal, kind, len(gates), *gates)
+            (case / "fixedGenerateTable.txt").write_text(",".join(map(str, request)) + "\n")
             args = [EXE, "-d", tmp + "/", "-r", str(seed), "-c", "1",
-                    "-t", "50000" if mode else "75000",
+                    "-t", str(duration),
                     "-s", "-L", "--no-generate-random-vehicle",
                     "--no-cache-routing-read", "--no-cache-routing-write"]
             if kind == "8-1" or normal_cs:
-                (case / "csList.txt").write_text("3,2,5\n" if normal_cs else "")
+                if not charging:
+                    (case / "csList.txt").write_text("3,2,5\n" if normal_cs else "")
                 (case / "vehicleFamily.txt").write_text(
                     "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n")
                 args.append("--gen-ev")
@@ -79,9 +94,11 @@ class DriverCase(unittest.TestCase):
             self.assertEqual((trip[0], trip[1]), (summary["vehicle_id"], kind))
             self.assertEqual(len(trip), 19 if kind == "8-1" else 8)
             self.assertEqual(trip[3], summary["recorded_ms"])
+            if charging:
+                self.assertEqual(trip[16], "000019" if mode == "deviation_charge" else "")
             self.assertEqual(summary["vehicle_type"], kind)
             self.assertEqual(summary["requested_origin"], f"{origin:06d}")
-            self.assertEqual(summary["requested_waypoints"], "")
+            self.assertEqual(summary["requested_waypoints"], "|".join(f"{n:06d}" for n in gates))
             self.assertEqual(summary["requested_goal"], f"{goal:06d}")
             self.assertEqual(summary["final_goal"], f"{goal:06d}")
             for key in ("goal_changes", "search_failures", "prohibited_entries", "relaxed_choices"):
@@ -117,6 +134,22 @@ class TerminalTest(DriverCase):
                     summary = self.run_vehicle(kind, mode=mode)
                     self.assertEqual(summary["actual_exit"], "000003")
                     self.assertEqual(summary["status"], "unintended_exit")
+
+
+class DeviationTest(DriverCase):
+    def test_committed_section(self):
+        for mode in ("deviation_control", "deviation", "deviation_loop", "deviation_gates"):
+            gates = (1, 3) if mode == "deviation_gates" else ()
+            for kind in ("2-1", "8-1"):
+                with self.subTest(mode=mode, kind=kind):
+                    summary = self.run_vehicle(kind, mode=mode, gates=gates)
+                    self.assertEqual((summary["status"], summary["actual_exit"]), ("exited", "000004"))
+
+    def test_charging_stop_feasibility(self):
+        for mode in ("deviation_charge", "deviation_closed"):
+            with self.subTest(mode=mode):
+                summary = self.run_vehicle("8-1", mode=mode)
+                self.assertEqual((summary["status"], summary["actual_exit"]), ("exited", "000004"))
 
 
 class NaturalBranch(DriverCase):
