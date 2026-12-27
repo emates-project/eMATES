@@ -7,6 +7,7 @@
  */
 #ifndef __SCHEDULE_ITEM_BASE_HPP__
 #define __SCHEDULE_ITEM_BASE_HPP__
+#include "Config.hpp"
 #include <iostream>
 #include <string>
 
@@ -57,6 +58,15 @@ public:
      * @~english  Activate registered procedure
      */
     virtual void activate() = 0;
+
+    /**
+     * @~japanese 予定時刻 [ms] を基準に有効化する。単発イベントは時刻を使わない。
+     * @~english  Activate at the scheduled time [ms]. One-shot events can ignore it.
+     */
+    virtual void activateAt(ulint /* scheduledTime */)
+    {
+        activate();
+    }
 
     /**
      * @~japanese 処理内容を @p out に出力する

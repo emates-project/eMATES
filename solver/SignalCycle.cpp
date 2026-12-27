@@ -45,6 +45,12 @@ SignalCycle::~SignalCycle()
 //==============================================================================
 void SignalCycle::activate()
 {
+    activateAt(AppMates::getTimeManager().time());
+}
+
+//==============================================================================
+void SignalCycle::activateAt(ulint scheduledTime)
+{
     // Signal にサイクルを登録する
     // Register cycle to Signal
     const_cast<Signal*>(_signal)->setCurrentCycle(this);
@@ -59,7 +65,7 @@ void SignalCycle::activate()
 
     // 最初の現示を有効化する
     // Activate first aspect
-    _splits[0]->activate();
+    _splits[0]->activateAt(scheduledTime);
 }
 
 //==============================================================================

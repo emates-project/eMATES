@@ -43,6 +43,7 @@ public:
      * @~english  Override functions of parent class
      */
     void activate() override;
+    void activateAt(ulint scheduledTime) override;
 
     /**
      * @~japanese 登録されたパラメータを @p out に出力する

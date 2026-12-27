@@ -43,6 +43,7 @@ public:
      * @~english  Override functions of parent class
      */
     void activate() override;
+    void activateAt(ulint scheduledTime) override;
 
     /**
      * @~japanese 信号スプリットを追加する
