@@ -2,15 +2,11 @@
  * Copyright 2014-2026 ADVENTURE Project
  * All Rights Reserved
  * ****************************************************************** */
-#include "EVRouteForecast.hpp"
+#include "EVRouteLabels.hpp"
 #include "CSNodeFast.hpp"
 #include "RoutingLink.hpp"
 #include "Section.hpp"
-#include <functional>
-#include <limits>
-#include <queue>
-#include <set>
-#include <tuple>
+#include <algorithm>
 
 using namespace std;
 
@@ -27,17 +23,8 @@ const char* VehicleEV::ChargingRouteTrial::alternativeResult() const
 
 namespace
 {
-    // 単路の下流端での累積値。通過費用は経路費用の内数。
-    // Totals at the stop line. Weighted passage costs are included in cost.
-    struct Arrival
-    {
-        const RoutingNode* node;
-        EVRouteForecast::State state;
-        double cost;
-        unsigned int passes;
-        double passage;
-        size_t parent;
-    };
+    using Labels = ev_energy::RouteLabels<const RoutingNode*>;
+    using Arrival = Labels::Arrival;
 
     const Intersection* downstream(const RoutingNode* node)
     {
@@ -68,23 +55,44 @@ void EVRouteForecast::findAlternative(
     const double travelled = _ev.location()->section() == start->section()
         ? _ev.location()->distanceFromInflowBorder() : 0;
     const double fraction = 1.0 - min(1.0, max(0.0, travelled / start->section()->length()));
-    const size_t none = numeric_limits<size_t>::max();
-    vector<Arrival> labels;
-    using Entry = pair<double, size_t>;
-    priority_queue<Entry, vector<Entry>, greater<Entry>> pending;
-    set<tuple<const RoutingNode*, size_t, bool>> visited;
+    const bool direct = target == _gates.back();
+    const auto* stop = dynamic_cast<const CSNodeFast*>(target);
+    // 通常は単路上流端までの費用が残りの下界。終端では単路全体を加える。
+    // Use cost to the upstream boundary as a lower bound and full cost at a goal.
+    const bool bounded = all_of(
+        begin(router._weights), end(router._weights), [](double w) { return w >= 0; });
+    // 行き止まり型CSの出発時には仮想進入分を引くため、その最大額を見込む。
+    // A dead-end departure subtracts a virtual approach. Bound that discount once.
+    double reversal = 0;
+    if (bounded && !direct && stop && stop->deadend())
+    {
+        for (int i = 0; i < stop->numNexts(); ++i)
+        {
+            if (!stop->numIn(i)) continue;
+            const auto* section = stop->nextSection(i);
+            reversal = max(reversal, router._sectionCost(section, section->isUp(stop->next(i), stop)));
+        }
+    }
+    Labels labels;
+    const auto none = Labels::none();
     auto enqueue = [&](const Arrival& a) {
-        pending.emplace(a.cost, labels.size());
-        labels.push_back(a);
+        double priority = a.cost;
+        if (a.state.nextGate != _gates.size())
+        {
+            const auto* road = a.node->section();
+            const double discount = a.state.nextGate <= _service || a.state.servedHere
+                ? reversal : 0;
+            priority = bounded ? a.cost - router._sectionCost(road, a.node->isUp()) - discount
+                               : -numeric_limits<double>::infinity();
+        }
+        labels.offer(a, priority);
     };
     enqueue({start, initialState, fraction * router._sectionCost(start->section(), start->isUp()),
              0, 0, none});
     const Section* unknown = nullptr;
-    while (!pending.empty())
+    for (size_t index = labels.pop(); index != none; index = labels.pop())
     {
-        const size_t index = pending.top().second;
-        pending.pop();
-        const auto current = labels[index];
+        const auto& current = labels[index];
         const auto* node = current.node;
         const auto& state = current.state;
         if (state.nextGate == _gates.size())
@@ -96,7 +104,7 @@ void EVRouteForecast::findAlternative(
             {
                 const auto& step = labels[i];
                 path.push_back(downstream(step.node));
-                if (step.state.servedHere)
+                if (step.state.servedHere || (direct && i == index))
                 {
                     result.costToTarget = step.cost;
                     result.passesToTarget = step.passes;
@@ -116,14 +124,6 @@ void EVRouteForecast::findAlternative(
             result.passCostToGoal = current.passage;
             break;
         }
-        if (!visited.emplace(node, state.nextGate, state.servedHere).second)
-        {
-            // 未展開の到着状態があれば到達不能とは断定しない。
-            // A skipped arrival leaves the search inconclusive.
-            result.alternatives = Scope::Incomplete;
-            continue;
-        }
-
         const auto* previous = node->section()->intersection(!node->isUp());
         const auto* via = downstream(node);
         const auto* station = dynamic_cast<const CSNodeFast*>(via);
@@ -157,7 +157,7 @@ void EVRouteForecast::findAlternative(
             const auto* to = downstream(next);
             // 車両は選択した施設への最初の到着で入庫する。
             // Never pass the selected station before its mandatory service visit.
-            if (to == target && state.nextGate < _service)
+            if (to == target && state.nextGate < (direct ? _gates.size() - 1 : _service))
             {
                 continue;
             }
@@ -195,6 +195,10 @@ void EVRouteForecast::findAlternative(
             }
             enqueue(child);
         }
+    }
+    if (!result.valid() && labels.truncated())
+    {
+        result.alternatives = Scope::Incomplete;
     }
     if (!result.valid() && unknown)
     {

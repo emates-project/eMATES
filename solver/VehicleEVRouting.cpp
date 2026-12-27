@@ -20,7 +20,9 @@ const char* VehicleEV::ChargingRouteTrial::reason() const
     case Status::Valid:             return "feasible";
     case Status::NoRoute:           return "no_route";
     case Status::InvalidInput:      return "invalid_input";
-    case Status::BatteryInfeasible: return "battery_infeasible";
+    case Status::BatteryInfeasible:
+        return alternatives == Alternatives::Incomplete
+            ? "search_incomplete" : "battery_infeasible";
     case Status::MissingForecast:   return "missing_forecast";
     case Status::Unavailable:       return "unavailable";
     }
