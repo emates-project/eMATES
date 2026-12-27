@@ -213,6 +213,10 @@ bool GVReader::readGV(GVManager* gv)
         if ((key == "EV_ACTION_YEN_PER_SECOND" || key == "EV_ACTION_SHORTFALL_YEN_PER_KWH"
              || key == "EV_ACTION_ACTIVITY_SECONDS") && number < 0)
             invalid("a nonnegative price or duration");
+        if (key.find("CS_QUANTITY_") == 0 && number < 0)
+            invalid("a nonnegative charging parameter");
+        if ((key == "CS_QUANTITY_TARGET_SOC" || key == "CS_QUANTITY_FINAL_SOC") && number > 1)
+            invalid("a state of charge in [0,1]");
         if (key == "RUN_INFO_INTERVAL_MS"
             && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
         {

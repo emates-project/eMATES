@@ -211,6 +211,16 @@ class BatchInputTest(unittest.TestCase):
                                         vehicleFamily="\n" + ",".join(fields))
                     self.assertIn("vehicleFamily.txt:2: vehicleType=", log)
 
+    def test_station_quantity(self):
+        for key, value in (("TARGET_SOC", "1.01"), ("FINAL_SOC", "-1"),
+                           ("PRICE_PER_KWH", "-1"), ("LATER_PRICE_PER_KWH", "inf"),
+                           ("BUDGET_YEN", "-1"), ("LIMIT_SECONDS", "-0.01"),
+                           ("YEN_PER_SECOND", "nan")):
+            setting = f"CS_QUANTITY_{key}={value}"
+            log = self.simulate(code=1, progress=0, init=setting)
+            self.assertIn(setting, log)
+            self.assertNotIn("read network", log)
+
     def test_station_wait_information(self):
         for key, value in (("CS_WAIT_OBSERVATION_INTERVAL_MS", "-1"),
                            ("CS_WAIT_DELIVERY_DELAY_MS", "0.5"),

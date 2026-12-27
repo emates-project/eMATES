@@ -93,6 +93,14 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
 | `FLAG_SCORE_CS_AT_ARRIVAL` | Flag | `false` | 予測が有効なとき到着時の残量で給電時間を採点 | Use forecast arrival energy to score service time when available |
+| `FLAG_SELECT_CS_QUANTITY` | Flag | `false` | 急速 CS での希望充電量を選択し、経路の残量検査を有効化 | Choose a fast-station purchase and require route energy checks |
+| `CS_QUANTITY_PRICE_PER_KWH` | Numeric | `0` | 現在の急速 CS の交流側単価 [円/kWh] | Current AC energy price [JPY/kWh] |
+| `CS_QUANTITY_LATER_PRICE_PER_KWH` | Numeric | `0` | 後続補給の電池側単価 [円/kWh] | Later battery energy price [JPY/kWh] |
+| `CS_QUANTITY_TARGET_SOC` | Numeric | `0.8` | 希望量の候補に含める出発時 SoC [0,1] | Include this departure SoC as a candidate [0,1] |
+| `CS_QUANTITY_FINAL_SOC` | Numeric | `0` | 後続補給で満たす終端 SoC [0,1] | Final SoC after later replenishment [0,1] |
+| `CS_QUANTITY_LIMIT_SECONDS` | Numeric | `0` | 1訪問の給電時間上限 [秒]。0 は無制限 | Service limit per visit [s]. Zero disables the limit |
+| `CS_QUANTITY_BUDGET_YEN` | Numeric | `0` | 1訪問の予算上限 [円]。0 は無制限 | Budget per visit [JPY]. Zero disables the limit |
+| `CS_QUANTITY_YEN_PER_SECOND` | Numeric | `0` | 同じ施設で希望量を比較する時間価値 [円/秒] | Value of time when comparing quantities at one station [JPY/s] |
 | `FLAG_USE_EV_LINK_ENERGY` | Flag | `false` | 残量予測に方向別の確定済み消費実績を使う | Use closed directional observations in EV route energy forecasts |
 | `FLAG_USE_EV_EXTERNAL_CS` | Flag | `false` | 明示した出口からの域外旅程を評価 | Evaluate continuations beyond designated exits |
 | `EV_EXTERNAL_CS_PURPOSE` | String | `DEFAULT` | シナリオで評価する移動目的 | Trip purpose for this scenario |

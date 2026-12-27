@@ -177,10 +177,19 @@ class OutputReference(unittest.TestCase):
     def test_observation_headers(self):
         text = (MANUAL / "outputs.md").read_text(encoding="utf-8")
         source = (SOLVER / "io" / "VehicleTripWriter.cpp").read_text(encoding="utf-8")
-        headers = re.findall(r'<<\s*("vehicle_id,[^;]+?\\n")\s*;', source)
+        headers = re.findall(r'<<\s*("vehicle_id,[^;]+?")\s*;', source)
         self.assertEqual(len(headers), 5)
         for parts in headers:
-            header = "".join(re.findall(r'"([^"]+)"', parts))[:-2]
+            header = "".join(re.findall(r'"([^"]+)"', parts))
+            if header.endswith(r"\n"):
+                header = header[:-2]
+            else:
+                self.assertTrue(header.startswith("vehicle_id,trip_start_ms,visit_index,"))
+                extra = re.search(r'<<\s*(",planned_kwh,[^;]+?")\s*;', source)
+                self.assertIsNotNone(extra)
+                suffix = "".join(re.findall(r'"([^"]+)"', extra.group(1)))
+                self.assertEqual(suffix.count(","), 8)
+                self.assertIn(header + suffix, text.splitlines())
             self.assertIn(header, text.splitlines())
 
 

@@ -47,6 +47,10 @@ The instrumented driver accepts `EMATES_SHARE_ARRIVALS=0` for the individual-sea
 
 ## 到着状態と上位候補 / Arrival states and finalists
 
+希望量の選択を有効にしたとき、`request_kwh` は予測した電池増分、`forecast_billed_kwh` は交流側の予測課金量。単価 `price_per_kwh` [円/kWh]、現在の支払額 `payment_yen` と後続支払額 `later_payment_yen` [円] を別々に出力する。実績は [evVisits.csv](manual/outputs.md) で照合する。
+
+For quantity plans, `request_kwh` is the predicted battery gain and `forecast_billed_kwh` is the forecast AC input. The tariff `price_per_kwh` [JPY/kWh], current payment `payment_yen` and later payment `later_payment_yen` [JPY] are separate. Compare actuals in [evVisits.csv](manual/outputs.md).
+
 急速 CS の到着予測がある場合、`report_state` は既定の現在値 `live`、有効な配信値 `delivered`、未観測 `no_observation`、未配信 `pending`、受信対象外 `uninformed`、期限切れ `expired`、推定不能 `unavailable` のいずれか。配信済みの観測に限り、観測時刻 `observed_ms` と配信時刻 `delivered_ms` を出力する。
 
 For fast-station arrival forecasts, `report_state` distinguishes the default `live` value, a valid `delivered` report, `no_observation`, `pending`, `uninformed`, `expired` and `unavailable`. Only delivered observations carry timestamps in `observed_ms` and `delivered_ms`.

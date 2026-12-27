@@ -6,6 +6,7 @@
 #include "EVRouteForecast.hpp"
 #include "AppMates.hpp"
 #include "CSNodeBase.hpp"
+#include "CSNodeFast.hpp"
 #include "GVManager.hpp"
 #include "LinkFlowRecord.hpp"
 #include "RoadMap.hpp"
@@ -33,7 +34,7 @@ const char* VehicleEV::ChargingRouteTrial::reason() const
 
 EVRouteForecast::EVRouteForecast(
     const VehicleEV& ev, const Intersection* target,
-    const std::vector<const Intersection*>& gates)
+    const std::vector<const Intersection*>& gates, double targetJ)
     : _decisionMs(AppMates::getTimeManager().time()),
       _threshold(AppMates::getGVManager().getFlag("FLAG_USE_EV_LINK_ENERGY")
           ? static_cast<std::size_t>(AppMates::getGVManager().getNumeric("EV_LINK_ENERGY_MIN_SAMPLES"))
@@ -41,7 +42,8 @@ EVRouteForecast::EVRouteForecast(
       _ev(ev), _body(*static_cast<const VehicleEVBodyProperty*>(ev.body())),
       _station(dynamic_cast<const CSNodeBase*>(target)), _gates(gates),
       _service(_station && target != gates.back()
-          ? std::find(gates.begin(), gates.end(), target) - gates.begin() : gates.size())
+          ? std::find(gates.begin(), gates.end(), target) - gates.begin() : gates.size()),
+      _targetJ(targetJ)
 {
 }
 
@@ -184,7 +186,8 @@ EVRouteForecast::Status EVRouteForecast::advance(
         }
         if (stop || (terminal && _station && _station->availableForCharging()))
         {
-            const double targetJ = _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
+            const double targetJ = stop && _targetJ >= 0
+                ? _targetJ : _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
             const double seconds = CSNodeBase::chargingDurationSeconds(
                 capacity, budget.remainingJ, targetJ, _station->batteryPowerKW());
             // 到着予測時刻に未配信の情報を先読みしない。
@@ -236,12 +239,14 @@ void EVRouteForecast::finish(const State& state, const Intersection* approach,
 VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     const Route& route, std::size_t first, const Intersection* target,
     const std::vector<const Intersection*>& gates, const Section*& failedSection,
-    ChargingRouteTrial* trial) const
+    ChargingRouteTrial* trial, double fixedTargetJ) const
 {
     // 階層展開後もキャッシュ再利用時も、残量判定は車両・時刻ごとに行う。
     // Replay physical sections for this EV and time, including on cache hits.
     failedSection = nullptr;
-    if (!AppMates::getGVManager().getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+    const auto& gv = AppMates::getGVManager();
+    const bool enabled = gv.getFlag("FLAG_SELECT_CS_QUANTITY");
+    if (!enabled && !gv.getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
     {
         // 給電できない施設は互換設定でも選べない。
         // A station can lose power between proposal and commitment.
@@ -250,20 +255,93 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             ? ChargingRouteTrial::Status::Unavailable : ChargingRouteTrial::Status::Valid;
     }
     if (trial) trial->energyChecked = true;
-    const EVRouteForecast forecast(*this, target, gates);
+    const auto* fast = enabled && trial && fixedTargetJ < 0 && !gates.empty()
+        && target != gates.back() ? dynamic_cast<const CSNodeFast*>(target) : nullptr;
+    // まず容量まで補えると仮定して後続の各区間の消費を記録する。
+    // The capacity envelope supplies onward demands. Only a verified plan can be committed.
+    if (fast) fixedTargetJ = static_cast<const VehicleEVBodyProperty*>(body())->batteryCapacityWs();
+    else if (fixedTargetJ < 0 && !trial && target == targetCS() && _quantity.enabled)
+        fixedTargetJ = _quantity.targetJ;
+    charging_quantity::Demand demand;
+    const EVRouteForecast forecast(*this, target, gates, fixedTargetJ);
     auto state = forecast.initial();
     const auto& path = route.intersections();
     for (std::size_t i = first; i + 1 < path.size(); ++i)
     {
+        EVRouteForecast::Energy energy {};
+        const bool onward = fast && trial->visit.approach;
         const auto status = forecast.advance(
             state, i == first ? nullptr : path[i - 1], path[i], path[i + 1], failedSection,
-            trial ? &trial->visit : nullptr);
+            trial ? &trial->visit : nullptr, onward ? &energy : nullptr);
         if (status != ChargingRouteTrial::Status::Valid)
         {
             return status;
         }
+        if (onward)
+        {
+            demand.consume(energy.crossing.joules);
+            demand.consume(energy.section.joules);
+        }
     }
-    if (trial && path.size() >= 2)
+    if (fast)
+    {
+        using namespace charging_quantity;
+        const Policy policy {gv.getNumeric("CS_QUANTITY_PRICE_PER_KWH"),
+            gv.getNumeric("CS_QUANTITY_LATER_PRICE_PER_KWH"),
+            gv.getNumeric("CS_QUANTITY_TARGET_SOC"), gv.getNumeric("CS_QUANTITY_FINAL_SOC"),
+            gv.getNumeric("CS_QUANTITY_LIMIT_SECONDS"), gv.getNumeric("CS_QUANTITY_BUDGET_YEN"),
+            gv.getNumeric("CS_QUANTITY_YEN_PER_SECOND")};
+        const auto plans = proposals(
+            policy, state.budget.capacityJ, trial->visit.arrivalJ, state.budget.reserveJ,
+            fast->batteryPowerKW(), fast->chargingEfficiency(), demand);
+        // 固定した物理経路を各希望量で再生する。探索と抽選は行わない。
+        // Replay the fixed path for each quantity with no new route search or draw.
+        std::vector<ChargingRouteTrial> checked;
+        checked.reserve(plans.size());
+        const auto best = choose(plans, policy.valuePerSecond, [&](Plan& plan) {
+            ChargingRouteTrial test;
+            const Section* failed = nullptr;
+            if (_checkRouteEnergy(route, first, target, gates, failed, &test, plan.targetJ)
+                != ChargingRouteTrial::Status::Valid)
+                return false;
+            plan.laterJ = std::max(0.0, state.budget.capacityJ * policy.finalSOC - test.terminalEnergyJ);
+            plan.laterPaymentYen = plan.laterJ / kWh * policy.laterPricePerKWh;
+            if (test.external.boundary)
+            {
+                // 明示された域外行程があれば一律の次回単価と重ねない。
+                // Explicit continuations replace the flat later-price assumption.
+                double best = std::numeric_limits<double>::infinity();
+                for (const auto& next : test.external.plans)
+                {
+                    if (!next.feasible()) continue;
+                    const double seconds = next.travelSeconds + next.waitSeconds + next.serviceSeconds;
+                    const double cost = next.costYen + seconds * policy.valuePerSecond;
+                    if (!(cost < best)) continue;
+                    best = cost;
+                    plan.laterJ = next.chargeJ;
+                    plan.laterPaymentYen = next.costYen;
+                    plan.laterSeconds = seconds;
+                }
+                if (!std::isfinite(best)) return false;
+            }
+            test.visit.quantity = plan;
+            checked.push_back(std::move(test));
+            return true;
+        });
+        trial->visit.quantity = best;
+        if (!best.feasible) return ChargingRouteTrial::Status::Unavailable;
+        for (const auto& test : checked)
+        {
+            if (test.visit.quantity.targetJ != best.targetJ) continue;
+            trial->visit = test.visit;
+            trial->visit.quantity = best;
+            trial->terminalTimeMs = test.terminalTimeMs;
+            trial->terminalEnergyJ = test.terminalEnergyJ;
+            trial->external = test.external;
+            break;
+        }
+    }
+    else if (trial && path.size() >= 2)
     {
         forecast.finish(state, path[path.size() - 2], path.back(), *trial);
     }

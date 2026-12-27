@@ -660,10 +660,23 @@ void VehicleEVActor::_runSection2CS()
     _location->setSection(nullptr);
     _requiresLocalReroute = true;
 
-    ev->setTargetCS(nullptr);
-
     // 充電EVの登録
     const_cast<CSNodeBase*>(cs)->addEV(ev);
+    const bool skipped = ev->chargingQuantity().enabled && !ev->isWaiting();
+    ev->setTargetCS(nullptr);
+    if (skipped)
+    {
+        // 満充電・到着時の休止は入庫に数えず、実残量で出発可否を再検査する。
+        // No admission on a met target or outage. Recheck actual energy before leaving.
+        ev->setRunningToCharge(false);
+        if (_canLeaveIntersection() && _checkDeparture(ev))
+        {
+            _location->setOldDistance(0);
+            _location->setDistanceFromInflowBorder(0);
+            VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
+        }
+        return;
+    }
     // 選択のログとは別に、待ち行列への実入庫を記録する。
     // Record actual admission separately from candidate selection.
     if (ev->isWaiting() || ev->isChargingInCS())

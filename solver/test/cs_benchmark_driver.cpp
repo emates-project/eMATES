@@ -94,6 +94,12 @@ namespace cs_benchmark
             else values << ",,";
         }
         else values << std::string(10, ',');
+        const auto& quantity = trial.visit.quantity;
+        if (valid && quantity.enabled && quantity.feasible)
+            values << ',' << quantity.requestJ / charging_quantity::kWh
+                   << ',' << quantity.billedKWh << ',' << quantity.pricePerKWh
+                   << ',' << quantity.paymentYen << ',' << quantity.laterPaymentYen;
+        else values << std::string(5, ',');
         if (paths)
         {
             values << ',';
@@ -153,7 +159,8 @@ namespace cs_benchmark
                     "goal_passes,goal_pass_cost,service_s,wait_s,tariff,route_term,service_term,"
                     "wait_term,price_term,total,road_found,energy_checked,delta_status,delta_road,"
                     "finalist,approach,arrival_ms,arrival_j,departure_ms,departure_j,forecast_service_s,"
-                    "forecast_wait_s,report_state,observed_ms,delivered_ms"
+                    "forecast_wait_s,report_state,observed_ms,delivered_ms,"
+                    "request_kwh,forecast_billed_kwh,price_per_kwh,payment_yen,later_payment_yen"
                     << (paths ? ",path" : "") << '\n';
             }
 
