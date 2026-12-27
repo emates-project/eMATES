@@ -151,7 +151,7 @@ string GVManager::stripDataDir(const std::string& filename) const
 //==============================================================================
 void GVManager::print(ostream& out)
 {
-    amu::msg::title(cout, "Global Variables");
+    amu::msg::title(out, "Global Variables");
     ostringstream oss;
     if (_maxTime >= 100)
     {
@@ -176,7 +176,7 @@ void GVManager::print(ostream& out)
     {
         oss << itr.first << ":" << itr.second << endl;
     }
-    amu::msg::message(cout, oss.str());
+    amu::msg::message(out, oss.str());
 }
 
 //==============================================================================

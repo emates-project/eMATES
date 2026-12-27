@@ -504,6 +504,19 @@ if(BUILD_MATES_CALC)
     set_tests_properties(signal-aspect signal-aspect-negative signal-aspect-upper
       PROPERTIES LABELS "short;signal" TIMEOUT 30)
 
+    add_executable(print-streams-test test/print_streams.cpp)
+    target_link_libraries(print-streams-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(print-streams-test)
+    UseModules_target_link_libraries_for_xsadd(print-streams-test)
+    UseModules_target_link_libraries_for_zlib(print-streams-test)
+    add_test(NAME routing-link-output COMMAND print-streams-test)
+    add_test(NAME routing-link-diagnostic
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/routing_link_error.py"
+              $<TARGET_FILE:print-streams-test>)
+    add_test(NAME settings-signal-output COMMAND print-streams-test settings-signal)
+    set_tests_properties(routing-link-output routing-link-diagnostic settings-signal-output
+      PROPERTIES LABELS "short;output" TIMEOUT 30)
+
     add_executable(ev-energy-test test/ev_energy.cpp)
     target_link_libraries(ev-energy-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(ev-energy-test)
