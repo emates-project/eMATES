@@ -9,6 +9,7 @@
 #include "ChargingVisit.hpp"
 #include "ChargingDecisionSchedule.hpp"
 #include "ChargingChoices.hpp"
+#include "EVChargingAction.hpp"
 #include <random>
 #include "CSWaitInformation.hpp"
 #include "EVDrivetrain.hpp"
@@ -82,6 +83,7 @@ protected:
   // 最後に新しい目標を経路へ確定した時刻 [ms]。再評価では更新しない。
   // Last commitment to a different target [ms]. Re-evaluation leaves this unchanged.
   ulint _targetSinceMs {0};
+  charging_action::Plan _committedAction;
 
   // 充電走行フラグ
   bool _isRunningToCharge {false};
@@ -162,6 +164,7 @@ public:
   {
     return _targetCS;
   }
+  bool skipsChargingAdmission() const { return _committedAction.skipsAdmission(); }
   void setTargetCS(Intersection* cs)
   {
     if (!cs) _chargingSchedule = {};
@@ -318,6 +321,7 @@ public:
   // A proposal is separate from both the active route and the selected target.
   struct ChargingRouteTrial
   {
+    charging_action::Plan action;
     // 指定した訪問の到着・出発予測。進入元なしは予測未取得。
     // Predicted arrival and departure for the designated visit. Null means unobserved.
     struct Visit
@@ -374,6 +378,7 @@ public:
                ChargingRouteTrial&& trial, const CSCost& cost);
       void compareRoadCosts(const Intersection* goal);
   };
+  void priceChargingActions(ChargingCandidates& candidates) const;
   ChargingRouteTrial trialChargingRoute(
       const Intersection* rear, const Intersection* front, const Intersection* target);
   ChargingRouteTrial selectChargingRoute(

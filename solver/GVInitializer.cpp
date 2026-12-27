@@ -584,6 +584,11 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewNumeric("CS_LOGIT_K", 3);
     gv.setNewNumeric("CS_LOGIT_TEMPERATURE", 1.0);
     gv.setNewFlag("FLAG_KEEP_CHARGING_TARGET", false);
+    gv.setNewFlag("FLAG_COMPARE_CHARGING_ACTIONS", false);
+    gv.setNewNumeric("EV_ACTION_YEN_PER_SECOND", 0);
+    gv.setNewNumeric("EV_ACTION_TERMINAL_SOC", 0);
+    gv.setNewNumeric("EV_ACTION_SHORTFALL_YEN_PER_KWH", 0);
+    gv.setNewNumeric("EV_ACTION_ACTIVITY_SECONDS", 0);
     // 待ち情報の観測と配信 / Observation and delivery of waiting information.
     gv.setNewFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
     gv.setNewNumeric("CS_WAIT_OBSERVATION_INTERVAL_MS", 0);
