@@ -354,7 +354,12 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
     auto* router = manager.assignRouter();
     auto result = _trialChargingRoute(router, samples, rear, front, target);
     manager.releaseRouter(router);
-    result.canKeepCurrent = canKeepChargingRoute(rear, front);
+    ChargingRouteTrial current;
+    result.canKeepCurrent = canKeepChargingRoute(rear, front, &current);
+    using Status = ChargingRouteTrial::Status;
+    result.energyOnlyFailure = result.status == Status::BatteryInfeasible
+        && result.failedSection && current.status == Status::BatteryInfeasible
+        && current.failedSection;
     return result;
 }
 
@@ -362,7 +367,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
 bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
 {
     if (!trial.valid() || !trial.target || !trial.route.isValid()
-        || !std::isfinite(trial.route.cost()) || !_location.section())
+        || !std::isfinite(trial.route.cost()))
     {
         return false;
     }
@@ -370,9 +375,18 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // Use the intersection during exit and the previous one while on the section.
     const auto* rear = _location.intersection()
         ? _location.intersection() : _location.prevIntersection();
+    // CS出庫前は構内車線から流出方向を求める。
+    // Before departure the station lane fixes the outgoing direction.
+    const auto* outgoing = _location.section();
+    const bool departing = !outgoing && rear && rear == _location.intersection()
+        && rear == visitedCS() && _location.lane() && trial.target == _globalRoute.goal();
+    if (departing)
+    {
+        outgoing = rear->nextSection(_location.lane());
+    }
     const auto& path = trial.route.intersections();
-    if (!rear || path.size() < 2 || path.front() != rear
-        || path[1] != _location.section()->anotherIntersection(rear)
+    if (!rear || !outgoing || path.size() < 2 || path.front() != rear
+        || path[1] != outgoing->anotherIntersection(rear)
         || path.back() != _globalRoute.goal() || trial.gates.size() < 2
         || trial.gates != _globalRoute.gatesForChargingStop(path[1], trial.target))
     {
@@ -400,7 +414,7 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // 経路の再探索や確率の再抽選は行わない。車線選択は postact で1回行う。
     // Install the tested path without another search or draw. postact updates lanes.
     _globalRoute.replaceRemainingRoute(trial.route);
-    setTargetCS(const_cast<Intersection*>(trial.target));
+    setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
     return true;
 }
 

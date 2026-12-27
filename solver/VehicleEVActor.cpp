@@ -63,8 +63,10 @@ void VehicleEVActor::act()
             charge();
         }
 
-        const_cast<Lane*>(_location->lane())
-            ->registerAgentToAdd(_vehicle);
+        if (!ev->routingFailed())
+        {
+            const_cast<Lane*>(_location->lane())->registerAgentToAdd(_vehicle);
+        }
         return;
     }
 
@@ -353,16 +355,17 @@ void VehicleEVActor::charge()
     {
         const bool fast = typeid(*intersection) == typeid(CSNodeFast);
         const bool depart = fast && intersection != _globalRoute->goal();
-        if (depart && ev->strictRouting() && !_canLeaveIntersection())
+        // 出庫不可でも給電は完了。次の待機車に充電口を渡す。
+        // Release the port even if the onward trip fails.
+        csNode->removeEV(ev);
+        if (depart && (!_canLeaveIntersection() || !_checkDeparture(ev)))
         {
             return;
         }
         ev->setRunningToCharge(false);
-        // 削除対象EVを自身に限定
-        csNode->removeEV(ev);
-
         if (depart)
         {
+            _location->setDistanceFromInflowBorder(0);
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
         }
         if (fast)
@@ -376,6 +379,31 @@ void VehicleEVActor::charge()
     {
       _behavior->setSleepDuration(AppMates::getTimeManager().unit() * 2);
     }
+}
+
+//======================================================================
+// 構内で実残量・実時刻を使う。流出先の単路はまだ全長が未走行。
+// Replay while still in the station, with actual energy, time and a full first section.
+bool VehicleEVActor::_checkDeparture(VehicleEV* ev)
+{
+    const auto* rear = _location->intersection();
+    const auto* outgoing = rear->nextSection(_location->lane());
+    const auto* front = outgoing->anotherIntersection(rear);
+    if (ev->canKeepChargingRoute(rear, front))
+    {
+        return true;
+    }
+
+    // 充電済みの施設を再選択せず、残りの必須訪問を経て終点へ向かう。
+    // Retry the onward leg through the remaining gates without requesting service again.
+    const auto trial = ev->trialChargingRoute(rear, front, _globalRoute->goal());
+    if (ev->commitChargingRoute(trial))
+    {
+        _requiresReroute = false;
+        return true;
+    }
+    _failChargingPlan(ev, outgoing, trial);
+    return false;
 }
 
 //======================================================================
@@ -409,6 +437,42 @@ void VehicleEVActor::configureStrategy(
              << " is not implemented, using WAITING_SUM_COST" << endl;
     }
     (receiver ? _receiver : _ordinary) = it->second;
+}
+
+//======================================================================
+void VehicleEVActor::_failChargingPlan(
+    VehicleEV* ev, const Section* outgoing, const VehicleEV::ChargingRouteTrial& trial)
+{
+    const auto* rear = _location->intersection();
+    const auto* front = outgoing->anotherIntersection(rear);
+    // 試算の始点には進入元がないので、実際の転向規制も確認する。
+    // The trial starts at rear and cannot see the actual incoming turn.
+    const auto* restriction = outgoing->entryRestriction(
+        _location->prevIntersection(), rear, *_body->type());
+    const char* reason = restriction ? restriction
+        : trial.valid() ? "stale_charging_route" : trial.reason();
+    const auto* section = restriction ? outgoing : trial.failedSection;
+    const bool isolate = !ev->strictRouting() && !restriction && trial.energyOnlyFailure;
+#pragma omp critical(out_critical)
+    {
+        cerr << (isolate ? "WARNING" : "ERROR")
+             << ": no feasible charging plan: vehicle=" << ev->id()
+             << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
+             << " section=" << (section ? section->id() : "-")
+             << " time_ms=" << AppMates::getTimeManager().time() << endl;
+    }
+    if (isolate)
+    {
+        ev->retireInfeasibleTrip(rear, front, trial);
+    }
+    else if (restriction)
+    {
+        ev->stopRouting(_location->prevIntersection(), rear, front, reason);
+    }
+    else
+    {
+        ev->stopRouting(rear, nullptr, front, reason);
+    }
 }
 
 //======================================================================
@@ -469,36 +533,7 @@ void VehicleEVActor::_runIntersection2Section()
         }
         else if (trial.valid() ? !ev->canKeepChargingRoute(rear, front) : !trial.canKeepCurrent)
         {
-            // 全案不可のとき、棄却した直行経路へ暗黙に戻さない。
-            // A failed decision must not silently reinstate an infeasible direct trip.
-            // 試算の始点には進入元がないので、実際の転向規制も確認する。
-            // The trial starts at rear and cannot see the actual incoming turn.
-            const auto* restriction = _location->section()->entryRestriction(
-                _location->prevIntersection(), rear, *_body->type());
-            const char* reason = restriction ? restriction
-                : trial.valid() ? "stale_charging_route" : trial.reason();
-            const auto* section = restriction ? _location->section() : trial.failedSection;
-            const bool isolate = !ev->strictRouting() && !restriction && trial.energyOnlyFailure;
-#pragma omp critical(out_critical)
-            {
-                cerr << (isolate ? "WARNING" : "ERROR")
-                     << ": no feasible charging plan: vehicle=" << ev->id()
-                     << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
-                     << " section=" << (section ? section->id() : "-")
-                     << " time_ms=" << AppMates::getTimeManager().time() << endl;
-            }
-            if (isolate)
-            {
-                ev->retireInfeasibleTrip(rear, front, trial);
-            }
-            else if (restriction)
-            {
-                ev->stopRouting(_location->prevIntersection(), rear, front, reason);
-            }
-            else
-            {
-                ev->stopRouting(rear, nullptr, front, reason);
-            }
+            _failChargingPlan(ev, _location->section(), trial);
         }
     }
     // [EV] ここまで

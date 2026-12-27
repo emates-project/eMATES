@@ -38,6 +38,10 @@ public:
     void _runSection2CS();
 
 private:
+    bool _checkDeparture(VehicleEV* ev);
+    void _failChargingPlan(VehicleEV* ev, const Section* outgoing,
+                           const VehicleEV::ChargingRouteTrial& trial);
+
     static VehicleEV::CSSearchStrategyFnPtr _ordinary, _receiver;
 };
 
