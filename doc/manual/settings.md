@@ -65,6 +65,10 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_GEN_CS` | Flag | `false` | 充電施設を配置し、施設一覧を読み込む | Load the station list and place charging stations |
 | `CS_LIST_FILE` | String | `D/csList.txt` | 充電施設一覧。施設を配置する場合に必須 | Station definitions, required when station placement is enabled |
 | `RECEIVE_WAITING_INFO_RATE` | Numeric | `0.00` | 待ち情報を受け取る EV の確率 [0, 1] | Probability that an EV receives queue information [0, 1] |
+| `CS_SELECTION_RULE` | String | `ARGMIN` | 最小費用選択または `TOP_K_LOGIT` | Minimum cost or `TOP_K_LOGIT` |
+| `CS_LOGIT_K` | Numeric | `3` | 急速 CS の上位件数、正の整数 | Positive integer number of fast stations |
+| `CS_LOGIT_TEMPERATURE` | Numeric | `1.0` | 正の温度、一般化費用と同じ単位 | Positive temperature in generalized cost units |
+| `FLAG_KEEP_CHARGING_TARGET` | Flag | `false` | 再評価時も到達可能な目標を保持 | Keep an existing feasible target on re-evaluation |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
@@ -86,6 +90,22 @@ By default, charging plans must retain positive energy and meet the reserve thro
 情報を受け取る EV は交差点から単路へ進む際に充電先を再評価します。その他の EV も目標がない場合や経路を維持できない場合に選び直します。両群とも既定で `WAITING_SUM_COST` を使うため、`RECEIVE_WAITING_INFO_RATE=0` でも待ち時間は評価対象です。
 
 An EV seeking charge that receives queue information re-evaluates its choice on leaving an intersection. Other EVs also reconsider when they have no target or cannot keep their route. Both groups default to `WAITING_SUM_COST`, so the ranking still considers waiting at `RECEIVE_WAITING_INFO_RATE=0`.
+
+#### 上位 k 施設の多項ロジット / Top-k multinomial logit
+
+```ini
+CS_SELECTION_RULE=TOP_K_LOGIT
+CS_LOGIT_K=2
+CS_LOGIT_TEMPERATURE=1
+FLAG_KEEP_CHARGING_TARGET=true
+```
+
+費用を決める戦略は変えず、実行可能な急速 CS を安い順に k 件まで選びます。直行または目的地 CS は枠外に 1 件だけ残します。最小費用との差 ΔC に対して重みは exp(−ΔC/T) です。同額の境界候補は残り枠を均等に分けます。急速 CS だけで費用が 10、11、15 なら上例で約 73.1%、26.9%、0% です。T は費用と同じ単位なので重み付けを変えるときは T も調整してください。候補なしなら現経路を再検査し、1 件だけなら抽選しません。`RANDOM` 戦略は従来通りです。
+
+Keep the scoring strategy and take up to k feasible fast stations by cost, plus one direct or destination option if feasible. Weights are exp(−ΔC/T) relative to the cheapest option. Equal-cost stations at the cutoff split the remaining slots uniformly. With only fast stations costing 10, 11 and 15, the example gives approximately 73.1%, 26.9% and 0%. Scale T with the generalized cost weights. No option triggers a check of the current route. A single option needs no draw. The legacy `RANDOM` strategy is unchanged.
+
+車両ごとの抽選は道路の通行可否の乱数を進めません。保持を有効にすると再評価後も実行可能な目標を維持します。分散の効果は待ち情報、再評価の頻度、需要に依存します。<br>
+Each EV draws independently of road availability. With retention enabled, a feasible target survives re-evaluation. Dispersion depends on queue information, re-evaluation frequency and demand.
 
 - `RANDOM` は到達可能な急速充電施設から無作為に選びます。ほかの方式では終点も候補に加えます。<br>
   `RANDOM` samples feasible fast stations. Other strategies also consider the destination.

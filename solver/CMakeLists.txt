@@ -636,6 +636,12 @@ if(BUILD_MATES_CALC)
 
     set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME charging-estimates COMMAND charging-test)
+    add_executable(charging-logit-test test/charging_logit.cpp)
+    add_test(NAME charging-logit COMMAND charging-logit-test)
+    add_test(NAME charging-choice
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_choice.py"
+        $<TARGET_FILE:${MATES_CALC}>)
+    set_tests_properties(charging-logit charging-choice PROPERTIES LABELS "short;charging" TIMEOUT 180)
     add_test(NAME charging-visits
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_visits.py"
         $<TARGET_FILE:${MATES_CALC}>)

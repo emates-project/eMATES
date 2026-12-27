@@ -578,6 +578,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
 
     // CSの待ち状況を確認できる車両の割合
     gv.setNewNumeric("RECEIVE_WAITING_INFO_RATE", 0.00);
+    gv.setNewString("CS_SELECTION_RULE", "ARGMIN");
+    gv.setNewNumeric("CS_LOGIT_K", 3);
+    gv.setNewNumeric("CS_LOGIT_TEMPERATURE", 1.0);
+    gv.setNewFlag("FLAG_KEEP_CHARGING_TARGET", false);
 
     // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
     // Check forecast energy for charging plans. Actual battery accounting always runs.

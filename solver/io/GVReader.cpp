@@ -153,6 +153,8 @@ bool GVReader::readGV(GVManager* gv)
         }
         if (type == Type::String)
         {
+            if (key == "CS_SELECTION_RULE" && value != "ARGMIN" && value != "TOP_K_LOGIT")
+                invalid("ARGMIN or TOP_K_LOGIT");
             if (eq == string::npos || value.find('=') != string::npos)
                 invalid("key=value");
             gv->resetString(key, value);
@@ -175,7 +177,8 @@ bool GVReader::readGV(GVManager* gv)
         const double number = std::strtod(value.c_str(), &end);
         const bool valid = errno != ERANGE && end != value.c_str()
             && end == value.c_str() + value.size() && std::isfinite(number);
-        if ((key == "EV_COMM_PREDICTION_TIME_SLOT" || key == "EV_LINK_ENERGY_MIN_SAMPLES")
+        if ((key == "EV_COMM_PREDICTION_TIME_SLOT" || key == "EV_LINK_ENERGY_MIN_SAMPLES"
+             || key == "CS_LOGIT_K")
             && (!valid || number < 1 || number > numeric_limits<int>::max()
                 || std::trunc(number) != number))
         {
@@ -192,6 +195,8 @@ bool GVReader::readGV(GVManager* gv)
         {
             invalid("an integer interval in ms from 0 to " + to_string(numeric_limits<ulint>::max()));
         }
+        if (key == "CS_LOGIT_TEMPERATURE" && number <= 0)
+            invalid("a positive temperature in generalized cost units");
         if (key == "NUM_THREAD" && (number < 0 || number > numeric_limits<int>::max()
                                    || trunc(number) != number))
             invalid("a nonnegative integer thread count");
