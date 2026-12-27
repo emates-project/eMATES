@@ -470,7 +470,7 @@ protected:
   std::unique_ptr<Deferred> _deferred;
   bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
                     const Intersection* rear, const Intersection* front,
-                    ChargingRouteTrial* failure) const;
+                    ChargingRouteTrial* failure, double fixedTargetJ = -1) const;
 
   enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
 

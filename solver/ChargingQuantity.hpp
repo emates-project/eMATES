@@ -90,22 +90,30 @@ namespace charging_quantity
 
     // 同額なら小さい希望量を残す。各施設は抽選に1回だけ参加する。
     // Quantities arrive in ascending order. Prefer the smaller purchase on ties.
-    template<class Replay>
-    Plan choose(const std::vector<Plan>& plans, double valuePerSecond, Replay replay)
+    template<class Score>
+    Plan chooseByCost(const std::vector<Plan>& plans, Score score)
     {
         Plan best;
         best.enabled = true;
         double bestCost = std::numeric_limits<double>::infinity();
         for (auto plan : plans)
         {
-            if (!replay(plan)) continue;
-            const double cost = plan.totalYen(valuePerSecond);
+            const double cost = score(plan);
             if (!std::isfinite(cost) || cost >= bestCost) continue;
             best = plan;
             best.feasible = true;
             bestCost = cost;
         }
         return best;
+    }
+
+    template<class Replay>
+    Plan choose(const std::vector<Plan>& plans, double valuePerSecond, Replay replay)
+    {
+        return chooseByCost(plans, [&](Plan& plan) {
+            return replay(plan) ? plan.totalYen(valuePerSecond)
+                                : std::numeric_limits<double>::infinity();
+        });
     }
 
     struct Session

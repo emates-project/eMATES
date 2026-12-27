@@ -261,6 +261,10 @@ FLAG_OUTPUT_EV_VISITS=true
 
 Candidates include the minimum that covers the worst prefix of the onward trip, the configured departure SoC and the amount needed to meet final SoC. Later regeneration cannot cover an earlier climb. Apply capacity, service time and budget limits and remove duplicate and zero purchases. Replay the same road path for every amount with updated times and energy. Keep only the feasible amount with minimum payment plus time cost, preferring the smaller purchase on ties. With changing speed limits or battery efficiency, the comparison covers the enumerated quantities.
 
+`FLAG_COMPARE_CHARGING_ACTIONS=true` と併用する場合、施設内での量の比較にも `EV_ACTION_YEN_PER_SECOND` と `EV_ACTION_SHORTFALL_YEN_PER_KWH` を使います。域外の継続案ごとに終端の残量不足を評価し、現在の施設の料金と域外料金を各1回だけ計上します。明示的な域外行程がなければ、後続の補給を差し引いた不足だけを評価します。充電量の選択を単独で使うときは `CS_QUANTITY_YEN_PER_SECOND` を使います。
+
+With `FLAG_COMPARE_CHARGING_ACTIONS=true`, quantity comparisons use `EV_ACTION_YEN_PER_SECOND` and `EV_ACTION_SHORTFALL_YEN_PER_KWH` too. Compute residual shortfall separately for each external continuation, charging the local and external payments once each. Without an explicit continuation, assess only the deficit remaining after the assumed later purchase. Standalone quantity selection uses `CS_QUANTITY_YEN_PER_SECOND`.
+
 現在の施設は交流側で課金し、目的地での不足分は後続の電池側単価で評価します。明示的な域外行程があれば、その予測を後続単価の代わりに使います。50 kWh の電池で到着時 10 kWh、消費 12 kWh、予備 3 kWh、終端目標 28 kWh、損失なしで今の価格が 40 円/kWh の場合、次の単価が 20 円なら今 5 kWh と次 25 kWh で計 700 円、80 円なら今 30 kWh で計 1,200 円です。これは試験用の例です。
 
 Bill AC input at the current site. Value any terminal deficit at the later battery-side price. An explicit external continuation replaces this later-price assumption. For a synthetic 50 kWh battery with 10 kWh on arrival, 12 kWh consumption, 3 kWh reserve, 28 kWh final target, no losses and a current price of 40 JPY/kWh, a later price of 20 gives 5 kWh now plus 25 kWh later for JPY 700. At 80, buying 30 kWh now costs JPY 1,200.

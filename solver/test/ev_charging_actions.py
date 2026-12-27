@@ -170,6 +170,22 @@ class ChargingActionsTest(unittest.TestCase):
             self.assertGreater(float(rows[0]["forecast_charge_j"]), 0)
             self.assertEqual(float(rows[1]["forecast_charge_j"]), 0)
 
+    def test_quantity_includes_external_shortfall(self):
+        # Two local purchases are possible. Leaving with 23% is cheaper only if
+        # we ignore the shortfall after driving 2 kWh to a 15 kWh terminal target.
+        options = dict(fast=True, seed=132, time_value=0, tariff=100,
+                       extra=("FLAG_SELECT_CS_QUANTITY=true", "CS_QUANTITY_PRICE_PER_KWH=10",
+                              "CS_QUANTITY_FINAL_SOC=0.23", "CS_QUANTITY_TARGET_SOC=0.35",
+                              "CS_QUANTITY_YEN_PER_SECOND=100"))
+        self.decision("no_charge", penalty=0, **options)
+        cost, _, _ = self.decision("local_fast", station="000002", penalty=50, **options)
+        trip, visits, _, _ = run(EXE, penalty=50, **options)
+        visit, = visits
+        self.assertAlmostEqual(float(visit["charge_end_soc"]), .35, places=5)
+        self.assertGreater(float(visit["accepted_kwh"]), 7)
+        self.assertAlmostEqual(float(visit["payment_yen"]), 10 * float(visit["billed_kwh"]))
+        self.assertAlmostEqual(cost, 10 * float(visit["planned_kwh"]), delta=0.01)
+
     def test_invalid_rates(self):
         for key, value in (("EV_ACTION_YEN_PER_SECOND", "-1"),
                            ("EV_ACTION_TERMINAL_SOC", "1.1"),

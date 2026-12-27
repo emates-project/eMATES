@@ -298,35 +298,52 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
         // Replay the fixed path for each quantity with no new route search or draw.
         std::vector<ChargingRouteTrial> checked;
         checked.reserve(plans.size());
-        const auto best = choose(plans, policy.valuePerSecond, [&](Plan& plan) {
+        const auto unavailable = std::numeric_limits<double>::infinity();
+        const bool actions = gv.getFlag("FLAG_COMPARE_CHARGING_ACTIONS");
+        // 行動の比較時には数量の比較にも同じ時間価値と終端不足費用を使う。
+        // Rank quantities with the same time and terminal values as the final actions.
+        const charging_action::Rates rates {
+            gv.getNumeric("EV_ACTION_YEN_PER_SECOND"),
+            gv.getNumeric("EV_ACTION_SHORTFALL_YEN_PER_KWH"), 0
+        };
+        const double finalJ = state.budget.capacityJ * gv.getNumeric("EV_ACTION_TERMINAL_SOC");
+        const auto best = chooseByCost(plans, [&](Plan& plan) {
             ChargingRouteTrial test;
             const Section* failed = nullptr;
             if (_checkRouteEnergy(route, first, target, gates, failed, &test, plan.targetJ)
                 != ChargingRouteTrial::Status::Valid)
-                return false;
+                return unavailable;
             plan.laterJ = std::max(0.0, state.budget.capacityJ * policy.finalSOC - test.terminalEnergyJ);
             plan.laterPaymentYen = plan.laterJ / kWh * policy.laterPricePerKWh;
+            const double elapsed = (test.terminalTimeMs - AppMates::getTimeManager().time()) / 1000.;
+            double score = actions
+                ? rates.total(plan.paymentYen, elapsed, 0, plan.laterPaymentYen, 0,
+                              std::max(0., finalJ - test.terminalEnergyJ - plan.laterJ))
+                : plan.totalYen(policy.valuePerSecond);
             if (test.external.boundary)
             {
                 // 明示された域外行程があれば一律の次回単価と重ねない。
                 // Explicit continuations replace the flat later-price assumption.
-                double best = std::numeric_limits<double>::infinity();
+                score = unavailable;
                 for (const auto& next : test.external.plans)
                 {
                     if (!next.feasible()) continue;
                     const double seconds = next.travelSeconds + next.waitSeconds + next.serviceSeconds;
-                    const double cost = next.costYen + seconds * policy.valuePerSecond;
-                    if (!(cost < best)) continue;
-                    best = cost;
+                    const double cost = actions
+                        ? rates.total(plan.paymentYen, elapsed, 0, next.costYen, seconds, next.shortfallJ)
+                        : plan.paymentYen + next.costYen
+                            + (plan.serviceSeconds + seconds) * policy.valuePerSecond;
+                    if (!(cost < score)) continue;
+                    score = cost;
                     plan.laterJ = next.chargeJ;
                     plan.laterPaymentYen = next.costYen;
                     plan.laterSeconds = seconds;
                 }
-                if (!std::isfinite(best)) return false;
             }
+            if (!std::isfinite(score) || score >= charging_choice::maxCost) return unavailable;
             test.visit.quantity = plan;
             checked.push_back(std::move(test));
-            return true;
+            return score;
         });
         trial->visit.quantity = best;
         if (!best.feasible) return ChargingRouteTrial::Status::Unavailable;

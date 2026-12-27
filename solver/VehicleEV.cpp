@@ -312,7 +312,7 @@ bool VehicleEV::canKeepChargingRoute(
 
 bool VehicleEV::_canKeepPlan(
     const Route& active, int pos, const Intersection* target, const Intersection* rear,
-    const Intersection* front, ChargingRouteTrial* failure) const
+    const Intersection* front, ChargingRouteTrial* failure, double fixedTargetJ) const
 {
     const auto& path = active.intersections();
     if (!rear || !front || !active.isValid() || pos < 0
@@ -362,7 +362,7 @@ bool VehicleEV::_canKeepPlan(
         return false;
     }
     const Section* section = nullptr;
-    const auto status = _checkRouteEnergy(active, pos, target, gates, section);
+    const auto status = _checkRouteEnergy(active, pos, target, gates, section, nullptr, fixedTargetJ);
     if (failure && status != ChargingRouteTrial::Status::Valid)
     {
         failure->status = status;
@@ -561,7 +561,8 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
         else if (_deferred
             ? !_canKeepPlan(_deferred->plan.route,
                 _globalRoute.lastPassedIntersectionIndex() - _deferred->initialPosition,
-                target, rear, front, nullptr)
+                target, rear, front, nullptr, _deferred->plan.visit.quantity.enabled
+                    ? _deferred->plan.visit.quantity.targetJ : -1)
             : !canKeepChargingRoute(rear, front))
         {
             _chargingSchedule.request(Schedule::Infeasible, now);
