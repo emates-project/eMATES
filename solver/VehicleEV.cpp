@@ -4,6 +4,7 @@
  * ****************************************************************** */
 #include "CSNodeBase.hpp"
 #include "CSNodeFast.hpp"
+#include "EVRouteForecast.hpp"
 #include "RoadMap.hpp"
 #include "Section.hpp"
 #include "VehicleEV.hpp"
@@ -292,8 +293,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     std::vector<double> passCosts;
     const double travelled = _location.section() == rear->nextSection(front)
         ? _location.distanceFromInflowBorder() : 0;
+    RouterBase::TrialDraws draws;
     const Route route = router->searchTrial(
-        rear, front, gates, costs, travelled, target, &passes, &passCosts);
+        rear, front, gates, costs, travelled, target, &passes, &passCosts, &draws);
     const auto& path = route.intersections();
     // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
     // No detailed diagnosis is available for a generic search failure.
@@ -311,6 +313,23 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
         return result;
     }
     result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection);
+    if (result.status == ChargingRouteTrial::Status::BatteryInfeasible
+        && station && target != gates.back())
+    {
+        const auto* firstFailure = result.failedSection;
+        // 追加の道路抽選で他の候補や車両の乱数列を変えない。
+        // Keep any extra road draws local to this one candidate.
+        RandomNumberGenerator extra;
+        extra.setEngine(new auto(samples.engine()));
+        _prepareRouter(router);
+        router->setRandomNumberGenerator(&extra);
+        EVRouteForecast(*this, target, gates).findAlternative(
+            *router, draws, rear, target, result);
+        cout << "charging route trial veh " << id() << " CS " << target->id()
+             << " first_path=battery_infeasible section=" << firstFailure->id()
+             << " alternatives=" << result.alternativeResult() << endl;
+        return result;
+    }
     if (!result.valid())
     {
         return result;
@@ -420,6 +439,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     RouterBase* router = manager.assignRouter();
     double bestCost = MAX_COST;
     using Status = ChargingRouteTrial::Status;
+    using Scope = ChargingRouteTrial::Alternatives;
     bool energyOnly = true;
     best.status = Status::Unavailable;
     for (const auto* cs : candidates)
@@ -428,6 +448,11 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         CSCost costs(MAX_COST);
         if (!trial.valid())
         {
+            if (!best.valid() && (trial.alternatives == Scope::Incomplete
+                                  || best.alternatives == Scope::NotTried))
+            {
+                best.alternatives = trial.alternatives;
+            }
             // 他の候補の電力量不足で予測欠損や経路異常を上書きしない。
             // Preserve the first non-energy rejection if no candidate succeeds.
             if (!best.valid() && energyOnly)

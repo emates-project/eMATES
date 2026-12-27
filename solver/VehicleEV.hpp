@@ -286,6 +286,11 @@ public:
     // 全候補と現経路が電力量だけで棄却された場合に限る。
     // True only for energy rejection of every candidate and the active route.
     bool energyOnlyFailure {false};
+    // 当初経路の判定と、候補全体の探索状況を分ける。
+    // A rejected path is not proof that its destination is unreachable.
+    enum class Alternatives { NotTried, Found, Exhausted, Incomplete };
+    Alternatives alternatives {Alternatives::NotTried};
+    const char* alternativeResult() const;
     const Intersection* target {nullptr};
     std::vector<const Intersection*> gates;
     Route route;
