@@ -1,4 +1,4 @@
-"""Check charging feasibility, alternative routes and failed plans (#250, #56, #57, #296)."""
+"""Check charging feasibility, alternative routes and failed plans (#250, #56–58, #296)."""
 
 import csv
 import os
@@ -26,6 +26,18 @@ def station_geometry(write, goal_x):
     write("mapPosition", "0,0,0,0", "1,1700,0,0", "2,1800,0,0", "21,1800,100,0",
           "19,1900,100,0", "22,2000,100,0", "3,2000,0,0", f"10,{goal_x},0,0")
     write("unsignalizedIntersection", "1", "2", "21", "19", "22", "3")
+
+
+def station_trip(write, goal_x=2600, on_route=False, station="19,2,60"):
+    # Low SoC at 1, then either 2-3 or a 200 m detour via 2-21-19-22-3.
+    # Removing 2-3 makes service and pass-through share the same road.
+    junctions = (("2,1111,1,21", "3,1111,22,10") if on_route else
+                 ("2,111111,1,3,21", "3,111111,2,10,22"))
+    write("network", *junctions, "0,11,1", "1,1111,0,2", "21,1111,2,19",
+          "19,1111,21,22", "22,1111,19,3", "10,11,3")
+    station_geometry(write, goal_x)
+    write("fixedGenerateTable", "1000,0,10,8-1,0")
+    write("csList", station)
 
 
 def two_roads(write, weights, *, station=False, shared_approach=False):
@@ -111,15 +123,7 @@ class ChargingFeasibilityTest(ChargingCase):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             write = prepare_case(case, 0.4, *settings)
-            # Low SoC at 1, then either 2-3 or a 200 m detour via 2-21-19-22-3.
-            # Removing 2-3 makes service and pass-through share the same road.
-            junctions = (("2,1111,1,21", "3,1111,22,10") if on_route else
-                         ("2,111111,1,3,21", "3,111111,2,10,22"))
-            write("network", *junctions, "0,11,1", "1,1111,0,2", "21,1111,2,19",
-                  "19,1111,21,22", "22,1111,19,3", "10,11,3")
-            station_geometry(write, goal_x)
-            write("fixedGenerateTable", "1000,0,10,8-1,0")
-            write("csList", station)
+            station_trip(write, goal_x, on_route, station)
             if limits:
                 write("speedLimit", *limits)
             if weights:
@@ -247,6 +251,37 @@ class ChargingFeasibilityTest(ChargingCase):
         self.check_trip(limits=limits, station="19,2,60,AUTO,0,0,BATTERY,0.12")
         self.check_trip(limits=limits, station="19,2,60,AUTO,0,0,AC,0.12", infeasible=True)
 
+    def test_recheck_at_actual_departure(self):
+        # Entry to 3-10 is predicted at 159.164 s before service, then at
+        # 160.542 s with the real departure time and the full 19-22 section.
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            station_trip(prepare_case(case, 0.4))
+            (control,), _ = self.check_run(case, 250000)
+            self.assertEqual((control["status"], control["actual_exit"]), ("exited", "000010"))
+            trip, = rows(case / "result" / "vehicleTrip.txt")
+            self.assertEqual(trip[16], "000019")
+            departure = trip[7]
+            self.assertGreater(int(departure), int(trip[6]))
+
+        for strict in (False, True):
+            with self.subTest(strict=strict), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 0.4, f"FLAG_STRICT_ROUTING={str(strict).lower()}")
+                station_trip(write)
+                write("speedLimit", "160000,1200000,3,10,3")
+                (obs,), log = self.check_run(case, 200000, strict=strict)
+                self.assertEqual(obs["status"], "routing_failed", obs)
+                self.assertEqual(obs["recorded_ms"], departure)
+                self.assertEqual((obs["final_goal"], obs["actual_exit"]), ("000010", ""))
+                self.assertEqual(obs["goal_changes"], "0")
+                self.assertEqual(log.count("entered CS Veh:"), 1)
+                failure = re.search(r"no feasible charging plan: vehicle=\d+ "
+                                    r"reason=battery_infeasible remaining_j=([\d.e+-]+) "
+                                    r"section=000003000010", log)
+                self.assertIsNotNone(failure)
+                self.assertAlmostEqual(float(failure[1]), 0.4 * 3600000 * 0.8, delta=1)
+
     def test_invalid_reserve(self):
         for value in ("-0.01", "1.01", "nan", "inf", "2%", "invalid", "", "0=2"):
             with self.subTest(value=value):
@@ -263,6 +298,32 @@ class ChargingFeasibilityTest(ChargingCase):
 
 
 class ChargingAlternativesTest(ChargingCase):
+    def test_detour_after_service(self):
+        # 3-6 still fits at the last pre-charge check. By departure its
+        # predicted entry falls under the limit. Only 3-4-5-6 can finish.
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            write = prepare_case(case, 0.44)
+            write("network", "0,11,1", "1,1111,0,2", "2,111111,1,3,21", "21,1111,2,19",
+                  "19,1111,21,22", "22,1111,19,3", "3,11111111,2,4,6,22", "4,1111,3,5",
+                  "5,1111,4,6", "6,111111,3,5,10", "10,11,6")
+            write("mapPosition", "0,0,0,0", "1,1700,0,0", "2,1800,0,0", "21,1800,100,0",
+                  "19,1900,100,0", "22,2000,100,0", "3,2000,0,0", "4,2000,-200,0",
+                  "5,2600,-200,0", "6,2600,0,0", "10,2700,0,0")
+            write("unsignalizedIntersection", "1", "2", "21", "19", "22", "3", "4", "5", "6")
+            write("fixedGenerateTable", "1000,0,10,8-1,0")
+            write("csList", "19,2,60")
+            write("speedLimit", "161300,1200000,3,6,3")
+            write("vehicleRoutingParam", "1,0,0,0,0,0,0")
+            (obs,), log = self.check_run(case, 300000)
+            self.assertEqual((obs["status"], obs["actual_exit"]), ("exited", "000010"))
+            self.assertEqual(obs["goal_changes"], "0")
+            self.assertEqual(obs["prohibited_entries"], "0")
+            self.assertEqual(log.count("entered CS Veh:"), 1)
+            trip, = rows(case / "result" / "vehicleTrip.txt")
+            self.assertEqual(trip[16], "000019")
+            self.assertTrue(3200 < float(trip[15]) < 3300, trip)  # 2.9 km without detour
+
     def test_two_roads(self):
         # With no stations, only the slower 600 m road fits the EV budget.
         # A conventional vehicle follows through the same fork in both cases.

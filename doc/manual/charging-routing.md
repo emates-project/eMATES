@@ -114,6 +114,10 @@ Before ranking or sampling, station selection checks each direct or charging pla
 
 The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
 
+急速CSの出庫直前に、実際の充電後残量と出庫時刻で残りの経路を再評価します。最初の単路は全長を走るものとし、入庫前の走行距離を差し引きません。元の経路が使えない場合は、出庫方向と残りの必須経由地を保って終点までの代替経路を探します。利用できる経路がない場合は、下記の失敗時の処理を適用します。
+
+Immediately before leaving a fast station, the EV checks the remaining route using the energy actually stored and the departure time. It counts the full first outgoing section. If the planned route fails, it searches for another path to the same destination with the same exit direction and remaining mandatory stops. If no path works, the failure rules below apply.
+
 充電候補の最初の経路が予測電力量不足で棄却された場合、同じ急速CSを経由する別経路を探索します。終点への直行を比較する方式では直行案も再探索します。走行済みの距離、必須経由地、進入規制、通過費用を考慮し、給電後も終点まで確認します。元の重みで評価し、1施設につき1候補を比較・抽選します。
 
 If the initial route via a fast station fails its energy check, the solver tries another route via that station. Strategies that consider direct travel also retry the direct trip. The search accounts for distance already travelled, mandatory waypoints, access restrictions and through costs, and checks the remaining trip after charging. The original road weights apply. Each station contributes at most one candidate for ranking or sampling.

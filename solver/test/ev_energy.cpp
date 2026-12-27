@@ -1,6 +1,7 @@
 #include "charging_fixture.hpp"
 #include "../CSNodeNormal.hpp"
 #include "../EVRouteLabels.hpp"
+#include "../EVRouteForecast.hpp"
 #include "../VehicleEVEnergy.hpp"
 #include <algorithm>
 #include <limits>
@@ -65,6 +66,25 @@ namespace
         ev_energy::RouteBudget missing {k, 2 * k, 0};
         check.expect(!missing.consume(std::numeric_limits<double>::quiet_NaN()),
                      "unknown demand is not zero");
+
+        // Actual delivery decides whether a 12 kWh leg preserves a 3 kWh reserve.
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        auto& gv = AppMates::getGVManager();
+        const double saved = gv.getNumeric("EV_ROUTING_RESERVE_SOC");
+        gv.resetNumeric("EV_ROUTING_RESERVE_SOC", 0.1);
+        const std::vector<const Intersection*> gates {&station};
+        for (int received : {5, 4})
+        {
+            EV car;
+            car.prepare(station, 30, 10);
+            car.addBatteryRemain(received * k);
+            auto state = EVRouteForecast(car, nullptr, gates).initial();
+            check.near(state.budget.reserveJ, 3 * k, "departure reserve");
+            check.expect(state.budget.consume(12 * k) == (received == 5),
+                         "use delivered energy at departure");
+        }
+        gv.resetNumeric("EV_ROUTING_RESERVE_SOC", saved);
     }
 
     using Labels = ev_energy::RouteLabels<int>;

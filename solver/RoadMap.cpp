@@ -277,15 +277,17 @@ void RoadMap::queueInfeasibleTrip(VehicleEV* vehicle)
 
 void RoadMap::retireInfeasibleTrips()
 {
-    // 交差点からの流出時に判定済み。次の単路には登録していない。
-    // The decision occurs on leaving the junction, before next-lane registration.
+    // 出庫を断念した車は構内、それ以外は位置更新前の交差点車線にいる。
+    // A cancelled departure still occupies its station lane. Other failures
+    // have advanced the location but still belong to the previous lane.
     for (auto* vehicle : _infeasibleTrips)
     {
         if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
         {
             VehicleTripWriter::writeUnfinishedTrip(vehicle);
         }
-        removeStoppedEV(vehicle, vehicle->location()->prevLane());
+        const auto* location = vehicle->location();
+        removeStoppedEV(vehicle, location->intersection() ? location->lane() : location->prevLane());
     }
     _isolatedTripCount += _infeasibleTrips.size();
     _infeasibleTrips.clear();
