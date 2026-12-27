@@ -16,6 +16,24 @@ using namespace amu::geometry;
 using namespace amu::math;
 using LP = LanePosition;
 
+namespace
+{
+    // 平面上で求めた交点を、標高に依存しない車線上の距離に戻す。
+    // Convert the XY projection to arc length on the actual 3D lane.
+    bool projectedDistance(const Lane* lane, const AmuLineSegment& line,
+                           double& distance)
+    {
+        auto flat = lane->lineSegment()->z0();
+        AmuPoint point;
+        if (!(flat.length() > 0) || !flat.createIntersectionPoint(&line, &point))
+        {
+            return false;
+        }
+        distance = flat.pointBegin().distance(point) * (lane->length() / flat.length());
+        return distance >= 0 && distance < lane->length();
+    }
+}
+
 //==============================================================================
 LaneInSection::LaneInSection(
     const std::string& id, const Connector* ptBegin, const Connector* ptEnd,
@@ -104,35 +122,14 @@ void LaneInSection::getSideLaneDistance(
 
     // 横レーンの取得
     // Get side lane
-    AmuPoint crsPoint;
-    if (direction == LP::Left)
+    const auto& neighbors = direction == LP::Left ? _leftLanes : _rightLanes;
+    for (const auto& candidate : neighbors)
     {
-        for (auto itr : _leftLanes)
+        if (candidate.first.includes(originDistance)
+            && projectedDistance(candidate.second, searchLine, *result_distance))
         {
-            if (itr.first.includes(originDistance)
-                && itr.second->lineSegment()->z0().createIntersectionPoint(
-                    &searchLine, &crsPoint))
-            {
-                *result_sideLane = itr.second;
-                *result_distance
-                    = itr.second->beginConnector()->point().distance(crsPoint);
-                return;
-            }
-        }
-    }
-    else
-    {
-        for (auto itr : _rightLanes)
-        {
-            if (itr.first.includes(originDistance)
-                && itr.second->lineSegment()->z0().createIntersectionPoint(
-                    &searchLine, &crsPoint))
-            {
-                *result_sideLane = itr.second;
-                *result_distance
-                    = itr.second->beginConnector()->point().distance(crsPoint);
-                return;
-            }
+            *result_sideLane = candidate.second;
+            return;
         }
     }
 }
@@ -160,16 +157,9 @@ double LaneInSection::lengthOnSideLane(
 
     // 横レーンの取得
     // Get side lane
-    AmuPoint crsPoint;
-    if (sideLane->lineSegment()->z0().createIntersectionPoint(
-            &searchLine, &crsPoint))
-    {
-        return sideLane->beginConnector()->point().distance(crsPoint);
-    }
-    else
-    {
-        return originDistance;
-    }
+    double distance;
+    return projectedDistance(sideLane, searchLine, distance)
+        ? distance : originDistance;
 }
 
 //==============================================================================

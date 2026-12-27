@@ -59,8 +59,11 @@ void VehicleLaneChangeActor::act()
 //======================================================================
 void VehicleLaneChangeActor::_startLaneChange()
 {
-    if (!(_behavior->laneTo()))
+    const Lane* nextLane = _behavior->laneTo();
+    if (!nextLane || !(_behavior->distanceTo() >= 0
+                       && _behavior->distanceTo() < nextLane->length()))
     {
+        _decision->setIsLaneChangeExecutable(false);
         return;
     }
 
@@ -74,20 +77,13 @@ void VehicleLaneChangeActor::_startLaneChange()
         _errorRemaining = _vehicle->location()->section()->laneWidth();
     }
 
-    /*
-     * 車線の更新
-     *   この後の処理でnextLaneが必要であるためひとまず登録する．
-     *   実際には Vehicle::proact() でローカル経路を再探索する
-     *
-     * Update lane
-     *   Since nextLane is necessary for the processing after this,
-     *   it is registered tentatively. Actually, local-reroute
-     *   in Vehicle::proact() .
-     */
-    const Lane* nextLane = _behavior->laneTo();
     _location->setLane(nextLane);
-    _location->setNextLane(nextLane->nextStraightLane());
     _location->setDistance(_behavior->distanceTo());
+
+    // 新しい所属車線から postact で交差点内の進路と転回方向を更新する。
+    // Rebuild the connector and turn from the actual lane in postact.
+    _location->setNextLane(nullptr);
+    const_cast<VehicleActor*>(_vehicle->actor())->setRequiresLocalReroute(true);
 
     // 車線変更に使用した変数のクリア
     // Clear variables used for lane-change

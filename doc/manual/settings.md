@@ -222,7 +222,7 @@ Body dimensions and acceleration limits describe the built-in types. Check `vehi
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転回時の対向車との許容ギャップ [s] | Accepted gap to oncoming vehicles when turning [s] |
 | `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 車線変更を判断する距離の閾値 [m] | Lane change distance threshold [m] |
-| `ERROR_VELOCITY` | Numeric | `10.0` | 車線変更判断での速度誤差 [km/h] | Speed error in lane change decisions [km/h] |
+| `ERROR_VELOCITY` | Numeric | `10.0` | 車線変更中に目標車線の中心へ近づく横方向速度 [km/h] | Lateral speed toward the target lane center during a lane change [km/h] |
 | `STRICT_COLLISION_CHECK` | Flag | `true` | 交差点内の交錯を厳密に判定 | Apply strict conflict checks at intersections |
 | `VEHICLE_VELOCITY_HISTORY_RECORD` | Flag | `true` | 速度比の履歴を保持 | Keep a speed ratio history |
 | `VEHICLE_VELOCITY_HISTORY_SIZE` | Numeric | `180` | 保持する速度比の標本数。正の整数 | Speed ratio history capacity in samples, positive integer |

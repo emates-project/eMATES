@@ -574,6 +574,8 @@ if(BUILD_MATES_CALC)
               $<TARGET_FILE:advmates-calc> NaturalBranch)
     set_tests_properties(unintended-terminal terminal-branch
       PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    add_solver_scenario(lane-boundary)
+    set_tests_properties(lane-boundary PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(station-flow)
     add_solver_scenario(charging-routes)
     add_solver_scenario(ev-wltc)

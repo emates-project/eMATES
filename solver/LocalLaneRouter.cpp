@@ -15,6 +15,7 @@
 #include "RelativeDirection.hpp"
 #include "ObjectInLane.hpp"
 #include "Vehicle.hpp"
+#include "VehicleDecision.hpp"
 #include "VehicleLocation.hpp"
 #include "Signal.hpp"
 #include "RandomNumberGenerator.hpp"
@@ -153,7 +154,12 @@ void LocalLaneRouter::localReroute(
      * Calculate the utilities of the candidate lanes and decide target lane to
      * change to
      */
-    decideTargetLane(section, lane, distance);
+    // 横移動中も交差点内の経路は更新するが、横移動の向きは完了まで保つ。
+    // Refresh the path through the junction without changing an active shift.
+    if (!_vehicle->decision()->isLaneChangeActive())
+    {
+        decideTargetLane(section, lane, distance);
+    }
 }
 
 //==============================================================================
