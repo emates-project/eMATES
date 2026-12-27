@@ -6,19 +6,17 @@
  * @file IntersectionPropertyReader.cpp
  */
 #include "IntersectionPropertyReader.hpp"
+#include "VehicleTypeInput.hpp"
 #include "../AppMates.hpp"
 #include "../Config.hpp"
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../RoadMap.hpp"
-#include "../VehicleType.hpp"
 #include <cassert>
 #include <AmuConverter.hpp>
-#include <AmuStringOperator.hpp>
 
 using namespace std;
 using namespace amu::converter;
-using namespace amu::string_operator;
 
 //==============================================================================
 bool IntersectionPropertyReader::setTrafficControl()
@@ -40,53 +38,16 @@ bool IntersectionPropertyReader::setTrafficControl()
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    VehicleRuleInput row(fname);
+    while (row.next(fin))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        if (!row.readTrafficControl(3)) continue;
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() < 5 && (tokens[3] != "+" && tokens[3] != "-"))
-        {
-            cerr << "WARNING: invalid traffic control file format - " << line
-                 << endl;
-            continue;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        bool   allowListMode = true;
-        string fromInterId   = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
-        string viaInterId    = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
-        string toInterId     = formatId(tokens[2], NUM_FIGURE_FOR_INTERSECTION);
-        /*
-         * tokens[3]が'+'なら許可リスト， '-'なら禁止リストに登録
-         *
-         * If tokens[3] is '+', add vehicle types to allow list,
-         * and if '-', add vehicle types to deny list. 
-         */
-        if (tokens[3] == "+")
-        {
-            allowListMode = true;
-        }
-        else if (tokens[3] == "-")
-        {
-            allowListMode = false;
-        }
-        else
-        {
-            cerr << "WARNING: read traffic control - "
-                 << "The 3rd column must be \"+\" or \"-\" in line:" << endl
-                 << line << endl;
-            continue;
-        }
+        const auto& tokens = row.fields;
+        const bool allowListMode = tokens[3] == "+";
+        const string fromInterId = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
+        const string viaInterId = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
+        const string toInterId = formatId(tokens[2], NUM_FIGURE_FOR_INTERSECTION);
 
         Intersection* from = _roadMap->intersection(fromInterId);
         if (!from)
@@ -113,22 +74,15 @@ bool IntersectionPropertyReader::setTrafficControl()
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        if (allowListMode)
+        for (const auto& type : row.types)
         {
-            // 車種を交差点の許可リストに登録
-            // Add vehicle types to the allow list of the intersection
-            for (unsigned int i = 4; i < tokens.size(); i++)
+            if (allowListMode)
             {
-                via->addAllowedVehicleType(from, to, VehicleType(tokens[i]));
+                via->addAllowedVehicleType(from, to, type);
             }
-        }
-        else
-        {
-            // 車種を交差点を禁止リストに登録
-            // Add vehicle types to the deny list of the intersection
-            for (unsigned int i = 4; i < tokens.size(); i++)
+            else
             {
-                via->addDeniedVehicleType(from, to, VehicleType(tokens[i]));
+                via->addDeniedVehicleType(from, to, type);
             }
         }
     }

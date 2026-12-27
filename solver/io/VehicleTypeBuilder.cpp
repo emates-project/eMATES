@@ -6,6 +6,7 @@
  * @file VehicleTypeBuilder.cpp
  */
 #include "VehicleTypeBuilder.hpp"
+#include "VehicleTypeInput.hpp"
 #include "../AppMates.hpp"
 #include "../CustomMessage.hpp"
 #include "../EVDrivetrain.hpp"
@@ -30,30 +31,6 @@ using namespace amu::string_operator;
 //======================================================================
 namespace
 {
-    // 現行の category-model と旧形式（末尾1桁がモデル）を検査する。
-    // Validate category-model and the legacy compact ID before construction.
-    bool readFamilyType(const string& token, string& id, VehicleType& type)
-    {
-        istringstream input(token);
-        if (!(input >> id) || !(input >> ws).eof()) return false;
-        const size_t sep = id.find('-');
-        const bool compact = sep == string::npos;
-        const string category = compact
-            ? (id == "0" ? "0" : id.substr(0, id.size() - 1)) : id.substr(0, sep);
-        const string model = id.substr(compact ? id.size() - 1 : sep + 1);
-        auto number = [](const string& text, unsigned int& result) {
-            istringstream field(text);
-            return text.find_first_not_of("0123456789") == string::npos
-                && (field >> result) && field.eof();
-        };
-        unsigned int code, modelId;
-        if (!number(category, code) || !number(model, modelId)) return false;
-        auto kind = static_cast<VehicleCategory>(code);
-        if (!VehicleType::isValidCategory(kind)) return false;
-        type = VehicleType(kind, modelId);
-        return true;
-    }
-
     bool readCapacityJ(istream& row, double& capacityJ)
     {
         double kWh;
