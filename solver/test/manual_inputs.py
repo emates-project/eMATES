@@ -23,7 +23,7 @@ def input_defaults(root):
     for key, expression in entries:
         # manual-settings checks these behavioral strings and their defaults.
         # They are not filenames, even though GVManager stores both as strings.
-        settings = {"CS_SELECTION_RULE"}
+        settings = {"CS_SELECTION_RULE", "EV_EXTERNAL_CS_PURPOSE"}
         if key in settings or key.startswith(("RESULT_", "LOG_", "CS_SEARCH_STRATEGY_")):
             continue
         if expression in paths:
