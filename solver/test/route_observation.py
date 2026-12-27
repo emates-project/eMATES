@@ -107,13 +107,51 @@ class RouteObservationTest(RoutingTestCase):
 
     def test_stranded_ev(self):
         # A tiny battery forces depletion before the first intersection.
-        result, summary = self.compare_outputs(
-            vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=0.0001, duration_ms=10000)
+        ev = dict(vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=0.0001)
+        result, summary = self.compare_outputs(**ev, duration_ms=10000)
         self.assertEqual(summary["status"], "stranded")
         self.assertEqual(summary["actual_exit"], "")
         event, = result.events
         self.assertEqual(event["event"], "stranded")
         self.assertEqual(event["reason"], "battery_depleted")
+        self.assertEqual(summary["recorded_ms"], event["time_ms"])
+        self.assertLess(int(event["time_ms"]), 10000)
+        row = result.trip_bytes.decode().strip().split(",")
+        self.assertEqual(len(row), 8)
+        self.assertEqual(row[3], "******")
+        self.assertEqual(int(row[2]) + int(row[4]), int(event["time_ms"]))
+        # No extra simulation step is required to retire a depleted EV.
+        for offset in (-100, 0, 100):
+            end = int(event["time_ms"]) + offset
+            stopped = simulate(EXE, **ev, observe=True, duration_ms=end)
+            record, = stopped.observations
+            if offset < 0:
+                self.assertEqual(record["status"], "unfinished")
+                self.assertEqual(stopped.events, [])
+            else:
+                self.assertEqual(stopped.observations, result.observations)
+                self.assertEqual(stopped.events, result.events)
+                self.assertEqual(stopped.trip_bytes, result.trip_bytes)
+
+    def test_simultaneous_depletion(self):
+        # Two independent approaches, each with less than one step of auxiliary energy.
+        result = simulate(
+            EXE, vehicles=("1000,1,2,8-1,0", "1000,2,1,8-1,0", "5000,1,2,2-1,0"),
+            ev_capacity_kwh=.0001, auxiliary=("8-1,10000",), threads=2,
+            observe=True, init=("FLAG_OUTPUT_EV_AUXILIARY=true",), duration_ms=120000)
+        self.assertCountEqual([o["status"] for o in result.observations],
+                              ["stranded", "stranded", "exited"])
+        self.assertEqual(len(result.trips), 3)
+        ids = [trip.vehicle for trip in result.trips if trip.end_ms is None]
+        self.assertEqual(len(set(ids)), 2)
+        summaries = [o for o in result.observations if o["status"] == "stranded"]
+        for records in (summaries, result.events, result.auxiliary):
+            self.assertCountEqual([r["vehicle_id"] for r in records], ids)
+        times = {int(e["time_ms"]) for e in result.events}
+        self.assertEqual(len(times), 1)
+        self.assertLess(max(times), 5000)
+        self.assertTrue(all(e["reason"] == "battery_depleted" for e in result.events))
+        self.assertEqual({int(r["recorded_ms"]) for r in summaries + result.auxiliary}, times)
 
     def test_ev_at_and_before_exit(self):
         # The last detector crossing alone does not prove removal at an OD node.
