@@ -252,6 +252,37 @@ Run `ctest -R '^(unintended-terminal|terminal-branch)$' --output-on-failure` in 
 
 `local-rerouting` compares periodic requests and executed searches for both vehicle classes with insertion at 1 or 5 s and steps of 100 or 200 ms. `station-flow` checks that waiting and charging EVs neither request nor execute a local search at 10 s boundaries. In the Data1 counter test for 1→3, both classes exit at 24,000 ms with identical trip records for each vehicle type with and without detectors.
 
+### A* の状態初期化 / A* state reset
+
+`astar-reset` は Data1、Data3 の通常・階層 A* を同じ探索器で繰り返し使い、単路内、複数単路、到達不能、失敗後の再利用で、経路、費用、初期化後の全状態を照合する。Data3 の直進4単路だけを取り出した全域探索と、シード823で順序を変えた状態配列の試験も行う。階層伝播だけで変更された状態は `astar-queue` で検査する。
+
+`astar-reset` reuses each base and hierarchical A* router on Data1 and Data3 for a single section, a longer trip, a failure, then another trip. It checks path, cost and clean state. It also scans a four-section directed corridor extracted from Data3 and exercises shuffled states with seed 823. `astar-queue` covers labels changed by hierarchy propagation alone.
+
+```sh
+cmake --build build --target astar-reset-driver astar-queue-test
+python3 -B solver/test/astar_reset.py build/solver/astar-reset-driver --benchmark
+```
+
+旧版と比較するには、別の作業ツリーの `solver/test` に同じ `astar_reset_driver.cpp` を置き、`solver/CMakeLists.txt` に既存の `add_solver_scenario(speed-limits)` と並べて `add_solver_scenario(astar-reset)` を記載する。両方を novis Release・BUILD_TESTING=ON でビルドし、上のコマンドに `--reference /path/to/old/astar-reset-driver` を追加する。各経路の全ノードIDと17桁の費用を比較する。
+
+For a baseline, copy the same `astar_reset_driver.cpp` into `solver/test` in a separate older checkout. Add `add_solver_scenario(astar-reset)` alongside `add_solver_scenario(speed-limits)` in its `solver/CMakeLists.txt`. Build both with novis Release and BUILD_TESTING=ON and append `--reference /path/to/old/astar-reset-driver` to compare every path ID and the costs at 17-digit precision.
+
+GCC 9.3、1スレッド、a14af39 → 変更後。実経路は1組1,000回、状態配列は1組6回、各7組の中央値を3実行で再度中央値にした。状態配列はキューへの登録と初期化のみ。常駐メモリは Linux のプロセス単位の最大値。処理時間は環境依存で、CTest の合否には使わない。
+
+GCC 9.3, one thread, a14af39 → revised. Medians across three runs, each reporting the median of seven batches of 1,000 searches or six synthetic sweeps. Synthetic totals cover queue insertion and reset only. Memory is process peak RSS on Linux. Timings vary by machine and do not gate CTest.
+
+| 条件 / Case | 変更数 / Total states touched | 初期化 / Reset µs | 合計 / Total µs | Peak KiB |
+|---|---:|---:|---:|---:|
+| Data1 A* | 5/24 | 0.937 → 0.434 | 2.743 → 1.984 | 3272 → 3268 |
+| Data1 階層 / Hierarchy | 9/24 | 0.993 → 0.535 | 4.736 → 4.175 | 3288 → 3280 |
+| Data3 A* | 19/84 | 2.260 → 0.648 | 8.240 → 6.383 | 3632 → 3628 |
+| Data3 階層 / Hierarchy | 25/84 | 2.403 → 0.787 | 11.957 → 10.376 | 3664 → 3656 |
+| Data3 到達不能 / Unreachable | 3/84 | 2.373 → 0.449 | 3.549 → 1.599 | 3664 → 3656 |
+| 全域 / Full corridor | 4/4 | 0.520 → 0.469 | 2.270 → 2.146 | 3664 → 3656 |
+| 状態 / Synthetic 1% | 1000/100000 | 7027 → 15 | 7331 → 89 | 31096 → 31112 |
+| 状態 / Synthetic 10% | 10000/100000 | 7558 → 1183 | 10175 → 3855 | 31672 → 31844 |
+| 状態 / Synthetic 100% | 100000/100000 | 7515 → 7187 | 43183 → 36975 | 36472 → 37024 |
+
 ### キャッシュの再利用 / Route cache reuse
 
 メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。ヒット時は最下層のリンクと終端単路から費用を再計算する。

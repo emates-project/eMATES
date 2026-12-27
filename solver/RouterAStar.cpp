@@ -27,10 +27,18 @@ using Label         = RouterBase::NodeStatusBase::NodeLabel;
 //======================================================================
 RouterAStar::~RouterAStar()
 {
-    for (auto itr : _snodes)
+    _clearNodes();
+}
+
+//======================================================================
+void RouterAStar::_clearNodes()
+{
+    _touched.clear();
+    for (const auto& itr : _snodes)
     {
         delete itr.second;
     }
+    _snodes.clear();
 }
 
 //======================================================================
@@ -38,12 +46,12 @@ void RouterAStar::initialize(const RoutingNetwork* network)
 {
     // _snodesの設定
     // Set _snodes
-    _snodes.clear();
+    _clearNodes();
     const RoutingNetwork* targetNetwork = network;
 
     while (true)
     {
-        for (auto itr : targetNetwork->nodes())
+        for (const auto& itr : targetNetwork->nodes())
         {
             NodeStatus* anode = new NodeStatus(itr.second);
             _snodes.insert(make_pair(anode->id(), anode));
@@ -97,7 +105,7 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     start->setDistance(0);
     start->setCost(0);
     start->setEstimatedCost(0);
-    start->setLabel(Label::LABELED);
+    _label(start, Label::LABELED);
     nodeQueue.push(start);
     if (_recorder)
     {
@@ -333,7 +341,7 @@ void RouterAStar::_visitNode(
         // Always update
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
-        nextNode->setLabel(Label::LABELED);
+        _label(nextNode, Label::LABELED);
         pq.push(nextNode);
         break;
 
@@ -448,16 +456,23 @@ void RouterAStar::_extractSearchResult(
 //======================================================================
 void RouterAStar::_resetRouting()
 {
-    for (auto itr : _snodes)
+    auto reset = [](NodeStatus* node) {
+        node->setPrevId("-1");
+        node->setDistance(DBL_MAX);
+        node->setEstimatedDistance(DBL_MAX);
+        node->setCost(DBL_MAX);
+        node->setEstimatedCost(DBL_MAX);
+        node->setLabel(Label::UNREACHED);
+    };
+    if (_denseReset())
     {
-        itr.second->setPrevId("-1");
-        itr.second->setDistance(DBL_MAX);
-        itr.second->setEstimatedDistance(DBL_MAX);
-        itr.second->setCost(DBL_MAX);
-        itr.second->setEstimatedCost(DBL_MAX);
-        itr.second->setLabel(Label::UNREACHED);
+        for (const auto& entry : _snodes) reset(entry.second);
     }
-
+    else
+    {
+        for (auto* node : _touched) reset(node);
+    }
+    _touched.clear();
     _startNode = nullptr;
     _goalNodes.clear();
 }
