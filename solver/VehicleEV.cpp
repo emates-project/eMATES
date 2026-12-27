@@ -13,6 +13,7 @@
 #include "test/cs_benchmark.hpp"
 #endif
 #include "VehicleEVActor.hpp"
+#include "ChargingLogit.hpp"
 #include "VehicleEVBodyProperty.hpp"
 #include "VehicleEVEnergy.hpp"
 #include "RouterAStarHierarchy.hpp"
@@ -28,7 +29,7 @@ using std::endl;
 using namespace amu::converter;
 
 //==================================================
-VehicleEV::VehicleEV()
+VehicleEV::VehicleEV() : _choiceEngine(_rng.seed())
 {
     // EV用のインスタンスを使う必要がある関数は、明示的にここで初期化する
     _body.reset(new VehicleEVBodyProperty);
@@ -531,6 +532,12 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front,
     ChargingCandidates* evaluated)
 {
+    const auto& gv = AppMates::getGVManager();
+    const bool scored = callback && callback != &VehicleEV::evalByRandom;
+    const bool logit = scored && gv.getString("CS_SELECTION_RULE") == "TOP_K_LOGIT";
+    const bool keep = scored && targetCS() && gv.getFlag("FLAG_KEEP_CHARGING_TARGET");
+    ChargingCandidates local;
+    if (!evaluated && (logit || keep)) evaluated = &local;
     if (evaluated) *evaluated = ChargingCandidates();
     ChargingRouteTrial best;
     if (!callback)
@@ -646,6 +653,35 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     }
     manager.releaseRouter(router);
     if (evaluated) evaluated->compareRoadCosts(_globalRoute.goal());
+    if (keep || logit)
+    {
+        const charging_choice::Option* pick = nullptr;
+        // 再評価後も到達可能なら、順位にかかわらず目標を保持する。
+        // Retain a still-feasible commitment even if it fell outside the new top k.
+        if (keep)
+        {
+            for (const auto& option : evaluated->options)
+                if (evaluated->plans[option.index].target == targetCS())
+                {
+                    pick = &option;
+                    break;
+                }
+        }
+        charging_choice::Options choices;
+        if (!pick && logit)
+        {
+            const auto k = static_cast<std::size_t>(gv.getNumeric("CS_LOGIT_K"));
+            choices = charging_choice::finalists(evaluated->options, k);
+            pick = charging_choice::draw(
+                choices, k, gv.getNumeric("CS_LOGIT_TEMPERATURE"),
+                [this]() { return std::generate_canonical<double, 32>(_choiceEngine); });
+        }
+        if (pick)
+        {
+            best = evaluated->plans[pick->index];
+            bestCost = pick->cost;
+        }
+    }
     if (!best.valid())
     {
         // 現経路の接続・規制による棄却を電力量不足と混同しない。

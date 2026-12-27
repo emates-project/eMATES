@@ -8,6 +8,7 @@
 #include "Vehicle.hpp"
 #include "ChargingVisit.hpp"
 #include "ChargingChoices.hpp"
+#include <random>
 #include "EVDrivetrain.hpp"
 #include "VehicleEVAuxiliary.hpp"
 #include <vector>
@@ -396,6 +397,9 @@ protected:
 
   /// CS探索時の経路探索機準備
   void _prepareRouter(RouterBase* router);
+
+  // 経路の通行可否と別の系列 / Independent of road availability draws.
+  std::minstd_rand _choiceEngine;
 
   ChargingRouteTrial::Status _checkRouteEnergy(
       const Route& route, std::size_t first, const Intersection* target,
