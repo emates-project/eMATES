@@ -242,9 +242,38 @@ Pass cost is `extra metres × DISTANCE + extra seconds × TIME`, using columns 1
 
 ## 充電先の到達可能性 / Charging route feasibility
 
-既定では、候補の給電費用を判断時点の電池残量から求めます。`init.txt` で `FLAG_SCORE_CS_AT_ARRIVAL=true` とすると、到着時の予測残量から求めた給電秒数を `CS_TIME` で重み付けします。`FLAG_CHECK_EV_ROUTE_ENERGY=false` の場合は到着予測を作らず、判断時の残量を使います。どちらでも、残量検査を行う場合の後続区間の予測には、到着時の残量・待ち・給電を織り込みます。待ちを費用に含める戦略は `WAITING_SUM_COST` です。
+### 急速 CS での希望量 / Requested energy at a fast station
 
-By default the service cost uses battery energy at the decision time. Set `FLAG_SCORE_CS_AT_ARRIVAL=true` in `init.txt` to weight service seconds derived from predicted arrival energy by `CS_TIME`. With `FLAG_CHECK_EV_ROUTE_ENERGY=false`, arrival forecasts are skipped and scoring falls back to current energy. Whenever onward feasibility is checked, it includes arrival energy, waiting and service under either scoring rule. Only `WAITING_SUM_COST` adds waiting to the score.
+`FLAG_SELECT_CS_QUANTITY=true` で、経路上の急速 CS ごとに希望量を選びます。既定の `false` では従来の 80% 目標を使います。普通 CS の目標には影響しません。有効時は `FLAG_CHECK_EV_ROUTE_ENERGY=false` でも全区間で残量を検査し、到着時の予測残量で給電時間を計算します。
+
+Set `FLAG_SELECT_CS_QUANTITY=true` to choose an energy request at each en-route fast station. The default `false` keeps the 80% target. Normal destination charging retains its existing target. With quantity selection enabled, all legs are checked even with `FLAG_CHECK_EV_ROUTE_ENERGY=false`, and service time uses predicted arrival energy.
+
+```text
+FLAG_SELECT_CS_QUANTITY=true
+CS_QUANTITY_PRICE_PER_KWH=40
+CS_QUANTITY_LATER_PRICE_PER_KWH=20
+CS_QUANTITY_TARGET_SOC=0.8
+CS_QUANTITY_FINAL_SOC=0.56
+FLAG_OUTPUT_EV_VISITS=true
+```
+
+候補は、後続行程の途中でも予備量を守る最小量、指定した出発時 SoC までの量、終端 SoC を満たすための量です。回生で後から増える分は、その前の消費に充当できません。容量・時間・予算で制限し、ゼロと重複を除きます。各量で同じ道路経路の時刻・電池残量を再予測し、実行可能なうち支払額と給電時間の換算額の合計が最も安い案だけを施設比較に使います。同額なら少ない量を採ります。速度規制や電池効率が途中で変化する場合にも、列挙した候補間での比較です。
+
+Candidates include the minimum that covers the worst prefix of the onward trip, the configured departure SoC and the amount needed to meet final SoC. Later regeneration cannot cover an earlier climb. Apply capacity, service time and budget limits and remove duplicate and zero purchases. Replay the same road path for every amount with updated times and energy. Keep only the feasible amount with minimum payment plus time cost, preferring the smaller purchase on ties. With changing speed limits or battery efficiency, the comparison covers the enumerated quantities.
+
+`FLAG_COMPARE_CHARGING_ACTIONS=true` と併用する場合、施設内での量の比較にも `EV_ACTION_YEN_PER_SECOND` と `EV_ACTION_SHORTFALL_YEN_PER_KWH` を使います。域外の継続案ごとに終端の残量不足を評価し、現在の施設の料金と域外料金を各1回だけ計上します。明示的な域外行程がなければ、後続の補給を差し引いた不足だけを評価します。充電量の選択を単独で使うときは `CS_QUANTITY_YEN_PER_SECOND` を使います。
+
+With `FLAG_COMPARE_CHARGING_ACTIONS=true`, quantity comparisons use `EV_ACTION_YEN_PER_SECOND` and `EV_ACTION_SHORTFALL_YEN_PER_KWH` too. Compute residual shortfall separately for each external continuation, charging the local and external payments once each. Without an explicit continuation, assess only the deficit remaining after the assumed later purchase. Standalone quantity selection uses `CS_QUANTITY_YEN_PER_SECOND`.
+
+現在の施設は交流側で課金し、目的地での不足分は後続の電池側単価で評価します。明示的な域外行程があれば、その予測を後続単価の代わりに使います。50 kWh の電池で到着時 10 kWh、消費 12 kWh、予備 3 kWh、終端目標 28 kWh、損失なしで今の価格が 40 円/kWh の場合、次の単価が 20 円なら今 5 kWh と次 25 kWh で計 700 円、80 円なら今 30 kWh で計 1,200 円です。これは試験用の例です。
+
+Bill AC input at the current site. Value any terminal deficit at the later battery-side price. An explicit external continuation replaces this later-price assumption. For a synthetic 50 kWh battery with 10 kWh on arrival, 12 kWh consumption, 3 kWh reserve, 28 kWh final target, no losses and a current price of 40 JPY/kWh, a later price of 20 gives 5 kWh now plus 25 kWh later for JPY 700. At 80, buying 30 kWh now costs JPY 1,200.
+
+### 給電時間の評価 / Scoring service time
+
+希望量を選択しない既定設定では、候補の給電費用を判断時点の電池残量から求めます。`init.txt` で `FLAG_SCORE_CS_AT_ARRIVAL=true` とすると、到着時の予測残量から求めた給電秒数を `CS_TIME` で重み付けします。`FLAG_CHECK_EV_ROUTE_ENERGY=false` の場合は到着予測を作らず、判断時の残量を使います。どちらでも、残量検査を行う場合の後続区間の予測には、到着時の残量・待ち・給電を織り込みます。待ちを費用に含める戦略は `WAITING_SUM_COST` です。
+
+With quantity selection disabled, the default service cost uses battery energy at the decision time. Set `FLAG_SCORE_CS_AT_ARRIVAL=true` in `init.txt` to weight service seconds derived from predicted arrival energy by `CS_TIME`. With `FLAG_CHECK_EV_ROUTE_ENERGY=false`, arrival forecasts are skipped and scoring falls back to current energy. Whenever onward feasibility is checked, it includes arrival energy, waiting and service under either scoring rule. Only `WAITING_SUM_COST` adds waiting to the score.
 
 候補比較の再現手順と列の説明は [CS 選択の計測](../cs-benchmark.md) を参照してください。
 
@@ -258,9 +287,9 @@ CS選択では、直行・急速CS経由の各案について、現在位置か�
 
 Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.
 
-単路の旅行時間実績（未観測時は進入予定時刻の制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と80%までの給電時間を見込み、出発後の経路を確認します。
+単路の旅行時間実績（未観測時は進入予定時刻の制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と選択量（既定は80%まで）の給電時間を見込み、出発後の経路を確認します。
 
-The forecast uses steady motion, observed section travel time (or the speed limit at projected entry for an unobserved section), grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
+The forecast uses steady motion, observed section travel time (or the speed limit at projected entry for an unobserved section), grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and service to the selected target (80% by default) before evaluating the onward route.
 
 既定は上記の物理推定です。`init.txt` で `FLAG_USE_EV_LINK_ENERGY=true` にすると、直近の確定済み観測窓で同車種・同方向の消費実績を参照します。CSV 出力は不要です。探索開始時点で参照可能な旅行時間と電力量を使い、通常探索、キャッシュ経路の再評価、代替経路探索で同じ予測を使います。走行済みの部分がある最初の単路と CS 出庫時の交差点は物理推定を使います。
 

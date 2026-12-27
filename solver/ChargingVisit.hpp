@@ -6,6 +6,7 @@
 #define EMATES_CHARGING_VISIT_HPP
 
 #include "Config.hpp"
+#include "ChargingQuantity.hpp"
 
 class Intersection;
 
@@ -32,6 +33,7 @@ struct ChargingVisit
     double entrySOC;
     double finishSOC = 0;  // Stage::Charged 以降のみ有効 / Valid from Stage::Charged.
     Stage stage = Stage::Waiting;
+    charging_quantity::Session quantity;
 
     // 構内で消去される場合は消去まで、打ち切り時は観測時点まで。
     // A destination stay ends at removal. A censored stay runs through observation.

@@ -614,6 +614,15 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
     // 到着予測を給電時間の採点にも使う / Score service at predicted arrival energy.
     gv.setNewFlag("FLAG_SCORE_CS_AT_ARRIVAL", false);
+    // 急速CSでの希望給電量 / Requested battery gain at fast stations.
+    gv.setNewFlag("FLAG_SELECT_CS_QUANTITY", false);
+    gv.setNewNumeric("CS_QUANTITY_PRICE_PER_KWH", 0);
+    gv.setNewNumeric("CS_QUANTITY_LATER_PRICE_PER_KWH", 0);
+    gv.setNewNumeric("CS_QUANTITY_TARGET_SOC", 0.8);
+    gv.setNewNumeric("CS_QUANTITY_FINAL_SOC", 0);
+    gv.setNewNumeric("CS_QUANTITY_LIMIT_SECONDS", 0);
+    gv.setNewNumeric("CS_QUANTITY_BUDGET_YEN", 0);
+    gv.setNewNumeric("CS_QUANTITY_YEN_PER_SECOND", 0);
     gv.setNewFlag("FLAG_USE_EV_LINK_ENERGY", false);
     gv.setNewFlag("FLAG_USE_EV_EXTERNAL_CS", false);
     gv.setNewString("EV_EXTERNAL_CS_PURPOSE", "DEFAULT");

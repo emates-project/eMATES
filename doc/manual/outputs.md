@@ -168,6 +168,21 @@ SOCは利用可能容量に対する割合（0～1）。`entry_soc` は入庫ス
 
 SOC is a fraction of usable capacity (0–1). `entry_soc` includes driving energy through the admission step, before charging. `charge_end_soc` is the value at delivery completion. `recorded_soc` measures the trip at exit or cutoff and is repeated on each row of that trip. For compatibility, column 18 of `vehicleTrip.txt` retains the value at recording. If a run ends before admission or during charging, snapshots and timestamps for events yet to occur are blank.
 
+`FLAG_SELECT_CS_QUANTITY=true` の場合だけ、希望量のある訪問に次の 8 列を追加します。他の行では空欄です。予測と実到着時の残量に差があれば、同じ目標残量までの希望量を更新します。
+
+With `FLAG_SELECT_CS_QUANTITY=true` the file appends eight columns, blank for visits without a quantity plan. The confirmed request uses actual arrival energy and the planned departure target.
+
+```csv
+vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms,entry_soc,charge_end_soc,recorded_soc,planned_kwh,confirmed_kwh,accepted_kwh,billed_kwh,price_yen_per_kwh,payment_yen,shortfall_kwh,stop_reason
+```
+
+| 列 / Column | 内容 / Meaning |
+| --- | --- |
+| `planned_kwh`, `confirmed_kwh`, `accepted_kwh` | 予測希望量・実到着時希望量・実受入量（電池側） / Planned, confirmed and accepted battery energy |
+| `billed_kwh`, `price_yen_per_kwh`, `payment_yen` | 交流側課金量、適用単価、支払額 / Metered AC energy, unit price and payment |
+| `shortfall_kwh` | 確定希望量の未受入分 / Undelivered part of the confirmed request |
+| `stop_reason` | 目標到達・時間上限・予算・出力停止・継続中 / `target`, `time_limit`, `budget`, `power_unavailable`, `in_progress` |
+
 ### routeObservations.csv
 
 ```csv

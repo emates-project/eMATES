@@ -155,7 +155,9 @@ void VehicleEVActor::act()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // レーンへの登録
     // Registration to lane
-    if (_location->distance() < _location->lane()->length())
+    const bool reachedLaneEnd = _location->distance() >= _location->lane()->length();
+    bool enterCS = false;
+    if (!reachedLaneEnd)
     {
         //--------------------------------------------------------------
         /*
@@ -250,7 +252,6 @@ void VehicleEVActor::act()
             }
             else
             {
-                bool enterCS = false;
                 if (frontIntersection == ev->targetCS() && !ev->skipsChargingAdmission())
                 {
                     // A normal CS is also a destination. Recheck on arrival
@@ -279,35 +280,7 @@ void VehicleEVActor::act()
                 }
             }
         }
-
-        // ここから、Vehicleの処理と同じ
-
-        // 失敗車は次ステップの車線に登録しない。今回の走行電力は積算する。
-        // Avoid a stale next-step entry but still account for this step's energy.
-        if (!ev->routingFailed())
-        {
-            const_cast<Lane*>(_location->lane())
-                ->registerAgentToAdd(_vehicle);
-            const_cast<Lane*>(_location->lane())
-                ->setLastArrivalTime(AppMates::getTimeManager().time());
-        }
     }
-
-#ifdef INCLUDE_PEDESTRIANS
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 上流で停止できず進入してしまう予定の横断歩道レーンへの登録
-     *
-     * Registration to the crosswalk lane that this vehicle will enter
-     * without being able to stop upstream.
-     */
-    if (!ev->routingFailed() && ev->pedExt()->requiresNotification())
-    {
-        ev->pedExt()->notifyCrosswalkLane();
-    }
-#endif //INCLUDE_PEDESTRIANS
-
-    _requestPeriodicLocalReroute();
 
     const double workJ = ev_energy::wheelWork(
         *body, _behavior->velocity(), _behavior->accel(),
@@ -342,6 +315,38 @@ void VehicleEVActor::act()
             _leg = {};
         }
     }
+
+    // 到着時の電池残量と上流単路の実績を確定してから、入庫と即時出発を判定する。
+    // Commit arrival energy and the approach leg before admission or immediate departure.
+    if (enterCS)
+    {
+        _finishCSArrival(ev);
+    }
+
+    // 失敗車を除き、入庫・出発後の車線に一度だけ登録する。
+    // Register only the final lane after admission or departure, unless routing failed.
+    if (reachedLaneEnd && !ev->routingFailed())
+    {
+        const_cast<Lane*>(_location->lane())->registerAgentToAdd(_vehicle);
+        const_cast<Lane*>(_location->lane())
+            ->setLastArrivalTime(AppMates::getTimeManager().time());
+    }
+
+#ifdef INCLUDE_PEDESTRIANS
+    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+    /*
+     * 上流で停止できず進入してしまう予定の横断歩道レーンへの登録
+     *
+     * Registration to the crosswalk lane that this vehicle will enter
+     * without being able to stop upstream.
+     */
+    if (!ev->routingFailed() && ev->pedExt()->requiresNotification())
+    {
+        ev->pedExt()->notifyCrosswalkLane();
+    }
+#endif //INCLUDE_PEDESTRIANS
+
+    _requestPeriodicLocalReroute();
 
     // 電池残量は既定値内となる
     // SOCが一定値以下ならば経路探索のフラグを立てる
@@ -570,7 +575,6 @@ void VehicleEVActor::_runIntersection2Section()
 //======================================================================
 void VehicleEVActor::_runSection2CS()
 {
-    VehicleEV* ev = static_cast<VehicleEV*>(_vehicle);
     const CSNodeBase* cs = static_cast<const CSNodeBase*>(
             _location->section()->nextIntersection(_location->lane())
             );
@@ -659,11 +663,30 @@ void VehicleEVActor::_runSection2CS()
     _location->setPrevLane(_location->lane()->previousLane(0));
     _location->setSection(nullptr);
     _requiresLocalReroute = true;
+}
 
-    ev->setTargetCS(nullptr);
+//======================================================================
+void VehicleEVActor::_finishCSArrival(VehicleEV* ev)
+{
+    const auto* cs = static_cast<const CSNodeBase*>(_location->intersection());
 
     // 充電EVの登録
     const_cast<CSNodeBase*>(cs)->addEV(ev);
+    const bool skipped = ev->chargingQuantity().enabled && !ev->isWaiting();
+    ev->setTargetCS(nullptr);
+    if (skipped)
+    {
+        // 満充電・到着時の休止は入庫に数えず、実残量で出発可否を再検査する。
+        // No admission on a met target or outage. Recheck actual energy before leaving.
+        ev->setRunningToCharge(false);
+        if (_canLeaveIntersection() && _checkDeparture(ev))
+        {
+            _location->setOldDistance(0);
+            _location->setDistanceFromInflowBorder(0);
+            VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
+        }
+        return;
+    }
     // 選択のログとは別に、待ち行列への実入庫を記録する。
     // Record actual admission separately from candidate selection.
     if (ev->isWaiting() || ev->isChargingInCS())

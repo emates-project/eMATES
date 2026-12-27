@@ -258,7 +258,63 @@ def wait_information(driver, output):
                                         + 1000 * (float(row["forecast_service_s"]) + wait))
 
 
+def quantities(driver, output):
+    # Planned arrival and the actual battery after the final approach can differ.
+    for budget in (0, 3):
+        folder = output / f"quantity-{budget}"
+        scenario(folder, 1)
+        with (folder / "init.txt").open("a") as init:
+            init.write("FLAG_SELECT_CS_QUANTITY=true\nCS_QUANTITY_PRICE_PER_KWH=1\n"
+                       "CS_QUANTITY_TARGET_SOC=0.6\n"
+                       f"CS_QUANTITY_BUDGET_YEN={budget}\n")
+        (folder / "csList.txt").write_text("100,1,500,ALLOW,2,0,BATTERY,0.8\n")
+        execute(driver, folder, "COST", "paths", 1, end=300000)
+        rows = read_rows(folder / "candidates.csv")
+        fast, = [r for r in rows if r["kind"] == "station"]
+        assert fast["selected"] == fast["committed"] == "1" and len(rows) == 2
+        expected = 30 - float(fast["arrival_j"]) / 3600000
+        if budget:
+            expected = min(expected, budget * .8)
+        assert math.isclose(float(fast["request_kwh"]), expected)
+        assert math.isclose(float(fast["service_s"]), expected * 3600 / 500)
+        assert math.isclose(float(fast["forecast_billed_kwh"]), expected / .8)
+        assert math.isclose(float(fast["payment_yen"]), expected / .8)
+        assert float(fast["price_term"]) == float(fast["payment_yen"])
+        assert float(fast["later_payment_yen"]) == 0
+        visit, = read_rows(folder / "result" / "evVisits.csv")
+        assert visit["state"] == "restarted" and visit["stop_reason"] in ("target", "budget")
+        gain = (float(visit["charge_end_soc"]) - float(visit["entry_soc"])) * 50
+        assert math.isclose(float(visit["planned_kwh"]), expected)
+        assert math.isclose(float(visit["accepted_kwh"]), gain)
+        assert math.isclose(float(visit["billed_kwh"]), gain / .8)
+        assert math.isclose(float(visit["payment_yen"]), gain / .8)
+        if budget:
+            assert gain <= budget * .8 + 1e-9
+            assert float(visit["payment_yen"]) <= budget
+        else:
+            assert math.isclose(float(visit["charge_end_soc"]), .6)
+            assert float(visit["shortfall_kwh"]) < 1e-9
+
+    # An explicit future charger replaces the flat later price. The forecast must
+    # start from the chosen 30 kWh departure, not a full battery or 80% default.
+    folder = output / "quantity-external"
+    scenario(folder, 1)
+    with (folder / "init.txt").open("a") as init:
+        init.write("FLAG_SELECT_CS_QUANTITY=true\nCS_QUANTITY_PRICE_PER_KWH=1\n"
+                   "CS_QUANTITY_TARGET_SOC=0.6\nCS_QUANTITY_LATER_PRICE_PER_KWH=999\n"
+                   "FLAG_USE_EV_EXTERNAL_CS=true\n")
+    (folder / "evExternalCS.txt").write_text(
+        "2,2000,DEFAULT,0,86400000,A,OPEN,60,2,10,3600,40,500:40:1,500:40:1\n")
+    execute(driver, folder, "COST", "paths", 1, end=300000)
+    fast, = [r for r in read_rows(folder / "candidates.csv") if r["kind"] == "station"]
+    assert fast["selected"] == "1" and float(fast["departure_j"]) == 30 * 3600000
+    assert 24 < float(fast["later_payment_yen"]) < 25
+    assert math.isclose(float(fast["price_term"]), float(fast["payment_yen"])
+                        + float(fast["later_payment_yen"]))
+
+
 def benchmark(args, output):
+    quantities(args.driver, output)
     wait_information(args.driver, output)
     branched_arrivals(args.driver, output)
     battery_arrivals(args.driver, output)

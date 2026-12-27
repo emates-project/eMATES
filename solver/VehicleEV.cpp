@@ -229,13 +229,6 @@ VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
     // Apply limits once, after balancing regeneration against accessories.
     const auto change = addBatteryRemain(-_lastDrivingEnergy.demandJ());
     _energyKind = StepEnergy::Kind::Road;
-    // 入庫登録は進入ステップの電池更新に先行する。確定残量で同じ訪問を更新する。
-    // Admission precedes the final road energy update. Record the committed SOC
-    // of that step before the first charging step, including auxiliary loads.
-    if (_waiting && !_visits.empty() && _visits.back().entry == AppMates::getTimeManager().time())
-    {
-        _visits.back().entrySOC = SOC();
-    }
     return change;
 }
 
@@ -309,7 +302,7 @@ bool VehicleEV::canKeepChargingRoute(
 
 bool VehicleEV::_canKeepPlan(
     const Route& active, int pos, const Intersection* target, const Intersection* rear,
-    const Intersection* front, ChargingRouteTrial* failure) const
+    const Intersection* front, ChargingRouteTrial* failure, double fixedTargetJ) const
 {
     const auto& path = active.intersections();
     if (!rear || !front || !active.isValid() || pos < 0
@@ -359,7 +352,7 @@ bool VehicleEV::_canKeepPlan(
         return false;
     }
     const Section* section = nullptr;
-    const auto status = _checkRouteEnergy(active, pos, target, gates, section);
+    const auto status = _checkRouteEnergy(active, pos, target, gates, section, nullptr, fixedTargetJ);
     if (failure && status != ChargingRouteTrial::Status::Valid)
     {
         failure->status = status;
@@ -432,8 +425,17 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
         extra.setEngine(new auto(samples.engine()));
         _prepareRouter(router);
         router->setRandomNumberGenerator(&extra);
-        EVRouteForecast(*this, target, gates).findAlternative(
+        const bool quantity = AppMates::getGVManager().getFlag("FLAG_SELECT_CS_QUANTITY")
+            && target != gates.back() && dynamic_cast<const CSNodeFast*>(target);
+        const double capacityJ = static_cast<const VehicleEVBodyProperty*>(body())->batteryCapacityWs();
+        EVRouteForecast(*this, target, gates, quantity ? capacityJ : -1).findAlternative(
             *router, draws, rear, target, result);
+        if (quantity && result.valid())
+        {
+            result.visit = ChargingRouteTrial::Visit();
+            result.status = _checkRouteEnergy(
+                result.route, 0, target, gates, result.failedSection, &result);
+        }
         cout << "charging route trial veh " << id() << " CS " << target->id()
              << " first_path=battery_infeasible section=" << firstFailure->id()
              << " alternatives=" << result.alternativeResult() << endl;
@@ -549,7 +551,8 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
         else if (_deferred
             ? !_canKeepPlan(_deferred->plan.route,
                 _globalRoute.lastPassedIntersectionIndex() - _deferred->initialPosition,
-                target, rear, front, nullptr)
+                target, rear, front, nullptr, _deferred->plan.visit.quantity.enabled
+                    ? _deferred->plan.visit.quantity.targetJ : -1)
             : !canKeepChargingRoute(rear, front))
         {
             _chargingSchedule.request(Schedule::Infeasible, now);
@@ -626,7 +629,11 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
             action.costYen = price;
             priced.options.push_back({kind, station, price, index});
         };
-        const double localYen = fast ? cs->priceForRouting() : 0;
+        // 量別料金と一回料金を重ねない。域外の料金は下の各行程から得る。
+        // Use the metered price instead of a flat fee. Price each external leg once.
+        const auto& quantity = visit.quantity;
+        const double localYen = !fast ? 0 : quantity.enabled
+            ? quantity.paymentYen : cs->priceForRouting();
         if (trial.external.boundary)
         {
             // 境界の先の一行程を必須にする。未設定を無料・無充電とみなさない。
@@ -648,8 +655,8 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
         }
 
         add(fast ? Kind::Fast : Kind::Direct, fast ? trial.target->id() : "",
-            rates.total(localYen, seconds, 0, 0, 0,
-                        std::max(0., targetJ - trial.terminalEnergyJ)));
+            rates.total(localYen, seconds, 0, quantity.laterPaymentYen, quantity.laterSeconds,
+                        std::max(0., targetJ - trial.terminalEnergyJ - quantity.laterJ)));
         if (!fast && service)
             add(Kind::Destination, goal->id(),
                 rates.total(cs->priceForRouting(), seconds + visit.wait.seconds,
@@ -703,7 +710,10 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     }
 
     const Section* failure = nullptr;
-    if (_checkRouteEnergy(trial.route, 0, trial.target, trial.gates, failure)
+    const auto& plan = trial.visit.quantity;
+    if (plan.enabled && (!plan.feasible || !(plan.requestJ > 0))) return false;
+    if (_checkRouteEnergy(trial.route, 0, trial.target, trial.gates, failure, nullptr,
+                          plan.enabled ? plan.targetJ : -1)
         != ChargingRouteTrial::Status::Valid)
     {
         return false;
@@ -720,6 +730,7 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     _committedAction = trial.action;
     if (trial.action.active) logAction(*this, "committed", trial.action);
     setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
+    _quantity = plan;
     return true;
 }
 
@@ -1079,7 +1090,8 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     CSCost cost(routeCost);
     // 互換設定では現在の残量を維持。到着時評価なら後続走行と同じ予測を使う。
     // Arrival scoring reuses the onward forecast. Keep current energy by default.
-    cost.chargeSeconds = visit && AppMates::getGVManager().getFlag("FLAG_SCORE_CS_AT_ARRIVAL")
+    const bool quantity = visit && visit->quantity.enabled;
+    cost.chargeSeconds = visit && (quantity || AppMates::getGVManager().getFlag("FLAG_SCORE_CS_AT_ARRIVAL"))
         ? visit->serviceSeconds : cs->chargingTimeForRouting(this);
     if (strategy == CostStrategy::WAITING_SUM_COST)
     {
@@ -1098,8 +1110,10 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     cost.waitCost = cost.waiting * _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)];
     // 価格は設定元の単位のまま1回だけ評価する。
     // Apply the price weight once, without multiplying by energy or time.
-    cost.tariff = cs->priceForRouting();
-    cost.yen = cost.tariff * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
+    cost.tariff = quantity ? visit->quantity.pricePerKWh : cs->priceForRouting();
+    const double fees = quantity ? visit->quantity.paymentYen + visit->quantity.laterPaymentYen
+                                 : cost.tariff;
+    cost.yen = fees * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
     if (!std::isfinite(cost.chargeTime) || !std::isfinite(cost.waitCost)
         || !std::isfinite(cost.yen))
     {

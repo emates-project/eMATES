@@ -84,6 +84,7 @@ protected:
   // Last commitment to a different target [ms]. Re-evaluation leaves this unchanged.
   ulint _targetSinceMs {0};
   charging_action::Plan _committedAction;
+  charging_quantity::Plan _quantity;
 
   // 充電走行フラグ
   bool _isRunningToCharge {false};
@@ -172,7 +173,17 @@ public:
         _chargingSchedule = {};
         _deferred.reset();
     }
+    if (cs != _targetCS) _quantity = charging_quantity::Plan();
     _targetCS = cs;
+  }
+
+  const charging_quantity::Plan& chargingQuantity() const { return _quantity; }
+
+  charging_quantity::Session* quantitySession(const Intersection* cs)
+  {
+      if (_visits.empty() || _visits.back().station != cs || !_waiting
+          || !_visits.back().quantity.plan.enabled) return nullptr;
+      return &_visits.back().quantity;
   }
 
   // 到達済みCS
@@ -338,6 +349,7 @@ public:
         double arrivalMs {0}, arrivalJ {0};
         double departureMs {0}, departureJ {0};
         double serviceSeconds {0};
+        charging_quantity::Plan quantity;
         CSWaitInformation wait {CSWaitInformation::Status::NoObservation, 0, 0, 0};
     };
     Visit visit;
@@ -442,7 +454,7 @@ protected:
   ChargingRouteTrial::Status _checkRouteEnergy(
       const Route& route, std::size_t first, const Intersection* target,
       const std::vector<const Intersection*>& gates, const Section*& failedSection,
-      ChargingRouteTrial* trial = nullptr) const;
+      ChargingRouteTrial* trial = nullptr, double fixedTargetJ = -1) const;
   ChargingRouteTrial _trialChargingRoute(
       RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
       const Intersection* front, const Intersection* target,
@@ -458,7 +470,7 @@ protected:
   std::unique_ptr<Deferred> _deferred;
   bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
                     const Intersection* rear, const Intersection* front,
-                    ChargingRouteTrial* failure) const;
+                    ChargingRouteTrial* failure, double fixedTargetJ = -1) const;
 
   enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
 
@@ -481,6 +493,12 @@ public:
       _chargingSchedule = {};
       _deferred.reset();
       _visits.emplace_back(station, now, SOC());
+      if (_quantity.enabled && _targetCS == station)
+      {
+          auto& session = _visits.back().quantity;
+          session.plan = _quantity;
+          session.confirmedJ = std::max(0.0, _quantity.targetJ - batteryRemain());
+      }
   }
 
   void finishCharging(ulint now)

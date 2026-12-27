@@ -33,7 +33,7 @@ public:
     };
 
     EVRouteForecast(const VehicleEV& ev, const Intersection* target,
-                    const std::vector<const Intersection*>& gates);
+                    const std::vector<const Intersection*>& gates, double targetJ = -1);
     State initial() const;
     void finish(const State& state, const Intersection* approach, const Intersection* exit,
                 VehicleEV::ChargingRouteTrial& trial) const;
@@ -61,4 +61,5 @@ private:
     const CSNodeBase* _station;
     const std::vector<const Intersection*>& _gates;
     std::size_t _service;
+    double _targetJ;
 };

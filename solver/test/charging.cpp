@@ -3,6 +3,7 @@
 #include "../CSNodeNormal.hpp"
 #include "../VehicleGenerator.hpp"
 #include "../VehicleEVTypeProperty.hpp"
+#include "../VehicleEVEnergy.hpp"
 #include "../VehicleTypeManager.hpp"
 #include <array>
 #include <limits>
@@ -729,6 +730,100 @@ namespace
                    "non-finite price");
     }
 
+    void fastQuantities(Checks& check)
+    {
+        using namespace charging_quantity;
+        Policy p {40, 20, .8, .56, 0, 0, 0};
+        Demand leg;
+        leg.consume(12 * kWh);
+        const auto valid = [](const Plan&) { return true; };
+        auto plans = [&](double power) {
+            return proposals(p, 50 * kWh, 10 * kWh, 3 * kWh, power, 1, leg);
+        };
+        const auto small = choose(plans(60), 0, valid);
+        check.near(small.requestJ / kWh, 5, "minimum battery gain [kWh]");
+        check.near(small.laterJ / kWh, 25, "later energy [kWh]");
+        check.near(small.serviceSeconds, 300, "five minutes");
+        check.near(small.paymentYen, 200, "current payment");
+        check.near(small.totalYen(0), 700, "cheaper later");
+        p.laterPricePerKWh = 40;
+        check.near(choose(plans(60), 0, valid).requestJ / kWh, 5, "buy less on ties");
+        p.laterPricePerKWh = 80;
+        const auto large = choose(plans(60), 0, valid);
+        check.near(large.requestJ / kWh, 30, "target gain [kWh]");
+        check.near(large.serviceSeconds, 1800, "thirty minutes");
+        check.near(large.totalYen(0), 1200, "cheaper now");
+        check.near(choose(plans(60), 0, [](const Plan& p) { return p.requestJ < 10 * kWh; })
+                       .requestJ / kWh, 5, "reject cheap infeasible larger purchase");
+        check.expect(plans(60).size() == 2, "merge duplicate target and terminal quantities");
+        p.pricePerKWh = 41;
+        check.near(plans(60).front().paymentYen - small.paymentYen, 5, "small tariff slope");
+        check.near(plans(60).back().paymentYen - large.paymentYen, 30, "large tariff slope");
+        p.pricePerKWh = 40;
+        p.budgetYen = 199;
+        check.expect(plans(60).empty(), "budget below minimum");
+        p.budgetYen = 0;
+        p.maxSeconds = 240;
+        check.expect(plans(60).empty() && plans(0).empty(), "known four-minute cap and zero power");
+        const auto limited = choose(plans(75), 0, valid);
+        check.near(limited.requestJ / kWh, 5, "75 kW fits four minutes");
+        check.expect(proposals(p, 50 * kWh, 50 * kWh, 3 * kWh, 60, 1, leg).empty(),
+                     "full battery has no charging option");
+        leg.consume(-8 * kWh);
+        check.expect(plans(60).empty(), "later recovery cannot pay for an earlier ascent");
+
+        struct Customer : EV
+        {
+            void request(CSNodeFast& station, const Plan& plan, double arrivalKWh)
+            {
+                prepare(station, 50, arrivalKWh);
+                setTargetCS(&station);
+                _quantity = plan;
+                station.addEV(this);
+            }
+        };
+        const auto unit = AppMates::getTimeManager().unit();
+        AppMates::getTimeManager().setUnit(300000);
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 75);
+        Customer car;
+        car.request(station, limited, 10);
+        station.setOutPower(60);
+        check.near(station.chargingTimeForRouting(&car), 240, "revised port release");
+        check.expect(station.applyChargingStep(&car), "time limit releases port");
+        const auto& curtailed = car.chargingVisits().back().quantity;
+        check.near(curtailed.acceptedJ / kWh, 4, "accepted within four minutes");
+        check.near(curtailed.shortfallJ() / kWh, 1, "actual delivery shortfall");
+        check.expect(std::string(curtailed.reason) == "time_limit", "curtailment reason");
+        ev_energy::RouteBudget onward {car.batteryRemain(), 50 * kWh, 3 * kWh};
+        check.expect(!onward.consume(12 * kWh), "actual energy cannot cover the leg");
+        station.removeEV(&car);
+
+        station.setChargingConversion(CSNodeBase::PowerBasis::Battery, .8);
+        Customer revised;
+        revised.request(station, small, 11.125);
+        const double before = station.instantaneousCharge();
+        check.expect(station.applyChargingStep(&revised), "fractional last step");
+        const auto& actual = revised.chargingVisits().back().quantity;
+        check.near(actual.confirmedJ / kWh, 3.875, "confirmed request at real arrival");
+        check.near(revised.batteryRemain() / kWh, 15, "stop at planned absolute energy");
+        check.near(actual.billedKWh, 3.875 / .8, "metered AC energy");
+        check.near(actual.paymentYen(), 40 * 3.875 / .8, "payment on accepted AC energy");
+        check.near(station.instantaneousCharge() - before, actual.acceptedJ, "station balance");
+        station.removeEV(&revised);
+        Customer met;
+        met.request(station, small, 15);
+        check.expect(met.chargingVisits().empty() && !met.isWaiting(), "skip zero admission");
+        Customer offline;
+        offline.request(station, small, 10);
+        station.setOutPower(0);
+        check.expect(station.applyChargingStep(&offline)
+                     && offline.chargingVisits().back().quantity.acceptedJ == 0,
+                     "release after loss of power");
+        station.removeEV(&offline);
+        AppMates::getTimeManager().setUnit(unit);
+    }
+
     void fastPortControl(Checks& check)
     {
         FastPorts ports;
@@ -772,6 +867,7 @@ int main()
     stationFinalists(check);
     zeroWeightAndUnavailable(check);
     fastPortControl(check);
+    fastQuantities(check);
     evTypeGuard(check);
     return check.failures == 0 ? 0 : 1;
 }

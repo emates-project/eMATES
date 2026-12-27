@@ -105,7 +105,11 @@ void VehicleTripWriter::prepareEVVisits()
         << setprecision(numeric_limits<double>::max_digits10)
         << "vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,"
            "charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms,"
-           "entry_soc,charge_end_soc,recorded_soc\n";
+           "entry_soc,charge_end_soc,recorded_soc";
+    if (AppMates::getGVManager().getFlag("FLAG_SELECT_CS_QUANTITY"))
+        observationFile("RESULT_EV_VISITS_FILE") << ",planned_kwh,confirmed_kwh,accepted_kwh,"
+            "billed_kwh,price_yen_per_kwh,payment_yen,shortfall_kwh,stop_reason";
+    observationFile("RESULT_EV_VISITS_FILE") << '\n';
 }
 
 namespace
@@ -117,12 +121,14 @@ namespace
         auto& out = observationFile("RESULT_EV_VISITS_FILE");
         const auto& visits = ev.chargingVisits();
         const auto recordedSOC = ev.SOC();
+        const bool quantities = AppMates::getGVManager().getFlag("FLAG_SELECT_CS_QUANTITY");
         if (visits.empty() && ev.location()->lane())
         {
             // まだCSに着いていない車両の打切り時にも残量を記録する。
             // Preserve a trip snapshot even if the run stops before the first visit.
             out << ev.id() << ',' << ev.location()->startingTime()
-                << ",0,,,,,,," << now << ",unvisited,0,0,0,,," << recordedSOC << '\n';
+                << ",0,,,,,,," << now << ",unvisited,0,0,0,,," << recordedSOC
+                << (quantities ? ",,,,,,,," : "") << '\n';
         }
         size_t index = 0;
         for (const auto& visit : visits)
@@ -145,7 +151,18 @@ namespace
             out << ',' << now << ',' << state << ',' << times.wait << ','
                 << times.service << ',' << times.dwell << ',' << visit.entrySOC << ',';
             if (visit.stage >= Stage::Charged) out << visit.finishSOC;
-            out << ',' << recordedSOC << '\n';
+            out << ',' << recordedSOC;
+            if (quantities)
+            {
+                const auto& q = visit.quantity;
+                const auto unit = charging_quantity::kWh;
+                if (!q.plan.enabled) out << ",,,,,,,,";
+                else out << ',' << q.plan.requestJ / unit << ',' << q.confirmedJ / unit
+                         << ',' << q.acceptedJ / unit << ',' << q.billedKWh
+                         << ',' << q.plan.pricePerKWh << ',' << q.paymentYen()
+                         << ',' << q.shortfallJ() / unit << ',' << q.reason;
+            }
+            out << '\n';
         }
     }
 }
