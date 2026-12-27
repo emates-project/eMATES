@@ -53,7 +53,7 @@ class TrafficCounterTest(unittest.TestCase):
     def test_cross_lane_end(self):
         # The last three positions lie in the last movement step on 1 -> 0.
         # The reverse direction is never traversed.
-        for kind, arrival, metres in (("2-1", 24000, 293.802), ("8-1", 24100, 295.443)):
+        for kind in ("2-1", "8-1"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
                 case = Path(tmp)
                 (case / "vehicleFamily.txt").write_text(
@@ -63,14 +63,25 @@ class TrafficCounterTest(unittest.TestCase):
                 (case / "csList.txt").write_text("")
                 counters = ("1,1,0,-10,1000\n2,1,0,-0.5,1000\n3,1,0,-0.1,1000\n"
                             "4,1,0,-0.01,1000\n5,0,1,-0.01,1000\n")
-                proc = simulate(case, f"1000,1,3,{kind},0\n", counters, "--gen-ev",
-                                "--no-cache-routing-read", "--no-cache-routing-write",
-                                duration=30000, settings="RECEIVE_WAITING_INFO_RATE=0\n")
-                self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+                def observe(folder, sites):
+                    proc = simulate(folder, f"1000,1,3,{kind},0\n", sites, "--gen-ev",
+                                    "--no-cache-routing-read", "--no-cache-routing-write",
+                                    duration=30000, settings="RECEIVE_WAITING_INFO_RATE=0\n")
+                    self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+                    trip, = rows((folder / "result/vehicleTrip.txt").read_text())
+                    return trip
+
+                # With the same rerouting clocks, both classes take the same path.
+                # Keep a detector-free run to check that the monitors are passive.
+                control = case / "control"
+                control.mkdir()
+                for name in ("vehicleFamily.txt", "vehicleRoutingParam.txt", "csList.txt"):
+                    shutil.copyfile(case / name, control / name)
+                trip = observe(case, counters)
+                self.assertEqual(trip, observe(control, ""))
                 result = case / "result"
-                trip, = rows((result / "vehicleTrip.txt").read_text())
-                self.assertEqual(int(trip[3]), arrival)
-                self.assertAlmostEqual(float(trip[15 if kind == "8-1" else 7]), metres, places=3)
+                self.assertEqual(int(trip[3]), 24000)
+                self.assertAlmostEqual(float(trip[15 if kind == "8-1" else 7]), 293.802, places=3)
                 for i in range(1, 6):
                     with self.subTest(counter=i):
                         detail = rows((result / "inst" / f"trcd{i:06d}.txt").read_text())

@@ -569,6 +569,8 @@ if(BUILD_MATES_CALC)
     add_solver_scenario(speed-limits)
     set_tests_properties(speed-limits PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(unintended-terminal)
+    add_solver_scenario(local-rerouting)
+    set_tests_properties(local-rerouting PROPERTIES LABELS "short;routing" TIMEOUT 120)
     add_test(NAME route-deviation
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/unintended_terminal.py"
               $<TARGET_FILE:unintended-terminal-driver> DeviationTest)

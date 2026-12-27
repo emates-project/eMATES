@@ -40,6 +40,8 @@ def simulate(power, deadend=False, queued=False, terminal=False):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         prepare_station(case, power, deadend)
+        with (case / "init.txt").open("a") as settings:
+            settings.write(f"RESULT_RUN_INFO_FILE={os.devnull}\n")
         trip = "0,4,8-1,0" if deadend else ("0,10,8-1,0" if power else "0,10,2-1,0")
         if deadend:
             # A mandatory waypoint alone is not a service request. Select the
@@ -61,6 +63,9 @@ def simulate(power, deadend=False, queued=False, terminal=False):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         if proc.returncode:
             raise RuntimeError(proc.stdout[-1800:])
+        if queued and not all("FLOW_IDLE " + phase in proc.stdout
+                              for phase in ("waiting", "charging")):
+            raise AssertionError("Missing a periodic tick during queueing or service")
         rows = (case / "result/vehicleTrip.txt").read_text().splitlines()
         times = [tuple(map(float, line.split())) for line in re.findall(r"^FLOW_TIME (.*)", proc.stdout, re.M)]
         counts = [tuple(map(int, line.split())) for line in re.findall(r"^FLOW_COUNT (.*)", proc.stdout, re.M)]
