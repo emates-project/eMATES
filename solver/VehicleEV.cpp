@@ -313,8 +313,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
         return result;
     }
     result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection);
-    if (result.status == ChargingRouteTrial::Status::BatteryInfeasible
-        && station && target != gates.back())
+    if (result.status == ChargingRouteTrial::Status::BatteryInfeasible)
     {
         const auto* firstFailure = result.failedSection;
         // 追加の道路抽選で他の候補や車両の乱数列を変えない。

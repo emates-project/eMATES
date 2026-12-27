@@ -1,5 +1,6 @@
 #include "charging_fixture.hpp"
 #include "../CSNodeNormal.hpp"
+#include "../EVRouteLabels.hpp"
 #include "../VehicleEVEnergy.hpp"
 #include <algorithm>
 #include <limits>
@@ -64,6 +65,147 @@ namespace
         ev_energy::RouteBudget missing {k, 2 * k, 0};
         check.expect(!missing.consume(std::numeric_limits<double>::quiet_NaN()),
                      "unknown demand is not zero");
+    }
+
+    using Labels = ev_energy::RouteLabels<int>;
+
+    void checkMergedRoutes(Checks& check)
+    {
+        // Both branches enter the same directed section 2 before station 3.
+        // A arrives in 5 min, B in 7 min. The final leg costs 2 kWh.
+        const double k = joulesPerKWh;
+        struct Case { double aKWh, bKWh, bCost; };
+        const Case cases[] = {{1, 3, 7}, {1, 3, 5}, {1, 2.4, 7}, {2.5, 3, 5}};
+        for (const auto& test : cases)
+        {
+            const double energy[] = {test.aKWh, test.bKWh};
+            const double cost[] = {5, test.bCost};
+            // Independent h=0 reference: enumerate both complete paths in kWh.
+            double best = std::numeric_limits<double>::infinity();
+            for (int i : {0, 1})
+            {
+                if (energy[i] - 2 >= 0.5)
+                {
+                    best = std::min(best, cost[i] + 1);
+                }
+            }
+            for (int first : {0, 1})
+            {
+                Labels labels;
+                for (int i : {first, 1 - first})
+                {
+                    const EVRouteForecast::State start {{4 * k, 4 * k, 0.5 * k}, 0, 0.01, 1, false};
+                    labels.offer({i, start, 0, 0, 0, Labels::none()}, 0);
+                }
+                auto goal = Labels::none();
+                for (auto id = labels.pop(); id != Labels::none(); id = labels.pop())
+                {
+                    const auto step = labels[id];
+                    if (step.node == 3)
+                    {
+                        goal = id;
+                        break;
+                    }
+                    auto next = step;
+                    next.parent = id;
+                    if (step.node == 2)
+                    {
+                        if (!next.state.budget.consume(2 * k))
+                        {
+                            continue;
+                        }
+                        next.node = 3;
+                        next.cost += 1;
+                    }
+                    else
+                    {
+                        next.node = 2;
+                        next.state.timeMs = (step.node == 0 ? 5 : 7) * 60000;
+                        next.state.budget.remainingJ = energy[step.node] * k;
+                        next.cost = cost[step.node];
+                    }
+                    labels.offer(next, next.cost);
+                }
+                check.expect((goal != Labels::none()) == std::isfinite(best), "merge feasibility");
+                if (goal != Labels::none())
+                {
+                    const auto& end = labels[goal];
+                    const auto& merge = labels[end.parent];
+                    const int branch = labels[merge.parent].node;
+                    check.expect(merge.node == 2 && (branch == 0 || branch == 1), "merge path");
+                    check.near(end.cost, best, "merge reference cost");
+                    check.expect(end.state.budget.remainingJ >= 0.5 * k, "merge reserve");
+                    if (test.aKWh == 1)
+                    {
+                        check.expect(branch == 1, "reconstruct B in either discovery order");
+                        check.near(end.state.budget.remainingJ, k, "B arrives with 1 kWh");
+                    }
+                }
+            }
+        }
+    }
+
+    void checkArrivalQueue(Checks& check)
+    {
+        Labels labels;
+        Labels::Arrival a {2, {{3, 4, 0.5}, 300000, 0.01, 1, false}, 8, 0, 0, Labels::none()};
+        labels.offer(a, a.cost);
+        a.cost = 5;
+        const auto better = labels.offer(a, a.cost);
+        check.expect(better != Labels::none() && labels.pop() == better
+                     && labels.pop() == Labels::none(), "skip superseded arrival");
+        Labels distinct;
+        Labels::Arrival variants[] = {a, a, a, a, a, a};
+        variants[1].state.timeMs += 100;
+        variants[2].state.speed *= 2;
+        ++variants[3].state.nextGate;
+        variants[4].state.servedHere = true;
+        variants[5].state.budget.remainingJ += 1;
+        for (const auto& b : variants) distinct.offer(b, b.cost);
+        int count = 0;
+        while (distinct.pop() != Labels::none()) ++count;
+        check.expect(count == 6, "distinct forecast states survive");
+
+        // Equal forecasts do not imply equal possible continuations. Only the
+        // second path can use approach 10 again without cycling in this leg.
+        Labels histories;
+        auto parent = a;
+        parent.state.timeMs -= 100;
+        parent.node = 10;
+        auto left = a;
+        left.parent = histories.offer(parent, 1);
+        parent.node = 11;
+        auto right = a;
+        right.cost += 1;
+        right.parent = histories.offer(parent, 1);
+        const auto viaLeft = histories.offer(left, left.cost);
+        const auto viaRight = histories.offer(right, right.cost);
+        check.expect(viaLeft != Labels::none() && viaRight != Labels::none(),
+                     "retain incomparable histories");
+        auto back = a;
+        back.node = 10;
+        back.state.timeMs += 100;
+        back.parent = viaLeft;
+        check.expect(histories.offer(back, 7) == Labels::none(), "left would revisit 10");
+        back.parent = viaRight;
+        check.expect(histories.offer(back, 8) != Labels::none(), "right can still reach 10");
+
+        auto revisit = a;
+        revisit.parent = better;
+        revisit.state.timeMs += 100;
+        check.expect(labels.offer(revisit, 6) == Labels::none(), "no cycle inside a leg");
+        ++revisit.state.nextGate;
+        check.expect(labels.offer(revisit, 6) != Labels::none(), "revisit after a waypoint");
+        Labels limited(1);
+        limited.offer(a, a.cost);
+        ++a.node;
+        check.expect(limited.offer(a, a.cost) == Labels::none() && limited.truncated(),
+                     "a storage limit leaves reachability unresolved");
+        VehicleEV::ChargingRouteTrial failure;
+        failure.status = VehicleEV::ChargingRouteTrial::Status::BatteryInfeasible;
+        failure.alternatives = VehicleEV::ChargingRouteTrial::Alternatives::Incomplete;
+        check.expect(std::string(failure.reason()) == "search_incomplete",
+                     "report an incomplete search separately from a shortfall");
     }
 
     void checkUsableCapacity(Checks& check)
@@ -449,6 +591,8 @@ int main()
     Checks check;
     checkWork(check);
     checkRouteBudget(check);
+    checkMergedRoutes(check);
+    checkArrivalQueue(check);
     checkBounds(check);
     checkUsableCapacity(check);
     CSNodeNormal normal("000003", "11", nullptr);

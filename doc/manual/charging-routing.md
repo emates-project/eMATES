@@ -114,13 +114,17 @@ Before ranking or sampling, station selection checks each direct or charging pla
 
 The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
 
-途中の急速CSを経由する最初の経路が予測電力量不足で棄却された場合、同じCSを経由する別経路を探索します。走行済みの距離、必須経由地、進入規制、通過費用を考慮し、給電後も終点まで確認します。元の重みで評価し、1施設につき1候補を比較・抽選します。
+充電候補の最初の経路が予測電力量不足で棄却された場合、同じ急速CSを経由する別経路を探索します。終点への直行を比較する方式では直行案も再探索します。走行済みの距離、必須経由地、進入規制、通過費用を考慮し、給電後も終点まで確認します。元の重みで評価し、1施設につき1候補を比較・抽選します。
 
-If the initial route via a fast station fails its energy check, the solver tries another route via that station. It accounts for distance already travelled, mandatory waypoints, access restrictions and through costs, and checks the remaining trip after charging. The original road weights apply. Each station contributes at most one candidate for ranking or sampling.
+If the initial route via a fast station fails its energy check, the solver tries another route via that station. Strategies that consider direct travel also retry the direct trip. The search accounts for distance already travelled, mandatory waypoints, access restrictions and through costs, and checks the remaining trip after charging. The original road weights apply. Each station contributes at most one candidate for ranking or sampling.
 
-ログの `first_path=battery_infeasible` と `section` は最初の経路だけの診断です。`alternatives=found` は別経路が成立、`exhausted` は探索範囲の候補を使い切ったことを表します。同じ進入方向の別の到着状態を展開しなかった場合などは `incomplete` となり、到達不能とは断定できません。
+同じ進入方向に合流しても、到着時刻、残量、進入速度、経由地の進捗または給電の有無が異なる経路は別々に検査します。例えば合流後に2 kWhが必要で予備量が0.5 kWhなら、5分で到着して残り1 kWhの案は棄却され、7分で到着して残り3 kWhの案は1 kWhを残して到達できます。
 
-In the log, `first_path=battery_infeasible` and `section` describe only the initial path. The alternative search reports `found` for a feasible path and `exhausted` when it has exhausted its candidates. If it skips a different arrival state on the same approach, it reports `incomplete`. This leaves reachability unresolved.
+Paths reaching the same approach remain distinct if they differ in arrival time, energy, incoming speed, waypoint progress or service state. For example, if the last leg needs 2 kWh with a 0.5 kWh reserve, an arrival after 5 min with 1 kWh fails. An arrival after 7 min with 3 kWh can reach the station with 1 kWh left.
+
+ログの `first_path=battery_infeasible` と `section` は最初の経路の診断です。`alternatives=found` は別経路が成立、`exhausted` は探索範囲の候補を使い切ったことを表します。経由地間で同じ向きの単路を繰り返す周回を除き、メモリ使用量を抑えるため1候補あたり最大65,536件の到着状態を保持します。上限で未探索の経路が残り、実行可能な案が見つからない場合は `incomplete` と表示します。予測欠損などがなく試算した経路が電力量不足の場合も、このときの打ち切り理由は `search_incomplete` です。
+
+The log fields `first_path=battery_infeasible` and `section` describe the initial route. Alternatives report `found` for a feasible route or `exhausted` when the search space is exhausted. The search excludes loops repeating a directed section between gates. To bound memory it stores at most 65,536 arrivals per candidate. If this limit leaves paths unexplored and no feasible route was found, the result is `incomplete`. When the paths checked otherwise failed solely for lack of energy, the stop reason in this case is `search_incomplete`.
 
 現在の経路と試算した全候補が、いずれも予測電力量の不足だけで棄却された場合、通常モードではそのEVの走行を打ち切り、並列処理の終了後に除去します。他車の計算は継続します。`RANDOM` で急速CSがない場合は現在の経路で判定します。試算していない別経路なら到達できる可能性は残ります。
 
