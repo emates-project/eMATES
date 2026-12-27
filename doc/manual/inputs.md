@@ -43,9 +43,23 @@ In `sectionStruct.txt`, left and right are viewed from the lower node ID toward 
 | `TRAFFIC_CONTROL_SECTION_FILE` | `trafficControlSection.txt` | `from,to,sign,type[,type...]`。方向別の車種規制。 / Restrict a directed section by vehicle type. |
 | `TRAFFIC_CONTROL_INTERSECTION_FILE` | `trafficControlIntersection.txt` | `from,via,to,sign,type[,type...]`。交差点の転向別規制。 / Restrict a specific movement through a junction. |
 
-3列の速度指定は時刻0から有効です。5列の場合も終了時刻に旧速度へ自動復帰しません。復帰時刻を開始時刻とする行を追加してください。通行規制は同一対象に `+` があればその許可リストが優先され、なければ `-` の車種を禁止します。未指定なら車種制限はありません。単路と転向の規制は両方を満たす必要があります。
+**方向別の制限速度**　5列は開始時刻を含み終了時刻を含まない `[begin,end)` です。時刻はミリ秒単位の非負整数で、`begin >= end` は入力エラーです。速度には0以上の有限値を指定します。3列の指定には終了時刻がなく、時刻0から24時間を超えても有効です。条件が重なる場合は開始時刻の遅い指定、同時ならファイルの後の行が優先されます。終了時は残る指定に戻り、なければ `SPEED_LIMIT_SECTION`（既定60 km/h）に戻ります。復帰行は不要です。刻み間の変更は境界以降の最初のステップで反映します。
 
-A three-field speed row applies from time zero. Even with five fields, the reader does not schedule restoration at `end`. Add a row starting then to restore the old limit. For each access rule, a `+` list admits only listed types and takes precedence over `-`. Otherwise `-` denies listed types. Unspecified movements have no type restriction. Both the section and turn must permit a movement.
+**Directional speed limits**　Five fields define a half-open interval `[begin,end)` in nonnegative integer milliseconds. The reader rejects `begin >= end`. Speeds must be finite and nonnegative. Three fields apply from time zero with no expiry, even after 24 hours. The latest active start wins, with the last row breaking ties. At expiry, the next active row takes over or the speed returns to `SPEED_LIMIT_SECTION` (default 60 km/h). Explicit restoration rows are optional. Driving uses the first simulation step at or after each boundary.
+
+<!-- speedLimit.txt -->
+```csv
+0,120000,1,0,30
+30000,60000,1,0,20
+```
+
+1→0 は最初の30秒が30 km/h、次の30秒が20 km/h、60秒で30 km/hに復帰し、120秒で既定値に戻ります。逆方向は変わりません。
+
+On 1→0 the limit is 30 km/h for the first 30 s, then 20 km/h for 30 s. It returns to 30 km/h at 60 s and to the default at 120 s. The reverse direction is unchanged.
+
+通行規制は同一対象に `+` があればその許可リストが優先され、なければ `-` の車種を禁止します。未指定なら車種制限はありません。単路と転向の規制は両方を満たす必要があります。
+
+For each access rule, a `+` list admits only listed types and takes precedence over `-`. Otherwise `-` denies listed types. Unspecified movements have no type restriction. Both the section and turn must permit a movement.
 
 ## 信号 / Traffic signals
 

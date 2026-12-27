@@ -235,7 +235,7 @@ lnfs  time,volume,density,space_mean_speed
 ```
 
 - `lnfd` は通過時の記録で、末尾は単路旅行時間 ms、停止回数、累積停止時間 ms。速度 0.1 m/s 未満で停止時間を加算し、停止が1秒に達した時に回数を加算する。発生直後の距離しきい値未満は除外。 / Passage records end in travel time (ms), stop count and accumulated pause time (ms). After the origin distance threshold, speeds below 0.1 m/s accumulate pause time. Count a stop once the pause reaches one second.
-- `lnfs` は更新時の交通量（台/h）、密度（台/km）、空間平均速度（km/h）。在車時間の合計が0なら速度は自由流速度。無信号交差点では `INTERVAL_RENEW_LINK_FLOW`（既定120秒）、信号ありではサイクルの先頭で更新する。速度規制変更でも更新される。 / Link updates report flow (veh/h), density (veh/km) and space mean speed (km/h). Zero total vehicle time gives free-flow speed. Unsignalized nodes update at the configured interval (default 120 s). Signals update at cycle start. Speed limit changes can trigger updates too.
+- `lnfs` は更新時の交通量（台/h）、密度（台/km）、空間平均速度（km/h）。在車時間の合計が0なら速度は自由流速度。無信号交差点では `INTERVAL_RENEW_LINK_FLOW`（既定120秒）、信号ありではサイクルの先頭で更新する。制限速度の変更時にも更新する。同一ステップの更新は交差点ごとに一度だけ集計する。 / Link updates report flow (veh/h), density (veh/km) and space mean speed (km/h). Zero total vehicle time gives free-flow speed. Unsignalized nodes update at the configured interval (default 120 s). Signals update at cycle start. Speed limit changes can trigger updates too. Multiple triggers at a junction in one step close a single observation window.
 
 ### 流入・車列 / Inflow and convoys
 

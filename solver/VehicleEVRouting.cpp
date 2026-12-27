@@ -104,7 +104,10 @@ EVRouteForecast::Status EVRouteForecast::advance(
         ? _ev.location()->distanceFromInflowBorder() : 0;
     const double metres = std::max(0.0, length - std::max(0.0, travelled));
     const auto* record = section->linkFlowRecord(up);
-    const double observedMs = record ? record->estimatedTravelTimeInSection() : 0;
+    // 無交通時の推定値は現在の制限速度に基づく。規制解除後の実績として扱わない。
+    // An empty window reflects the current limit. Use the entry-time limit instead.
+    const double observedMs = record && record->densityInSection() > 0
+        ? record->estimatedTravelTimeInSection() : 0;
     if (!std::isfinite(limit) || limit <= 0 || !std::isfinite(length) || length <= 0
         || !std::isfinite(travelled) || !std::isfinite(observedMs) || observedMs < 0)
     {
