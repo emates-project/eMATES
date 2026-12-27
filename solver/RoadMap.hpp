@@ -7,6 +7,7 @@
  */
 #ifndef __ROAD_MAP_HPP__
 #define __ROAD_MAP_HPP__
+#include "EVExternalCS.hpp"
 #include <vector>
 #include <string>
 #include <map>
@@ -293,8 +294,15 @@ public:
      */
     void printMapDetail(std::ostream& out) const;
 
+    bool loadExternalCS(const std::string& path, const std::string& purpose)
+    {
+        return _externalCS.load(*this, path, purpose);
+    }
+    const ev_external::Profiles& externalCS() const { return _externalCS; }
+
     //==================================================================
 private:
+    ev_external::Profiles _externalCS;
     /**
      * @~japanese 交差点のメインコンテナ
      * @~english  Main container for intersections

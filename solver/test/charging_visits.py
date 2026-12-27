@@ -91,6 +91,83 @@ class VisitTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
 
+    def external_trip(self, name, seed, profiles=None, purpose="DEFAULT"):
+        """Data3 with two fast stations and a designated outbound OD."""
+        case = self.root / name
+        case.mkdir()
+        source = ROOT / "examples" / "Data3"
+        shutil.copytree(source / "signals", case / "signals")
+
+        def write(filename, rows):
+            (case / (filename + ".txt")).write_text("\n".join(rows) + "\n")
+
+        def extend(filename, replacements, more):
+            lines = (source / (filename + ".txt")).read_text().splitlines()
+            write(filename, [replacements.get(int(line.split(",")[0]), line)
+                             for line in lines if line.strip()] + more)
+
+        extend("network", {10: "10,21,19", 9: "9,21,20", 16: "16,212121,19,18,3",
+                           15: "15,212121,20,3,17"}, ["19,1111,16,10", "20,1111,15,9"])
+        extend("mapPosition", {10: "10,100,-300,0", 9: "9,100,300,0"},
+               ["19,100,-200,0", "20,100,200,0"])
+        write("unsignalizedIntersection",
+              [(source / "unsignalizedIntersection.txt").read_text(), "19", "20"])
+        write("csList", ["19,2,60", "20,2,60"])
+        write("vehicleFamily", ["8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8"])
+        write("fixedGenerateTable", ["1000,0,4,8-1,0"])
+        write("vehicleRoutingParam", ["1,0,0,0,0,0,0"])
+        settings = ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0", "FLAG_EV_COMM=false",
+                    "FLAG_VERBOSE=false", f"RESULT_RUN_INFO_FILE={os.devnull}"]
+        if profiles:
+            settings += ["FLAG_USE_EV_EXTERNAL_CS=true", f"EV_EXTERNAL_CS_PURPOSE={purpose}"]
+        write("evExternalCS", profiles or ["ignored while disabled"])
+        write("init", settings)
+        run = subprocess.run([EXE, "-d", str(case) + "/", "-r", str(seed), "-t", "150000",
+                              "-s", "-m", "-L", "--gen-ev", "--no-generate-random-vehicle",
+                              "--no-cache-routing-read", "--no-cache-routing-write"],
+                             cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=60,
+                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(run.returncode, 0, run.stdout[-1500:])
+        with (case / "result" / "vehicleTrip.txt").open() as stream:
+            trip, = csv.reader(stream)
+        output = case / "result" / "evExternalCS.csv"
+        if not profiles:
+            self.assertFalse(output.exists())
+            return trip, []
+        with output.open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertTrue(all(None not in row and None not in row.values() for row in rows))
+        return trip, rows
+
+    def test_external_exit(self):
+        common = "4,3,DEFAULT,0,200000,"
+        rows = [common + "A,CLOSED,0,0,0,0,12,10000:600:7,2000:100:1",
+                common + "B,OPEN,60,0,60,1800,12,10000:600:7,2000:100:1",
+                common + "C,DENIED,60,30,0,1800,12,10000:600:7,2000:100:1",
+                common + "NONE,OPEN,0,0,0,0,12,12000:700:8,0:0:0"]
+        for seed, expected in ((105, 0.196510), (1, 0.746510)):
+            baseline, _ = self.external_trip(f"base{seed}", seed)
+            self.assertEqual((baseline[3], baseline[16]), ("102100", ""))
+            self.assertAlmostEqual(float(baseline[17]), expected, places=5)
+            trip, (closed, free, denied, skip) = self.external_trip(f"enabled{seed}", seed, rows)
+            self.assertEqual(trip, baseline)
+            self.assertEqual((closed["plan_reason"], denied["plan_reason"]), ("closed", "access_denied"))
+            self.assertEqual(free["actual_exit_ms"], trip[3])
+            self.assertAlmostEqual(float(free["actual_exit_soc"]), expected, places=5)
+            self.assertEqual((skip["plan_reason"], skip["station_id"]), ("no_charge", ""))
+            if seed == 105:
+                self.assertEqual(free["plan_reason"], "external_charge")
+                self.assertEqual(float(free["forecast_cost_yen"]), 0)
+                self.assertGreater(float(free["forecast_charge_j"]), 0)
+                self.assertAlmostEqual(float(free["forecast_final_j"]), 12 * 3600000)
+                self.assertGreater(float(skip["forecast_shortfall_j"]), 0)
+            else:
+                self.assertEqual(free["plan_reason"], "no_charge_needed")
+        _, (closed,) = self.external_trip("closed", 105, rows[:1])
+        self.assertEqual(closed["options_reason"], "no_continuation")
+        _, (missing,) = self.external_trip("missing", 105, rows, purpose="OTHER")
+        self.assertEqual(missing["options_reason"], "missing_profile")
+
     def run_trip(self, scenario, **settings):
         case = self.root / (scenario + str(settings.get("power", "")))
         folder = simulate(case, scenario, **settings)

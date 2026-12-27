@@ -43,6 +43,7 @@ public:
     static void prepareRouteObservations();
     static void prepareEVAuxiliary();
     static void prepareEVVisits();
+    static void prepareEVExternalCS();
     static void writeRouteObservation(
         Vehicle* vehicle, const Intersection* exitNode);
 

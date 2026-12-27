@@ -61,7 +61,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
              loops=1, injection="", stations=(), routing_params=(), preferred_ranks=(),
              branch=("21,200,200,0", "22,600,200,0"), counter_positions=None,
-             monitor=True):
+             monitor=True, external=()):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -100,6 +100,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         write("vehicleFamily.txt", families)
         write("evAuxiliary.txt", auxiliary)
         write("evBattery.txt", battery)
+        write("evExternalCS.txt", external)
         write("evDrivetrain.txt", drivetrain)
         write("init.txt", [*settings, *init])
         write("fixedGenerateTable.txt", vehicles)

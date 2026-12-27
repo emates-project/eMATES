@@ -130,6 +130,7 @@ void EVRouteForecast::findAlternative(
             result.gates = _gates;
             result.passesToGoal = current.passes;
             result.passCostToGoal = current.passage;
+            finish(state, node->section()->intersection(!node->isUp()), downstream(node), result);
             break;
         }
         const auto* previous = node->section()->intersection(!node->isUp());

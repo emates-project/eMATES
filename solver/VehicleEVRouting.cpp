@@ -8,6 +8,7 @@
 #include "CSNodeBase.hpp"
 #include "GVManager.hpp"
 #include "LinkFlowRecord.hpp"
+#include "RoadMap.hpp"
 #include "Section.hpp"
 #include "TimeManager.hpp"
 #include <AmuLineSegment.hpp>
@@ -215,6 +216,19 @@ EVRouteForecast::Status EVRouteForecast::advance(
     return Status::Valid;
 }
 
+void EVRouteForecast::finish(const State& state, const Intersection* approach,
+                             const Intersection* exit, VehicleEV::ChargingRouteTrial& trial) const
+{
+    trial.terminalTimeMs = state.timeMs;
+    trial.terminalEnergyJ = state.budget.remainingJ;
+    const auto* map = _ev.location()->roadMap();
+    if (map && !map->externalCS().empty())
+    {
+        trial.external = map->externalCS().forecast(exit->id(), approach->id(),
+                                                    state.timeMs, state.budget);
+    }
+}
+
 // 試算中は車両・経路・施設の状態を変更しない。
 // Forecast only. Never mutate the EV, route or station.
 VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
@@ -246,6 +260,10 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
         {
             return status;
         }
+    }
+    if (trial && path.size() >= 2)
+    {
+        forecast.finish(state, path[path.size() - 2], path.back(), *trial);
     }
     return ChargingRouteTrial::Status::Valid;
 }

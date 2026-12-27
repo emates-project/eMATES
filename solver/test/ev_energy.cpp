@@ -11,6 +11,63 @@ using namespace charging_test;
 
 namespace
 {
+    void checkExternal(Checks& check)
+    {
+        using namespace ev_external;
+        using Status = Plan::Status;
+        constexpr double k = joulesPerKWh;
+        FastPorts real;
+        real.fill();
+        const auto queue = real.station.waitingVehicles();
+        const double battery = real.first.batteryRemain();
+        const ev_energy::RouteBudget exit{10*k, 50*k, 2.5*k};
+        Profile p;
+        p.station = "A";
+        p.powerKW = 60;
+        p.pricePerKWh = 30;
+        p.terminalTargetJ = 5*k;
+        p.waitSeconds = 30;
+        p.dwellSeconds = 600;
+        p.before = {{10000, 600, 7*k}};
+        p.after = {{2000, 100, k}};
+        const auto plan = evaluate(p, exit);
+        check.expect(plan.feasible(), "7 kWh to station");
+        check.near(plan.arrivalJ, 3*k, "arrival without borrowing charge");
+        check.near(plan.chargeJ, 3*k, "minimum charge");
+        check.near(plan.finalJ, 5*k, "common terminal target");
+        check.near(plan.shortfallJ, 0, "no terminal shortfall after charging");
+        check.near(plan.costYen, 90, "energy bill without time cost");
+        check.near(plan.distanceM, 12000, "external metres only");
+        check.near(plan.travelSeconds + plan.serviceSeconds + plan.waitSeconds, 910, "external seconds");
+        p.before.front().demandJ = 7.5*k;
+        check.expect(evaluate(p, exit).feasible(), "exactly at reserve");
+        p.before.front().demandJ = 8*k;
+        check.expect(evaluate(p, exit).status == Status::StationUnreachable, "8 kWh needs a top-up");
+        check.expect(evaluate(p, {12*k, 50*k, 2.5*k}).feasible(), "2 kWh acquired inside");
+        p.before.push_back({10, 10, -2*k});
+        check.expect(evaluate(p, exit).status == Status::StationUnreachable, "no future recovery credit");
+        p.before = {{10000, 600, 7*k}};
+        p.after = {{2000, 100, 4*k}, {100, 10, -3*k}};
+        check.near(evaluate(p, exit).chargeJ, 3.5*k, "protect reserve before later recovery");
+        p.after = {{2000, 100, 51*k}};
+        check.expect(evaluate(p, exit).status == Status::Capacity, "unreachable beyond charging");
+        p.after = {{2000, 100, 0.25*k}};
+        p.dwellSeconds = 1;
+        check.expect(evaluate(p, exit).status == Status::InsufficientDwell, "dwell includes waiting");
+        p.station.clear();
+        const auto skip = evaluate(p, exit);
+        check.expect(skip.feasible() && skip.station.empty(), "no-charge alternative");
+        check.near(skip.shortfallJ, 2.25*k, "terminal shortfall without charging");
+        check.near(skip.costYen, 0, "no virtual charge bill");
+        p.after.front().demandJ = k;
+        check.expect(evaluate(p, exit).status == Status::EndpointUnreachable, "infeasible skip");
+        check.expect(real.station.waitingVehicles() == queue && real.first.chargingVisits().size() == 1,
+                     "no internal admissions or changes to the station queue");
+        check.near(real.first.batteryRemain(), battery, "no internal battery transfer");
+        check.near(real.station.instantaneousCharge(), 0, "no internal charging load");
+        check.near(real.station.integratedCharge(), 0, "no internal charging energy");
+    }
+
     void checkWork(Checks& check)
     {
         VehicleEVBodyProperty body;
@@ -623,6 +680,7 @@ int main()
     initialize(app);
     Checks check;
     checkWork(check);
+    checkExternal(check);
     checkRouteBudget(check);
     checkMergedRoutes(check);
     checkArrivalQueue(check);

@@ -263,6 +263,17 @@ bool Simulator::getReadyVehicles()
     _vehicleGenerator->setSimulator(this);
 
     const auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_USE_EV_EXTERNAL_CS"))
+    {
+        if (!gv.getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+        {
+            cerr << "ERROR: FLAG_USE_EV_EXTERNAL_CS requires FLAG_CHECK_EV_ROUTE_ENERGY" << endl;
+            return false;
+        }
+        if (!_roadMap->loadExternalCS(gv.getString("EV_EXTERNAL_CS_FILE"),
+                                      gv.getString("EV_EXTERNAL_CS_PURPOSE"))) return false;
+        VehicleTripWriter::prepareEVExternalCS();
+    }
     if (gv.getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
     {
         // 終了時のファイル出力に先立ち検査する。 / Reject aliases before the first step.
