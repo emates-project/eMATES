@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <map>
 #include <string>
+#include <vector>
 
 //######################################################################
 /**
@@ -260,6 +261,20 @@ protected:
      */
     virtual void _resetRouting();
 
+    // 未到達からの最初の遷移だけを記録する。階層間の伝播も対象。
+    // Track the first label transition, including propagation to lower ranks.
+    void _label(NodeStatusAStar* node, NodeStatusBase::NodeLabel label)
+    {
+        if (node->label() == NodeStatusBase::NodeLabel::UNREACHED
+            && !_denseReset())
+        {
+            _touched.push_back(node);
+        }
+        node->setLabel(label);
+    }
+
+    void _clearNodes();
+
     /**
      * @~japanese ゴールまでの直線距離の最小値を戻す
      * @note ゴールは複数存在する可能性がある．
@@ -275,6 +290,19 @@ protected:
      * @~english  Container for NodeStatus
      */
     std::map<std::string, NodeStatusAStar*, std::less<std::string> > _snodes;
+
+private:
+    // _snodes が所有する状態。次の探索にも配列の容量を再利用する。
+    // Borrowed from _snodes. Reuse the allocated storage across searches.
+    std::vector<NodeStatusAStar*> _touched;
+
+    // 広い探索ではランダムな順の書き戻しを避け、一覧の増加も抑える。
+    // Once half the states are reached, stop growing the list and sweep in
+    // map order instead of writing back to every state in discovery order.
+    bool _denseReset() const
+    {
+        return _touched.size() * 2 >= _snodes.size();
+    }
 };
 
 #endif //__PF_ASTAR_H__

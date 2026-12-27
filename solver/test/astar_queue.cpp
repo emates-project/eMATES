@@ -14,6 +14,7 @@ namespace
     {
         using Queue = typename Router::PriorityQueue;
         using Router::_snodes;
+        using Router::_resetRouting;
         using Router::_visitNode;
     };
 
@@ -82,9 +83,7 @@ namespace
         }
         auto* low = router._snodes.at(lower.id());
         auto* high = router._snodes.at(upper.id());
-        low->setLabel(Label::LABELED);
-        low->setEstimatedCost(40);
-        queue.push(low);
+        router._visitNode(low, nullptr, "-1", 0, 0, 40, 40, queue);
         router._visitNode(high, &across, source.id(), 0, 0, 5, 5, queue);
         check.expect(low->label() == Label::UPPERLABELED && queue.pop() == high,
                      "the upper node must take over");
@@ -92,6 +91,17 @@ namespace
         router._visitNode(low, &down, upper.id(), 0, 0, 5, 5, queue);
         check.expect(queue.pop() == low && low->prevId() == upper.id() && !queue.pop(),
                      "downward link must reactivate the lower node once");
+        router._resetRouting();
+        check.expect(low->label() == Label::UNREACHED && low->prevId() == "-1"
+                         && low->cost() == DBL_MAX && high->label() == Label::UNREACHED,
+                     "delegated and reactivated states must reset");
+        // Propagation alone must also be tracked when no downward expansion follows.
+        router._visitNode(high, &across, source.id(), 0, 0, 5, 5, queue);
+        check.expect(low->label() == Label::UPPERLABELED && queue.pop() == high,
+                     "unreached lower state must inherit the upper label");
+        router._resetRouting();
+        check.expect(low->label() == Label::UNREACHED && high->label() == Label::UNREACHED,
+                     "a propagation-only state survived the next search");
     }
 }
 

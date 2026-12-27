@@ -123,8 +123,6 @@ protected:
         std::string prevId, double dist, double estimatedDist, double cost,
         double estimatedCost, PriorityQueue& pq) override;
 
-    virtual void _resetRouting() override;
-
     virtual void _resetStatus() override;
 
     ///@}

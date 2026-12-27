@@ -28,13 +28,13 @@ void RouterAStarHierarchy::initialize(const RoutingNetwork* network)
 {
     // _snodesの設定と_maxNetworkRankの決定
     // Set _snodes and determine _maxNetworkRank
-    _snodes.clear();
+    _clearNodes();
     _maxNetworkRank                     = 0;
     const RoutingNetwork* targetNetwork = network;
 
     while (true)
     {
-        for (auto itr : targetNetwork->nodes())
+        for (const auto& itr : targetNetwork->nodes())
         {
             NodeStatus* anode = new NodeStatus(itr.second);
             if (itr.second->upperNode()
@@ -246,7 +246,7 @@ void RouterAStarHierarchy::_visitNode(
         // Always update
         _updateNode(
             nextNode, prevId, dist, estimatedDist, cost, estimatedCost, pq);
-        nextNode->setLabel(Label::LABELED);
+        _label(nextNode, Label::LABELED);
         pq.push(nextNode);
         /*
          * 下位ノードがあれば，そのラベルをUPPERLABELEDに変更する
@@ -310,33 +310,13 @@ void RouterAStarHierarchy::_visitNode(
             target = dynamic_cast<NodeStatusAStarHierarchy*>(
                 _snodes[target->lowerId()]);
 
-            target->setLabel(Label::UPPERLABELED);
+            _label(target, Label::UPPERLABELED);
             if (target->lowerId() == "-1")
             {
                 break;
             }
         }
     }
-}
-
-//======================================================================
-void RouterAStarHierarchy::_resetRouting()
-{
-    for (auto itr : _snodes)
-    {
-        itr.second->setPrevId("-1");
-        itr.second->setDistance(DBL_MAX);
-        itr.second->setEstimatedDistance(DBL_MAX);
-        itr.second->setCost(DBL_MAX);
-        itr.second->setEstimatedCost(DBL_MAX);
-        itr.second->setLabel(Label::UNREACHED);
-    }
-
-    _startNode = nullptr;
-    _goalNodes.clear();
-
-    // upperId, lowerId, _preferredNetworkRankはそのままでよい
-    // upperId, lowerId, _preferredNetworkRank can be left as they are
 }
 
 //======================================================================
