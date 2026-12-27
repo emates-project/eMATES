@@ -83,6 +83,25 @@ Set `FLAG_OUTPUT_EV_LINK_ENERGY=true` to write `result/evLinkEnergy.csv` at shut
 旅行時間と同じ観測窓 `[start_ms,end_ms)` を使い、退出した窓に走行全体を帰属させます。最終窓 `closed=0` は最終実行時刻に 1 ステップを足した値を終端とし、参照用のみです。未完走と流出なしは出力しません。1 行の `count` は完走件数、`net_mean_wh` は正味消費の平均 [Wh]、`net_variance_wh2` は母分散 [Wh²]、残りの電力量列は窓内合計 [Wh] です。
 
 Each complete traversal goes to the travel-time window `[start_ms,end_ms)` containing its exit. The final open window (`closed=0`) ends one step after the last simulated timestamp and is for reporting only. Unfinished traversals and bins without exits produce no rows. Each row gives a traversal `count`, net mean `net_mean_wh` [Wh], population variance `net_variance_wh2` [Wh²] and component totals [Wh].
+## 再探索の時刻 / Scheduling a new decision
+
+既定では情報受信車が交差点を出るたびに再評価し、その他の車両は目標がない場合か現在の経路を維持できない場合に選択します。次の `init.txt` の例では、充電施設へ向かう車両の通常判断を 30 分周期にまとめ、再評価の間隔を 2 分以上とします。時間は 0〜4294967295 の整数ミリ秒です。
+
+By default, receivers reconsider at every intersection exit. Other EVs choose when they lack a target or cannot keep their route. These `init.txt` settings schedule ordinary decisions for station-bound vehicles every 30 minutes and leave at least 2 minutes between reviews. Use integer milliseconds from 0 to 4294967295.
+
+```ini
+CS_RESELECT_PERIOD_MS=1800000
+CS_RESELECT_MIN_INTERVAL_MS=120000
+FLAG_GATE_CS_RESELECTION=true
+```
+
+期限はシミュレーション開始からの周期境界です。刻みが 30 分をまたぎ、次の交差点流出が 30 分 12 秒なら、保留要求や情報更新もまとめてその時点で 1 回だけ選びます。最小間隔内なら次の機会まで要求を保留します。初回・閉鎖・到達不能は間隔の制約を受けません。直行確定後と構内待機・充電中は周期の対象外です。入庫または取消で保留理由を破棄します。
+
+Deadlines are aligned with simulation time. If a step crosses 30 minutes and the next exit is at 30 min 12 s, any deferred requests and updates are coalesced into one decision there. Requests within the minimum interval wait for the next eligible exit. Initial selection, closure and lost reachability bypass the interval. Direct travel, queuing and charging are outside the periodic schedule. Admission and cancellation clear pending reasons.
+
+`FLAG_GATE_CS_RESELECTION=false` なら周期判断を通常判断に追加します。`FLAG_STAGGER_CS_RESELECTION=true` は車両 ID から位相を決め、乱数を消費しません。`FLAG_CS_RESELECT_ON_INFO=true` は遅延配信を有効にした情報受信車について現目標の有効な新着情報を契機にします。詳細出力の `CS decision` は最初の要求時刻・実行時刻 [ms] と理由の和を示します。初回 1、通常 2、周期 4、情報 8、保留 16、閉鎖 32、到達不能 64 です。
+
+With `FLAG_GATE_CS_RESELECTION=false`, periodic checks supplement ordinary decisions. `FLAG_STAGGER_CS_RESELECTION=true` derives each phase from the vehicle ID without random draws. With delayed information enabled, `FLAG_CS_RESELECT_ON_INFO=true` triggers a review on a fresh delivered report for a receiver's current station. The verbose `CS decision` line reports the earliest request and execution times [ms] and a sum of reason flags. Values are initial 1, ordinary 2, periodic 4, information 8, deferred 16, closed 32 and infeasible 64.
 
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 

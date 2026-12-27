@@ -198,7 +198,8 @@ bool GVReader::readGV(GVManager* gv)
         if (key == "CS_LOGIT_TEMPERATURE" && number <= 0)
             invalid("a positive temperature in generalized cost units");
         if ((key == "CS_WAIT_OBSERVATION_INTERVAL_MS" || key == "CS_WAIT_DELIVERY_DELAY_MS"
-             || key == "CS_WAIT_MAX_AGE_MS")
+             || key == "CS_WAIT_MAX_AGE_MS" || key == "CS_RESELECT_PERIOD_MS"
+             || key == "CS_RESELECT_MIN_INTERVAL_MS")
             && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
             invalid("a nonnegative integer millisecond duration in range");
         if (key == "CS_WAIT_FALLBACK_SECONDS" && number < 0)

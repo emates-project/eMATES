@@ -74,6 +74,11 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_WAIT_DELIVERY_DELAY_MS` | Numeric | `0` | 観測から配信までの遅延 [ms] | Delay from observation to delivery [ms] |
 | `CS_WAIT_MAX_AGE_MS` | Numeric | `0` | 観測からの有効期間 [ms]。0 は無期限 | Maximum age from observation [ms]. Zero disables expiry |
 | `CS_WAIT_FALLBACK_SECONDS` | Numeric | `0` | 未受信・情報欠損時の仮定待ち時間 [秒] | Assumed wait for missing or unusable information [s] |
+| `CS_RESELECT_PERIOD_MS` | Numeric | `0` | 充電先の周期再評価 [ms]、0 は周期なし | Periodic station review [ms], zero disables the timer |
+| `CS_RESELECT_MIN_INTERVAL_MS` | Numeric | `0` | 通常の再評価の最小間隔 [ms] | Minimum interval between ordinary decisions [ms] |
+| `FLAG_GATE_CS_RESELECTION` | Flag | `false` | 周期が正のとき情報受信車の通常判断を期限まで待つ | With a positive period, replace ordinary receiver checks with deadlines |
+| `FLAG_STAGGER_CS_RESELECTION` | Flag | `false` | 車両 ID で周期の位相を分散 | Offset deadlines deterministically by vehicle ID |
+| `FLAG_CS_RESELECT_ON_INFO` | Flag | `false` | 現目標の待ち情報の新たな配信を再評価の契機にする | Request a review on a fresh delivered wait for the current station |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
