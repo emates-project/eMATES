@@ -4,6 +4,12 @@
 
 Run from the repository root. Build the C++ unit tests explicitly. The simulation tests use the Python 3 standard library.
 
+### 先読み車線選択 / Look-ahead lane choice
+
+`ctest -R '^lane-(preference|lookahead)$' --output-on-failure` は目標に届く経路、代替経路、候補なしの順序と必要車線変更回数を検査する。左右折、区間長11.5・21.5・49.5 m、通常車とEV、シード1・2・131・132を組み合わせ、指定先への退出と車線変更中の交差点進入警告を別々に調べる。車線変更の安全判定は経路評価とは独立している。
+
+The two tests above check lane-change counts for exact, fallback and absent routes. The simulations cover both turn directions, clear lengths of 11.5, 21.5 and 49.5 m, regular vehicles and EVs, and seeds 1, 2, 131 and 132. They check the actual exit separately from warnings about entering a junction mid-change. Route preference does not override gap acceptance.
+
 ### 出力先の検証 / Output streams
 
 ビルド先で `ctest -L output --output-on-failure` を実行する。`routing-link-output` は初期リンクとランク1の集約リンクについて、指定先と標準出力を個別に検査する。`routing-link-diagnostic` は交差点未設定時の終了値と標準エラーを子プロセスで検査する。`settings-signal-output` は設定一覧と信号の各周期が指定先に届くことを確認する。
