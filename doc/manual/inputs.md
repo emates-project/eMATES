@@ -134,6 +134,7 @@ On loading each table, the solver checks that origins have an outgoing lane and 
 | `EV_AUXILIARY_FILE` | `evAuxiliary.txt` | [補機電力 / Auxiliary load](../ev-auxiliary.md) · `key,total_W` または / or `key,base_W,hvac_W` |
 | `EV_DRIVETRAIN_FILE` | `evDrivetrain.txt` | [駆動・回生 / Drivetrain](../ev-drivetrain.md) · `type,quantity,speed_kmh,absWheel_kW,SoC,value,source` |
 | `CS_LIST_FILE` | `csList.txt` | **条件付き / Conditional** · [充電施設 / Charging stations](../ev-charging.md) · `node,ports,kW[,policy[,metres,seconds[,basis,efficiency]]]` |
+| `EV_EXTERNAL_CS_FILE` | `evExternalCS.txt` | `FLAG_USE_EV_EXTERNAL_CS=true` で使用。流出先・進入元・目的・時間帯別の継続案 / Continuations by exit, approach, purpose and time when enabled. [書式 / Format](charging-routing.md) |
 
 ### 車種の定義 / Defining types
 
