@@ -21,9 +21,10 @@ def input_defaults(root):
     )
     defaults = {}
     for key, expression in entries:
-        # Include inputs behind build flags. Output paths and CS strategies
-        # have separate references and are not input filenames.
-        if key.startswith(("RESULT_", "LOG_", "CS_SEARCH_STRATEGY_")):
+        # manual-settings checks these behavioral strings and their defaults.
+        # They are not filenames, even though GVManager stores both as strings.
+        settings = {"CS_SELECTION_RULE", "EV_EXTERNAL_CS_PURPOSE", "CS_DEFER_POINTS"}
+        if key in settings or key.startswith(("RESULT_", "LOG_", "CS_SEARCH_STRATEGY_")):
             continue
         if expression in paths:
             defaults[key] = paths[expression]
