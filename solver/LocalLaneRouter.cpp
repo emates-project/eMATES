@@ -6,6 +6,7 @@
  * @file LocalLaneRouter.cpp
  */
 #include "LocalLaneRouter.hpp"
+#include "LaneRoutePreference.hpp"
 #include "CSNodeFast.hpp" // [EV]
 #include "CSNodeNormal.hpp" // [EV]
 #include "CustomMessage.hpp"
@@ -94,14 +95,9 @@ void LocalLaneRouter::localReroute(
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 探索
-    // Routing
-    _isRouteConsistentFarLane[LP::Left]  = false;
-    _isRouteConsistentFarLane[LP::Right] = false;
-
     // 周囲のレーンの探索
     // Search peripheral lanes
-    _searchPeripheralLanes(
+    const bool hasFoundValidLocalRoute = _searchPeripheralLanes(
         lane, distance, frontIntersection, nextIntersection, ways, goalLanes);
 #ifdef INCLUDE_TRAMS
     // 路面電車の場合は以下の処理は必要ない
@@ -111,12 +107,6 @@ void LocalLaneRouter::localReroute(
         return;
     }
 #endif //INCLUDE_TRAMS
-
-    bool hasFoundValidLocalRoute = _isRouteConsistentLane[LP::Left]
-        || _isRouteConsistentLane[LP::Center]
-        || _isRouteConsistentLane[LP::Right]
-        || _isRouteConsistentFarLane[LP::Left]
-        || _isRouteConsistentFarLane[LP::Right];
 
     /*
      * 経路が見つからなかった場合，ひとまず目前の交差点を目的の方向に通過する
@@ -139,16 +129,23 @@ void LocalLaneRouter::localReroute(
             shortWays.push_back(nextSection);
             vector<const Lane*> exitLanes
                 = nextSection->lanesFrom(frontIntersection);
-            _searchPeripheralLanes(
-                lane, distance, frontIntersection, nextIntersection, shortWays,
-                exitLanes);
+            if (!exitLanes.empty())
+            {
+                _searchPeripheralLanes(
+                    lane, distance, frontIntersection, nextIntersection,
+                    shortWays, exitLanes);
+                // 直近の交差点を通過できても元の目標には届かない。
+                // This shorter search can only supply fallback paths.
+                for (auto& match : _routeMatch)
+                {
+                    if (match == RouteMatch::Reached)
+                    {
+                        match = RouteMatch::Fallback;
+                    }
+                }
+            }
         }
     }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 車線変更の必要回数を求める
-    // Find the number of lane-changes required
-    _calcNumLaneChangeRequired();
 
     /*
      * 対象レーンの効用を計算し車線変更先を決定する
@@ -457,18 +454,18 @@ bool LocalLaneRouter::_decideGoalLanes(
 }
 
 //==============================================================================
-void LocalLaneRouter::_searchPeripheralLanes(
+bool LocalLaneRouter::_searchPeripheralLanes(
     const Lane* lane, double distance, const Intersection* frontIntersection,
     const Intersection* nextIntersection, vector<const Section*>& ways,
     vector<const Lane*>& goalLanes)
 {
+    clear();
     vector<const Lane*> lanes;
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 中央レーンの探索
-    // Searching center lane
-    _targetLanes[LP::Center]           = lane;
-    _isRouteConsistentLane[LP::Center] = _getLocalLaneRoute(
+    // Search the current lane.
+    _targetLanes[LP::Center] = lane;
+    _routeMatch[LP::Center]  = _getLocalLaneRoute(
         lane, frontIntersection, nextIntersection, ways, goalLanes, lanes);
 
     // 中央レーンの探索が失敗した場合は代替経路を設定
@@ -487,139 +484,46 @@ void LocalLaneRouter::_searchPeripheralLanes(
     _localRoute->setLocalRoute(lanes);
     _setIntersectionLanes(lanes, frontIntersection);
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 左レーンの探索
-    // Searching left lane
-    _searchSideLanes(
-        LP::Left, lane, distance, frontIntersection, nextIntersection, ways,
-        goalLanes);
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 右レーンの探索
-    // Searching right lane
-    _searchSideLanes(
-        LP::Right, lane, distance, frontIntersection, nextIntersection, ways,
-        goalLanes);
-}
-
-//==============================================================================
-void LocalLaneRouter::_searchSideLanes(
-    LP::Type direction, const Lane* lane, double distance,
-    const Intersection* frontIntersection, const Intersection* nextIntersection,
-    vector<const Section*>& ways, vector<const Lane*>& goalLanes)
-{
-
-    _targetLanes[direction] = lane->sideLane(direction, distance);
-    if (!_targetLanes[direction])
+    // 同じ回数の車線変更で届く左右の候補を比較する。代替しかなければ
+    // さらに外側を調べるが、実際に変更する先は常に直隣に限る。
+    // Search both sides at each depth. Keep looking past fallbacks but
+    // only offer the immediate neighbor for the next lane change.
+    LaneRoutePreference preference(_routeMatch[LP::Center]);
+    const Lane* outer[3] = {lane, lane, lane};
+    const int   laneCount = static_cast<int>(lane->parent()->lanes().size());
+    for (int depth = 1; depth < laneCount; ++depth)
     {
-        return;
-    }
-
-    // 到達可能性の更新
-    // Update reachability
-    vector<const Lane*> lanes;
-    _isRouteConsistentLane[direction] = _getLocalLaneRoute(
-        _targetLanes[direction], frontIntersection, nextIntersection, ways,
-        goalLanes, lanes);
-
-    /*
-     * 中央レーンから到達可能であれば左右のレーンの処理は不要
-     *
-     * If reachable from the center lane, processing left and right lanes is not
-     * required.
-     */
-    if (_isRouteConsistentLane[LP::Center])
-    {
-        return;
-    }
-
-    /*
-     * 左レーンから到達可能であれば右レーンの処理は不要
-     *
-     * If reachable from the center or left lane, processing right lane is not
-     * required.
-     */
-    if (direction == LP::Right && _isRouteConsistentLane[LP::Left])
-    {
-        return;
-    }
-
-    // 希望経路が見つかれば探索結果を格納する
-    // Store the search result if the desired route is found
-    if (!(lanes.empty()))
-    {
-        _desiredLocalRoute.resize(lanes.size());
-        copy(lanes.begin(), lanes.end(), _desiredLocalRoute.begin());
-        return;
-    }
-
-    /*
-     * 希望経路が見つからなければさらに隣のレーンを探索する
-     *   車線変更完了後の再探索で希望経路を格納するため，この時点では探索結果を
-     *   格納する必要はなく，到達可能性を記録するだけでよい
-     *
-     * If the desired route not found, further search the adjacent lane
-     *   Since the desired route is stored in the re-search after the lane-
-     *   change is complete, there is no need to store the search result at this
-     *   point, just record the reachability.
-     */
-    const Lane* targetLane
-        = _targetLanes[direction]->sideLane(direction, distance);
-    while (targetLane && lanes.empty())
-    {
-        _isRouteConsistentFarLane[direction] = _getLocalLaneRoute(
-            targetLane, frontIntersection, nextIntersection, ways, goalLanes,
-            lanes);
-        targetLane = targetLane->sideLane(direction, distance);
-    }
-}
-
-//==============================================================================
-void LocalLaneRouter::_calcNumLaneChangeRequired()
-{
-    if (_isRouteConsistentLane[LP::Left])
-    {
-        _numLaneChangeRequired[LP::Left] = 0;
-        _numLaneChangeRequired[LP::Center]
-            = _isRouteConsistentLane[LP::Center] ? 0 : 1;
-        _numLaneChangeRequired[LP::Right] = _isRouteConsistentLane[LP::Right]
-            ? 0
-            : (_numLaneChangeRequired[LP::Center] + 1);
-    }
-    else if (_isRouteConsistentLane[LP::Center])
-    {
-        _numLaneChangeRequired[LP::Center] = 0;
-        _numLaneChangeRequired[LP::Right]
-            = _isRouteConsistentLane[LP::Right] ? 0 : 1;
-        _numLaneChangeRequired[LP::Left]
-            = _isRouteConsistentLane[LP::Left] ? 0 : 1;
-    }
-    else if (_isRouteConsistentLane[LP::Right])
-    {
-        _numLaneChangeRequired[LP::Right] = 0;
-        _numLaneChangeRequired[LP::Center]
-            = _isRouteConsistentLane[LP::Center] ? 0 : 1;
-        _numLaneChangeRequired[LP::Left] = _isRouteConsistentLane[LP::Left]
-            ? 0
-            : (_numLaneChangeRequired[LP::Center] + 1);
-    }
-    else
-    {
-        // 1回以内の車線変更では大域的経路を満足できない場合
-        // In the case the global route cannot be satisfied within a lane-change
-        if (_isRouteConsistentFarLane[LP::Left])
+        for (const auto dir : {LP::Left, LP::Right})
         {
-            _numLaneChangeRequired[LP::Left]   = 1;
-            _numLaneChangeRequired[LP::Center] = 2;
-            _numLaneChangeRequired[LP::Right]  = 3;
+            if (!outer[dir])
+            {
+                continue;
+            }
+            outer[dir] = outer[dir]->sideLane(dir, distance);
+            if (!outer[dir])
+            {
+                continue;
+            }
+            const auto match = _getLocalLaneRoute(
+                outer[dir], frontIntersection, nextIntersection, ways,
+                goalLanes, lanes);
+            if (depth == 1)
+            {
+                _targetLanes[dir] = outer[dir];
+                _routeMatch[dir]  = match;
+            }
+            if (preference.consider(dir, depth, match))
+            {
+                _desiredLocalRoute = lanes;
+            }
         }
-        else if (_isRouteConsistentFarLane[LP::Right])
+        if (preference.reached() || (!outer[LP::Left] && !outer[LP::Right]))
         {
-            _numLaneChangeRequired[LP::Left]   = 3;
-            _numLaneChangeRequired[LP::Center] = 2;
-            _numLaneChangeRequired[LP::Right]  = 1;
+            break;
         }
     }
+
+    return preference.countChanges(_routeMatch, _numLaneChangeRequired);
 }
 
 //==============================================================================
@@ -799,14 +703,12 @@ void LocalLaneRouter::_calcSpeedIncentives(
 }
 
 //==============================================================================
-bool LocalLaneRouter::_getLocalLaneRoute(
+LocalLaneRouter::RouteMatch LocalLaneRouter::_getLocalLaneRoute(
     const Lane* startLane, const Intersection* frontIntersection,
     const Intersection* nextIntersection, vector<const Section*>& ways,
     vector<const Lane*>& goalLanes, vector<const Lane*>& result_lanes)
 {
-
-    vector<const Lane*> foundLanes;
-    foundLanes.clear();
+    result_lanes.clear();
     const Section* nextSection = nullptr;
     if (nextIntersection)
     {
@@ -814,20 +716,15 @@ bool LocalLaneRouter::_getLocalLaneRoute(
     }
     bool isNextSectionIncluded = false;
 
-    // 探索
-    // Searching
-    _dfSearchLocalRoute(
-        startLane, ways, nextSection, goalLanes, foundLanes,
+    const bool reached = _dfSearchLocalRoute(
+        startLane, ways, nextSection, goalLanes, result_lanes,
         isNextSectionIncluded);
-
-    if (!(foundLanes.empty()))
+    if (result_lanes.empty())
     {
-        assert(foundLanes.front() == startLane);
-        result_lanes.swap(foundLanes);
-        return true;
+        return RouteMatch::NoPath;
     }
-
-    return false;
+    assert(result_lanes.front() == startLane);
+    return reached ? RouteMatch::Reached : RouteMatch::Fallback;
 }
 
 //==============================================================================
@@ -1143,11 +1040,15 @@ void LocalLaneRouter::print(std::ostream& out) const
             << (_targetLanes[i] ? _targetLanes[i]->id() : "NULL") << endl;
     }
 
-    oss << "Route Followed on Candidate Lane:" << endl;
+    oss << "Route Match on Candidate Lane:" << endl;
     for (unsigned int i = 0; i < 3; i++)
     {
+        const auto match = _routeMatch[i];
         oss << "\t" << lanePositionName[i] << ": "
-            << (_isRouteConsistentLane[i] ? "true" : "false") << endl;
+            << (match == RouteMatch::Reached    ? "reached"
+                : match == RouteMatch::Fallback ? "fallback"
+                                                : "no path")
+            << endl;
     }
 
     oss << "Number of Lane Change Required:" << endl;

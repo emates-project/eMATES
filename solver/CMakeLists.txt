@@ -543,6 +543,18 @@ if(BUILD_MATES_CALC)
     add_test(NAME generation-statistics COMMAND generation-statistics-test)
     set_tests_properties(generation-statistics PROPERTIES LABELS "statistics;generation" TIMEOUT 60)
 
+    add_executable(lane-preference-test test/lane_preference.cpp)
+    target_link_libraries(lane-preference-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(lane-preference-test)
+    UseModules_target_link_libraries_for_xsadd(lane-preference-test)
+    UseModules_target_link_libraries_for_zlib(lane-preference-test)
+    add_test(NAME lane-preference COMMAND lane-preference-test)
+    set_tests_properties(lane-preference PROPERTIES LABELS "short;routing" TIMEOUT 30)
+    add_test(NAME lane-lookahead
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_preparation.py"
+              $<TARGET_FILE:advmates-calc> --case lookahead)
+    set_tests_properties(lane-lookahead PROPERTIES LABELS "short;routing" TIMEOUT 120)
+
     function(add_solver_scenario name)
       string(REPLACE "-" "_" script "${name}")
       add_executable(${name}-driver ${MATES_CALC_SRCS} test/${script}_driver.cpp)
