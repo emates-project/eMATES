@@ -1,10 +1,12 @@
 #include "../AppCalc.hpp"
 #include "../CSNodeFast.hpp"
+#include "../EVRouteForecast.hpp"
 #include "../RoutingLink.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
 #include "../RandomNumberGenerator.hpp"
 #include "../RoadMap.hpp"
+#include "../RouteCacheManager.hpp"
 #include "../RouterAStarHierarchy.hpp"
 #include "../RouterDijkstra.hpp"
 #include "../RouterManager.hpp"
@@ -15,6 +17,7 @@
 #include "../TimeManager.hpp"
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
+#include "charging_fixture.hpp"
 #include "route_measurements.hpp"
 #include <cmath>
 #include <cstdlib>
@@ -29,11 +32,23 @@ namespace
     using route_test::metres;
     using route_test::seconds;
 
+    // Standard A* can still climb to rank 1. Keep this control on physical roads.
+    struct FlatAStar : RouterAStar
+    {
+        bool _canExpandUpward(const RoutingNode*) const override { return false; }
+        bool _canExpandHorizontally(const RoutingNode* node, const RoutingLink* link) const override
+        {
+            return _passesTraversalChecks(node, link);
+        }
+    };
+
     // A preferred rank alone does not prove that the chosen path used it.
     class TracedHierarchy : public RouterAStarHierarchy
     {
     public:
         unsigned int aggregateRank = 0;
+        const RoutingLink* aggregate = nullptr;
+        unsigned int searches = 0;
         unsigned int aggregateStops = 0;
         unsigned int directStops = 0;
         unsigned int transferStops = 0;
@@ -55,6 +70,12 @@ namespace
         }
 
     protected:
+        double _search(std::vector<RoutingNode*>& nodes) override
+        {
+            ++searches;
+            return RouterAStarHierarchy::_search(nodes);
+        }
+
         double _calcEstimatedCost(double cost, NodeStatusAStar* next,
                                   const RoutingLink* link) override
         {
@@ -79,6 +100,7 @@ namespace
                                   const NodeStatusAStar* goal) override
         {
             aggregateRank = 0;
+            aggregate = nullptr;
             aggregateStops = directStops = transferStops = 0;
             for (const auto* n = goal; n != start; n = _snodes.at(n->prevId()))
             {
@@ -99,6 +121,7 @@ namespace
                 if (link->isAggregatedLink() && prev->networkRank() > aggregateRank)
                 {
                     aggregateRank = prev->networkRank();
+                    aggregate = link;
                 }
             }
             RouterAStar::_extractSearchResult(result, start, goal);
@@ -186,9 +209,146 @@ namespace
 
     class RankDriver : public AppCalc
     {
+        bool checkHill(const Path& path)
+        {
+            using Trial = VehicleEV::ChargingRouteTrial;
+            constexpr double kWh = charging_test::joulesPerKWh;
+            struct Probe : VehicleEV
+            {
+                void install(const Route& route)
+                {
+                    const auto& path = route.intersections();
+                    _globalRoute.setGates({path.front(), path.back()});
+                    _globalRoute.replaceRemainingRoute(route);
+                }
+            } ev;
+            charging_test::TypeGenerator generator;
+            if (!generator._setVehicleBodyAttributes(&ev, VehicleType(VehicleCategory::EV, 1)))
+            {
+                return false;
+            }
+
+            // A net-only check would accept 4 kWh. Verify that the descent really
+            // credits energy and that the climb alone exceeds the smaller budget.
+            const Path gates {path[1], path.back()};
+            ev.addBatteryRemain(8 * kWh - ev.batteryRemain());
+            EVRouteForecast forecast(ev, path.back(), gates);
+            auto state = forecast.initial();
+            std::vector<double> remaining {state.budget.remainingJ};
+            for (size_t i = 0; i + 1 < path.size(); ++i)
+            {
+                const Section* failed = nullptr;
+                if (forecast.advance(state, i ? path[i - 1] : nullptr, path[i], path[i + 1], failed)
+                    != Trial::Status::Valid)
+                {
+                    std::cerr << "Reference forecast failed at " << path[i]->id() << '\n';
+                    return false;
+                }
+                remaining.push_back(state.budget.remainingJ);
+            }
+            const double uphill = (remaining[2] - remaining[3]) / kWh;
+            const double recovered = (remaining[4] - remaining[3]) / kWh;
+            const double net = (remaining.front() - remaining.back()) / kWh;
+            std::cout << "Hill forecast [kWh] uphill=" << uphill << " recovered=" << recovered
+                      << " trip_net=" << net << '\n';
+            if (!(uphill > 4 && recovered > 0 && net < 4))
+            {
+                std::cerr << "Fixture no longer distinguishes net and ordered energy\n";
+                return false;
+            }
+
+            const auto* climb = path[2]->nextSection(path[3]);
+            const auto* descent = path[3]->nextSection(path[4]);
+            const double distance = metres(path, path.size() - 1);
+            const double weights[VEHICLE_ROUTING_PARAMETER_SIZE] = {1};
+            RandomNumberGenerator rng;
+            rng.reset();
+            RouterDijkstra reference; // No heuristic or rank penalties.
+            FlatAStar flat;
+            TracedHierarchy hierarchy;
+            RouterBase* routers[] = {&reference, &flat, &hierarchy};
+            for (auto* router : routers)
+            {
+                router->initialize(getRouterManager().routingNetwork(0));
+                router->setInUseOn();
+                // Trials always bypass the cache. Populate it with the first
+                // ordinary search, then alternate the charge on actual hits.
+                for (int run = 0; run < (router == &hierarchy ? 5 : 2); ++run)
+                {
+                    const bool low = run % 2 == 0;
+                    ev.addBatteryRemain((low ? 4 : 8) * kWh - ev.batteryRemain());
+                    router->setWeights(weights);
+                    router->setVehicleType(ev.body()->type());
+                    router->setRandomNumberGenerator(&rng);
+                    hierarchy.setPreferredNetworkRank(2);
+                    std::vector<double> costs;
+                    const Route route = run < 2
+                        ? router->searchTrial(path[0], path[1], gates, costs)
+                        : router->search(path[0], path[1], gates);
+                    getRouteCacheManager().renewContainers();
+                    if (!route.isValid() || route.intersections() != path
+                        || !std::isfinite(route.cost()) || std::abs(route.cost() - distance) > 1e-6)
+                    {
+                        std::cerr << "Hill route or road cost mismatch on run " << run << '\n';
+                        return false;
+                    }
+                    ev.install(route);
+                    Trial failure;
+                    if (ev.canKeepChargingRoute(path[0], path[1], &failure) == low
+                        || (low && (failure.status != Trial::Status::BatteryInfeasible
+                                    || failure.failedSection != climb)))
+                    {
+                        std::cerr << "Hill feasibility mismatch on run " << run << '\n';
+                        return false;
+                    }
+                    if (low)
+                    {
+                        // With constraints disabled, retain the same path and road cost.
+                        auto& gv = AppMates::getGVManager();
+                        gv.resetFlag("FLAG_CHECK_EV_ROUTE_ENERGY", false);
+                        const bool kept = ev.canKeepChargingRoute(path[0], path[1]);
+                        gv.resetFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
+                        const auto& active = ev.globalRoute()->route();
+                        if (!kept || active.intersections() != path || active.cost() != route.cost())
+                        {
+                            std::cerr << "Legacy route changed on run " << run << '\n';
+                            return false;
+                        }
+                    }
+                }
+            }
+            // Two trials and one cache fill. No new search on either hit.
+            if (hierarchy.searches != 3 || hierarchy.aggregateRank != 2 || !hierarchy.aggregate)
+            {
+                std::cerr << "Unexpected hierarchy searches or rank: " << hierarchy.searches
+                          << " / " << hierarchy.aggregateRank << '\n';
+                return false;
+            }
+            const auto& inside = hierarchy.aggregate->includedLowestNodes();
+            for (size_t i = 1; i < inside.size(); ++i)
+            {
+                if (inside[i - 1]->section() == climb && inside[i]->section() == descent)
+                {
+                    return true;
+                }
+            }
+            std::cerr << "Climb and descent must share one aggregate\n";
+            return false;
+        }
+
     public:
         bool check(const std::string& turns)
         {
+            Path path;
+            for (const auto* id : {"000001", "000010", "000011", "000015",
+                                   "000012", "000014", "000013", "000002"})
+            {
+                path.push_back(_simulator->roadMap()->intersection(id));
+            }
+            if (std::getenv("EMATES_TEST_HILL"))
+            {
+                return checkHill(path); // Start with an empty in-memory cache.
+            }
             if (!_simulator->run(2000) || getObjectManager().vehicles().size() != 1
                 || turns.size() != 3)
             {
@@ -198,12 +358,6 @@ namespace
             if (!ev)
             {
                 return false;
-            }
-            Path path;
-            for (const auto* id : {"000001", "000010", "000011", "000015",
-                                   "000012", "000014", "000013", "000002"})
-            {
-                path.push_back(_simulator->roadMap()->intersection(id));
             }
             const auto* count = std::getenv("EMATES_TEST_STATIONS");
             const unsigned int stops = count ? std::stoul(count) : 0;

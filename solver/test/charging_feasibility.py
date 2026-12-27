@@ -40,10 +40,10 @@ def station_trip(write, goal_x=2600, on_route=False, station="19,2,60"):
     write("csList", station)
 
 
-def two_roads(write, weights, *, station=False, shared_approach=False):
-    # 2-3 is 600 m at 10 km/h. The bypass via 4 and 5 runs at 60 km/h.
-    offset = 400 if shared_approach else 800
+def two_roads(write, weights, *, station=False, shared_approach=False, offset=800):
+    # By default 2-3 is 600 m at 10 km/h and the bypass via 4 and 5 runs at 60 km/h.
     if shared_approach:
+        offset = 400
         # Both routes enter 6 from 3, with different arrival times and energy.
         tail = ("3,111111,2,6,5", "6,1111,3,19", "19,1111,6,20", "20,1111,19,10", "10,11,20")
         positions = ("6,5200,0,0", "19,5950,0,0", "20,6050,0,0", "10,6650,0,0")
@@ -190,6 +190,8 @@ class ChargingFeasibilityTest(ChargingCase):
     def test_near_destination_and_reserve(self):
         self.check_trip(goal_x=2100, charge=False)
         self.check_trip("EV_ROUTING_RESERVE_SOC=0.02", goal_x=2100)
+        self.check_trip("EV_ROUTING_RESERVE_SOC=0.02", "FLAG_CHECK_EV_ROUTE_ENERGY=false",
+                        goal_x=2100, charge=False)
         self.check_trip("CS_SEARCH_STRATEGY_ORDINAL=EUCLID", goal_x=2100,
                         station="19,2,0", charge=False)
         # Both plans feasible and tied. Preserve the original order.
@@ -298,6 +300,30 @@ class ChargingFeasibilityTest(ChargingCase):
 
 
 class ChargingAlternativesTest(ChargingCase):
+    def test_cached_approach_needs_detour(self):
+        # Only static weights persist. The shortest route via 2-3 takes
+        # too much auxiliary energy at 1 km/h, so use the longer bypass.
+        saved = None
+        for reuse in (False, True):
+            with self.subTest(reuse=reuse), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 0.72)
+                two_roads(write, "1,0,0,0,0,0,0", offset=100)
+                write("speedLimit", "2,3,1", "2,4,30", "4,5,30", "5,3,30")
+                write("fixedGenerateTable", "1000,0,10,8-1,0")
+                write("vehicleRoutingPrefRank", "1,1")
+                cache = case / "cache" / "route.txt"
+                cache.parent.mkdir()
+                if reuse:
+                    cache.write_bytes(saved)
+                (ev,), log = self.check_run(case, 420000, cache=True, read=reuse)
+                saved = cache.read_bytes()
+                self.assertEqual(count(saved, (1, 2, 3, 10)), 1 + int(reuse))
+                self.assertIn("section=000002000003 alternatives=found", log)
+                self.assertEqual((ev["status"], ev["actual_exit"]), ("exited", "000010"))
+                trip, = rows(case / "result" / "vehicleTrip.txt")
+                self.assertTrue(5400 < float(trip[15]) < 5600, trip)
+
     def test_detour_after_service(self):
         # 3-6 still fits at the last pre-charge check. By departure its
         # predicted entry falls under the limit. Only 3-4-5-6 can finish.

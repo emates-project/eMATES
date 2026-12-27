@@ -578,6 +578,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // CSの待ち状況を確認できる車両の割合
     gv.setNewNumeric("RECEIVE_WAITING_INFO_RATE", 0.00);
 
+    // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
+    // Check forecast energy for charging plans. Actual battery accounting always runs.
+    gv.setNewFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
+
     // CS選択時に各区間の終点で確保する残量比 [0,1]。
     // Minimum state of charge after each leg when comparing charging plans.
     gv.setNewNumeric("EV_ROUTING_RESERVE_SOC", 0.0);

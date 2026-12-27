@@ -67,6 +67,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `RECEIVE_WAITING_INFO_RATE` | Numeric | `0.00` | 待ち情報を受け取る EV の確率 [0, 1] | Probability that an EV receives queue information [0, 1] |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
+| `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
 | `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
 | `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
@@ -75,9 +76,13 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 
 ### 充電先の選択 / Choosing a station
 
-充電経路を比較する際は、経路が存在し、予測残量が各区間で正かつ設定下限以上の候補を評価します。`EV_ROUTING_RESERVE_SOC=0` でも電欠は許容しません。情報を受け取る EV は交差点から単路へ進む際に充電先を再評価します。その他の EV も目標がない場合や経路を維持できない場合に選び直します。両群とも既定で `WAITING_SUM_COST` を使うため、`RECEIVE_WAITING_INFO_RATE=0` でも待ち時間は評価対象です。
+既定では、充電経路を比較する際に、予測残量が各区間で正かつ設定下限以上の候補を評価します。`EV_ROUTING_RESERVE_SOC=0` でも電欠は許容しません。従来の経路と比較するには `FLAG_CHECK_EV_ROUTE_ENERGY=false` を指定します。この設定では予測残量による棄却とそれに伴う再探索を省きます。通行規制、実走行の電力消費、充電、電欠の処理は有効です。
 
-Charging plans require a route and positive forecast energy meeting the reserve throughout the route. Depletion is infeasible even with `EV_ROUTING_RESERVE_SOC=0`. An EV seeking charge that receives queue information re-evaluates its choice on leaving an intersection. Other EVs also reconsider when they have no target or cannot keep their route. Both groups default to `WAITING_SUM_COST`, so the ranking still considers waiting at `RECEIVE_WAITING_INFO_RATE=0`.
+By default, charging plans must retain positive energy and meet the reserve throughout the route. Depletion is infeasible even with `EV_ROUTING_RESERVE_SOC=0`. For comparison with legacy routing, set `FLAG_CHECK_EV_ROUTE_ENERGY=false`. This skips rejection and alternative searches based on predicted energy. Road restrictions, actual energy consumption, charging and physical depletion still apply.
+
+情報を受け取る EV は交差点から単路へ進む際に充電先を再評価します。その他の EV も目標がない場合や経路を維持できない場合に選び直します。両群とも既定で `WAITING_SUM_COST` を使うため、`RECEIVE_WAITING_INFO_RATE=0` でも待ち時間は評価対象です。
+
+An EV seeking charge that receives queue information re-evaluates its choice on leaving an intersection. Other EVs also reconsider when they have no target or cannot keep their route. Both groups default to `WAITING_SUM_COST`, so the ranking still considers waiting at `RECEIVE_WAITING_INFO_RATE=0`.
 
 - `RANDOM` は到達可能な急速充電施設から無作為に選びます。ほかの方式では終点も候補に加えます。<br>
   `RANDOM` samples feasible fast stations. Other strategies also consider the destination.
