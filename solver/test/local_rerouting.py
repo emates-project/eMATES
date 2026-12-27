@@ -76,12 +76,17 @@ class LocalReroutingTest(unittest.TestCase):
                 steps = self.observe(family, 1000, 100, changing=True)
                 active = [s for s in steps if s.shifting]
                 self.assertTrue(active)
-                # The connector update can occur on section entry just before
-                # the shift or on the first active step. It must run only once.
+                # Section entry builds the old lane's route. Starting the
+                # shift on the next step must rebuild it for the new lane (#288).
                 self.assertLess(active[0].time, 31000)
                 first = steps.index(active[0])
-                self.assertEqual(sum(s.executed for s in steps[first - 1:first + 1]), 1)
-                self.assertFalse(active[0].reasons)
+                self.assertGreaterEqual(first, 2)
+                self.assertFalse(steps[first - 2].section)
+                entry, shift = steps[first - 1:first + 1]
+                self.assertTrue(entry.section and shift.section)
+                self.assertFalse(entry.shifting)
+                self.assertEqual((entry.executed, shift.executed), (1, 1))
+                self.assertEqual((entry.reasons, shift.reasons), (0, 0))
                 # The 31 s periodic tick inside the shift is suppressed.
                 self.assertIn(31000, [s.time for s in active])
                 self.assertTrue(all(not s.reasons and not s.executed for s in active[1:]))
