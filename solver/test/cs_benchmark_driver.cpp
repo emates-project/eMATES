@@ -84,9 +84,16 @@ namespace cs_benchmark
             const auto& v = trial.visit;
             values << ',' << v.approach->id() << ',' << v.arrivalMs << ',' << v.arrivalJ
                    << ',' << v.departureMs << ',' << v.departureJ << ',' << v.serviceSeconds
-                   << ',' << v.waitSeconds;
+                   << ',' << v.wait.seconds << ',';
+            if (station) values << v.wait.name();
+            const auto status = v.wait.status;
+            if (status == CSWaitInformation::Status::Delivered
+                || status == CSWaitInformation::Status::Expired
+                || status == CSWaitInformation::Status::Unavailable)
+                values << ',' << v.wait.observationMs << ',' << v.wait.deliveryMs;
+            else values << ",,";
         }
-        else values << std::string(7, ',');
+        else values << std::string(10, ',');
         if (paths)
         {
             values << ',';
@@ -146,7 +153,8 @@ namespace cs_benchmark
                     "goal_passes,goal_pass_cost,service_s,wait_s,tariff,route_term,service_term,"
                     "wait_term,price_term,total,road_found,energy_checked,delta_status,delta_road,"
                     "finalist,approach,arrival_ms,arrival_j,departure_ms,departure_j,forecast_service_s,"
-                    "forecast_wait_s" << (paths ? ",path" : "") << '\n';
+                    "forecast_wait_s,report_state,observed_ms,delivered_ms"
+                    << (paths ? ",path" : "") << '\n';
             }
 
             // Generate the real EV and ordinary OD route once, including cold/warm cache use.

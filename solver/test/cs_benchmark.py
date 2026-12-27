@@ -227,7 +227,38 @@ def battery_arrivals(driver, output):
     assert stations["000010"]["finalist"] == "0"
 
 
+def wait_information(driver, output):
+    # The synthetic occupant gives the first station a live wait of 7.2 seconds.
+    # Even a delayed report that will arrive en route is hidden at the decision.
+    for rate, delay, status, wait in ((1, 0, "delivered", 7.2),
+                                      (0, 0, "uninformed", 5),
+                                      (1, 5000, "pending", 5)):
+        for energy in (False, True):
+            folder = output / f"wait-{status}-{energy}"
+            scenario(folder, 2)
+            init = folder / "init.txt"
+            init.write_text(init.read_text().replace("RECEIVE_WAITING_INFO_RATE=0",
+                            f"RECEIVE_WAITING_INFO_RATE={rate}")
+                            + "FLAG_DELAYED_CS_WAIT_INFO=true\nCS_WAIT_FALLBACK_SECONDS=5\n"
+                            + f"CS_WAIT_DELIVERY_DELAY_MS={delay}\n"
+                            + f"FLAG_CHECK_EV_ROUTE_ENERGY={str(energy).lower()}\n")
+            execute(driver, folder, "WAITING_SUM_COST", "paths", 2)
+            rows = [r for r in read_rows(folder / "candidates.csv") if r["id"] == "000100"]
+            assert len(rows) == 2
+            for row in rows:
+                assert math.isclose(float(row["wait_s"]), wait)
+                assert math.isclose(float(row["wait_term"]), wait * 2)
+                if energy:
+                    assert row["report_state"] == status
+                    expected = "1200" if status == "delivered" else ""
+                    assert row["observed_ms"] == row["delivered_ms"] == expected
+                    assert math.isclose(float(row["forecast_wait_s"]), wait)
+                    assert math.isclose(float(row["departure_ms"]), float(row["arrival_ms"])
+                                        + 1000 * (float(row["forecast_service_s"]) + wait))
+
+
 def benchmark(args, output):
+    wait_information(args.driver, output)
     branched_arrivals(args.driver, output)
     battery_arrivals(args.driver, output)
     summary = []

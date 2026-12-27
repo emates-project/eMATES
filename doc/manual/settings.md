@@ -69,6 +69,11 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_LOGIT_K` | Numeric | `3` | 急速 CS の上位件数、正の整数 | Positive integer number of fast stations |
 | `CS_LOGIT_TEMPERATURE` | Numeric | `1.0` | 正の温度、一般化費用と同じ単位 | Positive temperature in generalized cost units |
 | `FLAG_KEEP_CHARGING_TARGET` | Flag | `false` | 再評価時も到達可能な目標を保持 | Keep an existing feasible target on re-evaluation |
+| `FLAG_DELAYED_CS_WAIT_INFO` | Flag | `false` | 急速 CS の観測・配信と受信資格を明示的に適用 | Apply observation, delivery and eligibility rules to fast-station waits |
+| `CS_WAIT_OBSERVATION_INTERVAL_MS` | Numeric | `0` | 観測周期 [ms]。0 は毎刻み | Observation period [ms]. Zero samples every step |
+| `CS_WAIT_DELIVERY_DELAY_MS` | Numeric | `0` | 観測から配信までの遅延 [ms] | Delay from observation to delivery [ms] |
+| `CS_WAIT_MAX_AGE_MS` | Numeric | `0` | 観測からの有効期間 [ms]。0 は無期限 | Maximum age from observation [ms]. Zero disables expiry |
+| `CS_WAIT_FALLBACK_SECONDS` | Numeric | `0` | 未受信・情報欠損時の仮定待ち時間 [秒] | Assumed wait for missing or unusable information [s] |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |

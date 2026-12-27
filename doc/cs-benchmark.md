@@ -47,6 +47,10 @@ The instrumented driver accepts `EMATES_SHARE_ARRIVALS=0` for the individual-sea
 
 ## 到着状態と上位候補 / Arrival states and finalists
 
+急速 CS の到着予測がある場合、`report_state` は既定の現在値 `live`、有効な配信値 `delivered`、未観測 `no_observation`、未配信 `pending`、受信対象外 `uninformed`、期限切れ `expired`、推定不能 `unavailable` のいずれか。配信済みの観測に限り、観測時刻 `observed_ms` と配信時刻 `delivered_ms` を出力する。
+
+For fast-station arrival forecasts, `report_state` distinguishes the default `live` value, a valid `delivered` report, `no_observation`, `pending`, `uninformed`, `expired` and `unavailable`. Only delivered observations carry timestamps in `observed_ms` and `delivered_ms`.
+
 `summary.csv` の `individual` と `paths` を同じ施設数・戦略・キャッシュ条件で比較すると、経路付きの個別探索と共有探索の展開数・時間・メモリ差を確認できる。各判断で候補行全列の一致を検査する。記録する場合、選択時間には全試算の保持と上位候補の抽出も含む。
 
 Compare `individual` and `paths` in `summary.csv` at equal station count, strategy and cache conditions to measure expansions, time and memory for separate and shared searches with path tracing. Every candidate field must match for every decision. Timed selection includes retaining trials and extracting finalists when recording is enabled.
