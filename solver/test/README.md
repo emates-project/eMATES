@@ -248,6 +248,10 @@ Run `ctest -R '^(unintended-terminal|terminal-branch)$' --output-on-failure` in 
 
 `route-deviation` checks the global path, search count and next lane immediately after a car or EV enters 1→2 in Data3. Normal exits cause no additional search and deviations cause one, including repeated links and mandatory waypoints. An EV keeps its planned stop at station 19 when feasible and selects a direct route to the goal when access closes. Every trip is followed to exit 4.
 
+`local-rerouting` は1秒・5秒の流入時刻、100 ms・200 msの刻みで通常車とEVの周期要求と実行回数を照合する。`station-flow` では待ちと給電それぞれの10秒境界で周期要求と局所探索が0回であることを確認する。`traffic-counter` の Data1 の1→3は両車種とも24,000 msで退出し、感知器を外しても同じ走行記録になる。
+
+`local-rerouting` compares periodic requests and executed searches for both vehicle classes with insertion at 1 or 5 s and steps of 100 or 200 ms. `station-flow` checks that waiting and charging EVs neither request nor execute a local search at 10 s boundaries. In the Data1 counter test for 1→3, both classes exit at 24,000 ms with identical trip records for each vehicle type with and without detectors.
+
 ### キャッシュの再利用 / Route cache reuse
 
 メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。ヒット時は最下層のリンクと終端単路から費用を再計算する。

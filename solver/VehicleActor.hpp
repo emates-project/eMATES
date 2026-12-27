@@ -82,11 +82,18 @@ public:
      */
     virtual void act();
 
+    // 直前のステップの周期要求と、イベントを含む実行回数を区別する。
+    // Periodic reasons and actual searches (including events) in this step.
+    enum PeriodicReason : unsigned { SinceInsertion = 1, SimulationClock = 2 };
+    unsigned periodicLocalRerouteReasons() const { return _periodicReasons; }
+    unsigned localReroutesThisStep() const { return _localReroutes; }
+
 protected:
     // 横方向の車線変更後に移動の始点を記録し、車線終端の通過だけを区別する。
     // Start after lateral changes and track only longitudinal lane exits.
     void _beginMotionStep();
     void _crossLaneEnd();
+    void _requestPeriodicLocalReroute();
 
     /**
      * @~japanese 速度を更新する
@@ -232,6 +239,11 @@ protected:
      */
     bool _requiresLocalReroute;
 
+private:
+    unsigned char _periodicReasons = 0;
+    unsigned char _localReroutes = 0;
+
+protected:
     // 入庫時などに prevLane が変わっても、実際に通過した車線を保持する。
     // Station entry can reassign prevLane. Keep the lane actually crossed.
     const Lane* _crossedLane {nullptr};

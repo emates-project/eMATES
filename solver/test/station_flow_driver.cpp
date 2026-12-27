@@ -6,6 +6,7 @@
 #include "../RoadMap.hpp"
 #include "../Simulator.hpp"
 #include "../TimeManager.hpp"
+#include "../VehicleActor.hpp"
 #include "../VehicleEV.hpp"
 #include "../VehicleEVBodyProperty.hpp"
 #include <iostream>
@@ -50,6 +51,21 @@ namespace
                     if (!ev)
                     {
                         continue;
+                    }
+                    // 絶対時刻の周期境界でも，待機・給電中は局所探索を要求しない。
+                    // Neither request nor run a local search at a station tick.
+                    if (clock.time() % 10000 == 0
+                        && (ev->isWaiting() || ev->isChargingInCS()))
+                    {
+                        const auto* actor = ev->actor();
+                        if (actor->periodicLocalRerouteReasons() || actor->localReroutesThisStep())
+                        {
+                            std::cerr << "Local search during a station stop\n";
+                            return false;
+                        }
+                        // A charging vehicle also remains on the station's waiting list.
+                        std::cout << "FLOW_IDLE "
+                                  << (ev->isChargingInCS() ? "charging" : "waiting") << '\n';
                     }
                     // 選択・入庫・出庫を通じて必須ゲート列は不変。
                     // Track mandatory gates across selection, entry and departure.

@@ -189,20 +189,6 @@ void VehicleEVActor::act()
             }
         }
 
-        // 単路部内では5秒おきに車線変更を判断する
-        // Judge lane-change in every 5 seconds in a section
-        if (_location->section()
-                && (!_decision->isLaneChangeExecutable()
-                    && !_decision->isLaneChangeActive()))
-        {
-            if (((AppMates::getTimeManager().time()
-                            - _location->startingTime())%5000==0)
-                    && (AppMates::getTimeManager().time()
-                        !=_location->startingTime()))
-            {
-                _requiresLocalReroute = true;
-            }
-        }
     }
     else
     {
@@ -313,7 +299,7 @@ void VehicleEVActor::act()
     }
 #endif //INCLUDE_PEDESTRIANS
 
-    // ここまでVehicleと同じ
+    _requestPeriodicLocalReroute();
 
     const double workJ = ev_energy::wheelWork(
         *body, _behavior->velocity(), _behavior->accel(),

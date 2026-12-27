@@ -217,6 +217,10 @@ Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See 
 
 Body dimensions and acceleration limits describe the built-in types. Check `vehicleFamily.txt` for individual types. Bus standstill spacing uses `JAM_DISTANCE_BUS`.
 
+単路上の局所経路は、通常車・EVとも流入後5秒ごと（同じレーンを走り続けるステップ）と、シミュレーション時刻の10秒ごとに再検討します。刻みが該当時刻に一致したときに要求し、同じステップの要求は1回にまとめます。例えば1秒に流入した車両では6、10、11、16、20、21秒が該当します。車線変更の実行が決まったとき・変更中・充電待ち・充電中は周期要求を抑制します。車線変更開始や完了に伴う進路更新は別に行います。これらの周期は広域経路や充電先の再選択には適用しません。
+
+Regular vehicles and EVs reconsider their local path on a section every 5 s after entering the network (on steps remaining on the same lane) and every 10 s of simulation time. A tick must coincide with a simulation step. Simultaneous requests trigger a single search. For entry at 1 s the ticks include 6, 10, 11, 16, 20 and 21 s. Periodic requests are suppressed during an executable or active lane change and while queued or charging. Starting or completing a lane change can still trigger a path update. These clocks do not schedule global rerouting or charging station selection.
+
 | キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
 |---|---|---|---|---|
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |

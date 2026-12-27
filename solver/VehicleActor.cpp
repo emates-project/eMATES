@@ -65,6 +65,8 @@ void VehicleActor::setVehicle(
 void VehicleActor::_beginMotionStep()
 {
     _crossedLane = nullptr;
+    _periodicReasons = 0;
+    _localReroutes = 0;
     _location->setOldDistance(_location->distance());
 }
 
@@ -170,21 +172,6 @@ void VehicleActor::act()
             }
         }
 
-        // 単路部内では5秒おきに車線変更を判断する
-        // Judge lane-change in every 5 seconds in a section
-        if (_location->section()
-            && (!_decision->isLaneChangeExecutable()
-                && !_decision->isLaneChangeActive()))
-        {
-            if (((AppMates::getTimeManager().time() - _location->startingTime())
-                     % 5000
-                 == 0)
-                && (AppMates::getTimeManager().time()
-                    != _location->startingTime()))
-            {
-                _requiresLocalReroute = true;
-            }
-        }
     }
     else
     {
@@ -257,13 +244,31 @@ void VehicleActor::act()
     }
 #endif //INCLUDE_PEDESTRIANS
 
-    /**
-     * @~japanese @todo ロジックを整理する
-     */
-    if (_location->section() && !_requiresLocalReroute
-        && !(_decision->isLaneChangeExecutable())
-        && !(_decision->isLaneChangeActive())
-        && AppMates::getTimeManager().time() % 10000 == 0)
+    _requestPeriodicLocalReroute();
+}
+
+//======================================================================
+void VehicleActor::_requestPeriodicLocalReroute()
+{
+    if (!_location->section() || _decision->isLaneChangeExecutable()
+        || _decision->isLaneChangeActive())
+    {
+        return;
+    }
+    // 従来の通常車の時刻判定を両車種で使う。時刻は ms。
+    // Preserve the regular vehicle clocks [ms]. The elapsed tick applies
+    // only while remaining on a lane. Events and both clocks share one flag.
+    const auto now = AppMates::getTimeManager().time();
+    const auto start = _location->startingTime();
+    if (!_crossedLane && now > start && (now - start) % 5000 == 0)
+    {
+        _periodicReasons |= SinceInsertion;
+    }
+    if (now % 10000 == 0)
+    {
+        _periodicReasons |= SimulationClock;
+    }
+    if (_periodicReasons)
     {
         _requiresLocalReroute = true;
     }
@@ -685,6 +690,7 @@ void VehicleActor::postact()
         if (_location->section())
         {
             _localRouter->clear();
+            ++_localReroutes;
             _localRouter->localReroute(
                 _location->section(), _location->lane(), _location->distance());
             if (_vehicle->routingFailed())
