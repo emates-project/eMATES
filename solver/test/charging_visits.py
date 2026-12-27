@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ANALYZER = ROOT / "doc" / "manual" / "analyze_trips.py"
 
 
-def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, alias=False):
+def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, alias=False,
+             energy=False):
     """Keep the short, deliberately tiny battery fixtures independent of route choice."""
     case.mkdir()
 
@@ -28,16 +29,22 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
     if trips:
         settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
     if alias:
-        settings.append("RESULT_EV_VISITS_FILE=./network.txt")
+        aliased_key = "RESULT_EV_LINK_ENERGY_FILE" if energy else "RESULT_EV_VISITS_FILE"
+        settings.append(f"{aliased_key}=./network.txt")
     if record:
         settings.append("FLAG_OUTPUT_EV_VISITS=true")
-    if scenario in ("normal", "none"):
+    if energy:
+        settings.append("FLAG_OUTPUT_EV_LINK_ENERGY=true")
+    if scenario in ("normal", "none", "signal", "turns"):
         source = ROOT / "examples" / "Data1"
         for name in ("network.txt", "mapPosition.txt"):
             shutil.copyfile(source / name, case / name)
         shutil.copytree(source / "signals", case / "signals")
         write("vehicleFamily", "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8")
-        write("fixedGenerateTable", "1000,1,3,8-1,0")
+        if scenario == "turns":
+            write("fixedGenerateTable", "1000,1,3,8-1,0", "6000,1,2,8-1,0")
+        else:
+            write("fixedGenerateTable", "1000,2,4,8-1,0" if scenario == "signal" else "1000,1,3,8-1,0")
         write("csList", "3,200,500" if scenario == "normal" else "3,1,0")
         seed, duration = 131, 260000
     else:
@@ -70,7 +77,7 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
         cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=150,
         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if alias:
-        if run.returncode != 1 or "RESULT_EV_VISITS_FILE requires a distinct file" not in run.stdout:
+        if run.returncode != 1 or f"{aliased_key} requires a distinct file" not in run.stdout:
             raise AssertionError(run.stdout[-2000:])
         return
     if run.returncode:
@@ -91,7 +98,7 @@ class VisitTest(unittest.TestCase):
             trip, = csv.reader(stream)
         with (folder / "evVisits.csv").open() as stream:
             visits = list(csv.DictReader(stream))
-        if scenario == "none":
+        if scenario in ("none", "signal"):
             snapshot, = visits
             self.assertEqual((snapshot["state"], snapshot["visit_index"]), ("unvisited", "0"))
             self.assertEqual((snapshot["entry_soc"], snapshot["charge_end_soc"]), ("", ""))
@@ -190,8 +197,38 @@ class VisitTest(unittest.TestCase):
         for key in ("charge_end_ms", "restart_ms", "removal_ms", "charge_end_soc"):
             self.assertEqual(last[key], "")
 
+    def test_straight_and_right(self):
+        folder = simulate(self.root / "turns", "turns", energy=True, record=False, trips=False)
+        with (folder / "evLinkEnergy.csv").open() as stream:
+            approach = [r for r in csv.DictReader(stream) if r["from_id"] == "000001"]
+        self.assertEqual(len(approach), 3)
+        self.assertEqual({r["to_id"]: int(r["count"]) for r in approach},
+                         {"": 2, "000002": 1, "000003": 1})
+
+    def test_link_energy(self):
+        for scenario, start, wh, sections, turns in (
+                ("signal", 0.2, 50000, 2, 1),
+                ("normal", 0.2, 50000, 2, 1),
+                ("two", 0.8, 450, 6, 3)):
+            with self.subTest(scenario=scenario):
+                folder, trip, visits = self.run_trip(scenario, energy=True)
+                with (folder / "evLinkEnergy.csv").open() as stream:
+                    rows = list(csv.DictReader(stream))
+                self.assertEqual(sum(not r["to_id"] for r in rows), sections)
+                self.assertEqual(sum(bool(r["to_id"]) for r in rows), turns)
+                self.assertTrue(all(r["vehicle_type"] == "8-1" and r["count"] == "1" for r in rows))
+                stations = {v["cs_id"] for v in visits}
+                self.assertFalse(any(r["via_id"] in stations and r["to_id"] for r in rows))
+                supplied = sum(float(v["charge_end_soc"]) - float(v["entry_soc"]) for v in visits)
+                self.assertAlmostEqual(sum(float(r["net_wh"]) for r in rows),
+                                       (start + supplied - float(trip[17])) * wh, delta=0.05)
+                if scenario == "signal":
+                    self.assertGreater(int(trip[4]), 70000)
+                    self.assertGreater(sum(float(r["auxiliary_wh"]) for r in rows), 35)
+
     def test_no_visit(self):
         folder, trip, visits = self.run_trip("none")
+        self.assertFalse((folder / "evLinkEnergy.csv").exists())
         self.assertEqual(trip[5:8] + trip[10:13], ["0"] * 6)
         self.assertEqual(trip[8], trip[4])
         self.assertEqual(visits, [])
@@ -202,8 +239,13 @@ class VisitTest(unittest.TestCase):
         simulate(collision, "normal", alias=True)
         self.assertEqual((collision / "network.txt").read_bytes(),
                          (ROOT / "examples" / "Data1" / "network.txt").read_bytes())
-        folder = simulate(self.root / "off", "normal", record=False, end=30000)
+        simulate(self.root / "energy_alias", "normal", alias=True, energy=True)
+        folder = simulate(self.root / "off", "normal", record=False, end=30000, energy=True)
         self.assertFalse((folder / "evVisits.csv").exists())
+        with (folder / "evLinkEnergy.csv").open() as stream:
+            legs = list(csv.DictReader(stream))
+        self.assertEqual(len(legs), 3)
+        self.assertTrue(all((r["closed"], r["end_ms"]) == ("0", "30100") for r in legs))
         folder = simulate(self.root / "on", "normal", trips=False, end=30000)
         self.assertFalse((folder / "vehicleTrip.txt").exists())
         self.assertFalse((folder / "routeObservations.csv").exists())

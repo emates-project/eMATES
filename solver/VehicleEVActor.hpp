@@ -7,6 +7,7 @@
 
 #include "VehicleEV.hpp"
 #include "VehicleActor.hpp"
+#include "EVLinkEnergy.hpp"
 
 class VehicleEV;
 
@@ -15,6 +16,7 @@ class VehicleEV;
 class VehicleEVActor : public VehicleActor
 {
 public:
+    VehicleEVActor();
 
     /**
      * @~japanese 行動する
@@ -38,6 +40,8 @@ public:
     void _runSection2CS();
 
 private:
+    const bool _recordsEnergy;
+    EVLinkEnergy::Totals _leg;
     bool _checkDeparture(VehicleEV* ev);
     void _failChargingPlan(VehicleEV* ev, const Section* outgoing,
                            const VehicleEV::ChargingRouteTrial& trial);

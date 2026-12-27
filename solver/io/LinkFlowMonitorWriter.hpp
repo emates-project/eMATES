@@ -10,6 +10,7 @@
 #include <string>
 
 class LinkFlowMonitor;
+class RoadMap;
 
 //##############################################################################
 /**
@@ -31,6 +32,9 @@ public:
      * Prepare output file for link traffic flow monitor @p monitor
      */
     void prepareFile(LinkFlowMonitor* monitor) const;
+
+    // 独立した全リンクのEV集計 / Independent EV statistics for all directed links.
+    void writeEnergy(const RoadMap& map) const;
 
     /**
      * @~japanese

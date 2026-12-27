@@ -51,6 +51,16 @@ After a vehicle acts, `VehicleEV::stepEnergy()` returns the step balance [J]. A 
 
 `acceptedRegenJ()` includes recovery used directly by auxiliaries and the actual battery gain `batteryRegenJ()`. The power limit (`drive.limitedJ()`) and battery overflow (`change.rejectedJ`) are separate. Net road use equals propulsion plus auxiliary demand, less accepted recovery and unmet load. Divide joules by 3,600 for Wh.
 
+## 方向別の消費実績 / Energy by direction
+
+`FLAG_OUTPUT_EV_LINK_ENERGY=true` で、終了時に `result/evLinkEnergy.csv` を出力します。車種別に `from_id → via_id` の単路と、さらに `to_id` を持つ下流交差点の通過を分けます。境界を越えるステップは開始時点の道路要素に全量を計上し、信号待ちも含めます。CS 入庫は単路の完走です。構内待機・充電・出庫は交差点通過に含めません。
+
+Set `FLAG_OUTPUT_EV_LINK_ENERGY=true` to write `result/evLinkEnergy.csv` at shutdown. The file separates each vehicle type's section (`from_id → via_id`, blank `to_id`) from downstream junction movements (with `to_id`). A boundary step belongs to the element occupied at its start. Signal stops count. Admission finishes a section. Queuing, charging and departure at a station do not count as junction crossings.
+
+旅行時間と同じ観測窓 `[start_ms,end_ms)` を使い、退出した窓に走行全体を帰属させます。最終窓 `closed=0` は最終実行時刻に 1 ステップを足した値を終端とし、参照用のみです。未完走と流出なしは出力しません。1 行の `count` は完走件数、`net_mean_wh` は正味消費の平均 [Wh]、`net_variance_wh2` は母分散 [Wh²]、残りの電力量列は窓内合計 [Wh] です。
+
+Each complete traversal goes to the travel-time window `[start_ms,end_ms)` containing its exit. The final open window (`closed=0`) ends one step after the last simulated timestamp and is for reporting only. Unfinished traversals and bins without exits produce no rows. Each row gives a traversal `count`, net mean `net_mean_wh` [Wh], population variance `net_variance_wh2` [Wh²] and component totals [Wh].
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。
