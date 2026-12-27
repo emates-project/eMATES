@@ -28,7 +28,7 @@ public:
     explicit Clocker(const std::string& name)
         : _name(name),
           _beginCpuTime(0.0),
-          _beginWallclockTime(0.0),
+          _beginWallclockTime(),
           _totalCpuTime(0.0),
           _totalWallclockTime(0.0),
           _isClocking(false),

@@ -553,15 +553,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
 #endif //INCLUDE_TRAMS
 
 #ifdef _OPENMP
-    /*
-     * スレッド数
-     *   0の場合はAppMates::initの中でomp_get_num_procs()で リセットする (使用
-     *   可能な最大コア数を用いる)
-     *
-     * Number of threads
-     *   If 0, reset with omp_get_num_procs() in AppMates::init() (use max cores
-     *   available)
-     */
+    // 0 は OpenMP ランタイムに従う。 / Zero preserves the OpenMP runtime setting.
     gv.setNewNumeric("NUM_THREAD", 0);
 #else //_OPENMP not defined
 

@@ -21,7 +21,7 @@ These tables match the option declarations to their handlers. `--help` lists a s
 | `-d`, `-D` | `path` | calc | データの入出力ディレクトリ。作業ディレクトリの dataPath.txt より優先 | Data directory for input and output. Overrides dataPath.txt in the working directory |
 | `-r`, `-R` | `seed` | calc | 乱数の種を符号なし整数で指定 | Set the random seed to an unsigned integer |
 | `-t`, `-T`, `--time` | `ms` | calc | 終了時刻を正の整数 [ms] で指定。既定は 3600000 | Set the end time in positive integer milliseconds. Default 3600000 |
-| `-c`, `-C`, `--num-cores` | `threads` | calc | OpenMP のスレッド数。0 以下で自動、利用可能なプロセッサ数が上限 | OpenMP threads. Nonpositive selects automatic. Capped at the available processor count |
+| `-c`, `-C`, `--num-cores` | `threads` | calc | 正の値なら OpenMP のスレッド数を指定。利用可能なプロセッサ数が上限。0 以下なら設定ファイルに従う | A positive OpenMP thread count overrides the file and is capped at the available processor count. Nonpositive values defer to the file |
 | `--num-loops` | `runs` | calc | 反復回数を正の整数で指定。初回は result/、以降は result2/ などに出力 | Positive integer loop count. Output goes to result/, result2/ and so on |
 | `-Q`, `--verbose` | — | calc | 詳細表示を有効化 | Enable verbose output |
 | `-q`, `--no-verbose` | — | calc | 詳細表示を早期に無効化。後から設定で再有効化可能 | Disable verbose output early. Later settings can re-enable it |
@@ -35,8 +35,28 @@ These tables match the option declarations to their handlers. `--help` lists a s
   In batch mode, a deadline at or before the current time (`-t 0` at startup) or a lane connectivity error prevents stepping. The solver reports the failed loop number, skips all later runs and exits with status 1. The visualizer can still display the inconsistent road network for inspection.
 - 種を指定しない場合、`MATES_NDEBUG` が定義されていれば `std::random_device`、それ以外は 2 を使います。`--num-loops` は反復ごとに初期化するため、`-r` の値も毎回同じです。<br>
   Without an explicit seed, the solver uses `std::random_device` when `MATES_NDEBUG` is defined and 2 otherwise. Each loop initializes the solver again and reuses any explicit `-r` value.
-- OpenMP 無効時は `-c` などを指定しても並列化されません。<br>
-  In a build without OpenMP, the thread count options have no effect.
+
+### スレッド数と計測 / Threads and measurement
+
+正の `-c`、正の [`NUM_THREAD`](settings.md)、OpenMP ランタイムの順でスレッド数を決めます。例えば `NUM_THREAD=0` で `-c` を省略すると `OMP_NUM_THREADS=1` を維持し、環境変数も省略するとランタイムの既定値に従います。OpenMP 無効時は常に1スレッドです。
+
+A positive `-c` takes priority over a positive [`NUM_THREAD`](settings.md). Otherwise the solver leaves OpenMP in control. With `NUM_THREAD=0` and no `-c`, `OMP_NUM_THREADS=1` is preserved. Without that environment variable the runtime chooses its default. A build without OpenMP always uses one thread.
+
+通常のログでは `thread setting source` が設定元、`number of threads` が設定数、`first action team size` が初回の車両行動処理に参加した実数です。`OMP_THREAD_LIMIT` や動的調整で実数は設定数を下回る場合があり、後続ステップも同数とは限りません。
+
+The standard log reports the source (`thread setting source`), configured maximum (`number of threads`) and first measured action team (`first action team size`). Runtime limits such as `OMP_THREAD_LIMIT` and dynamic adjustment can reduce the actual team. Later steps can use different sizes.
+
+小規模な計算や複数プロセスの同時実行では、まず1スレッドで測定します。並列実行時の `OMP_WAIT_POLICY=PASSIVE` は待機中のCPU消費を抑える場合がありますが、再開時の遅れで経過時間が増える場合もあります。次の例はリポジトリ直下の POSIX シェルで実行します。
+
+For small workloads or concurrent jobs, measure a single thread first. `OMP_WAIT_POLICY=PASSIVE` can reduce idle CPU use during parallel execution. Wake-up delays may increase elapsed time. Run these examples in a POSIX shell from the repository root.
+
+```sh
+python3 -B solver/test/benchmark_threads.py build/solver/advmates-calc --copies 1 --repeat 1
+```
+
+上の短い例は動作確認用です。[計測スクリプト](../../solver/test/benchmark_threads.py)の `--copies 1 --repeat 1` を省くと、Data1のランダム需要5倍で20秒、独立した同形交差点64か所・固定需要2,048台で40秒をそれぞれ3回計算します。出力先は毎回異なります。単独・2プロセス並行それぞれで、全ジョブ終了までの実時間 `wall_s`、子プロセスの合計CPU時間 `cpu_s`、各ジョブの初回実効数 `first_team` とトリップ件数をJSON Lines形式で記録します。`same_trips` は行順を除いたトリップ出力と同規模の初回1スレッド実行との一致を表します。
+
+The example is a quick check. Omit `--copies 1 --repeat 1` to run the [benchmark](../../solver/test/benchmark_threads.py) three times for each workload. It simulates 20 s of Data1 at five times the random demand, then 40 s with 64 independent copies of the junction and 2,048 scheduled vehicles. Each run uses a fresh directory. For one job and two concurrent jobs, the JSON Lines output reports elapsed time until all jobs finish (`wall_s`), total child CPU time (`cpu_s`), actual first-team sizes (`first_team`) and trip counts. `same_trips` compares trip rows, ignoring order, with the first single-thread run at that size.
 
 ## 入力・交通需要・EV / Input, demand and EVs
 

@@ -39,7 +39,7 @@
 | `GV_INIT_FILE` | String | `D/init.txt` | 初期設定ファイル | Startup settings file |
 | `MAX_TIME` | uint | `3600000 / 60000` | 終了時刻 [ms] | End time [ms] |
 | `NUM_LOOPS` | Numeric | `1` | 計算版の反復回数。正の整数 | Batch run count, positive integer |
-| `NUM_THREAD` | Numeric | `0 / 1` | スレッド数。OpenMP では 0 以下で利用可能なプロセッサ数を採用 | Thread count. OpenMP uses available processors for nonpositive values |
+| `NUM_THREAD` | Numeric | `0 / 1` | 非負整数。0 なら OpenMP の指定を維持。正の `-c` が最優先 | Nonnegative integer. Zero keeps the OpenMP runtime setting. A positive `-c` takes precedence |
 | `FLAG_VERBOSE` | Flag | `true` | 進行状況や設定の表示 | Print status and settings |
 | `FLAG_MORE_VERBOSE` | Flag | `false` | 詳細表示時に追加情報も表示 | Print extra details in verbose mode |
 | `FLAG_INPUT_MAP` | Flag | `true` | 地図読込。false の場合はサンプル未実装のため終了 | Read the map. Setting false exits because the sample scenario is unavailable |

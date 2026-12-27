@@ -169,28 +169,6 @@ void AppMates::initialize(int argc, char** argv, unsigned int loopNum)
     }
     srand(_key);
     getRandomSeedManager().setGlobalSeed(_key);
-
-#ifdef _OPENMP
-    /* +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-     * スレッド数の設定
-     *   _parseArgument()よりも後でなければならない．
-     *
-     * Set thread number
-     *   This must be after _parseArgument().
-     */
-    int numThread = static_cast<int>(getGVManager().getNumeric("NUM_THREAD"));
-    if (numThread <= 0)
-    {
-        numThread = omp_get_num_procs();
-        getGVManager().resetNumeric("NUM_THREAD", numThread);
-    }
-    {
-        ostringstream ss;
-        ss << "number of threads: " << numThread;
-        amu::msg::status(cout, ss.str());
-    }
-    omp_set_num_threads(numThread);
-#endif //_OPENMP
 }
 
 //==============================================================================
@@ -284,6 +262,9 @@ void AppMates::_parseArgument(int argc, char** argv)
     amu::msg::status(cout, "parse arguments ...");
 
     GVManager& gv = getGVManager();
+#ifdef _OPENMP
+    int cliThreads = 0;
+#endif
 
     int opt;
 
@@ -326,7 +307,7 @@ void AppMates::_parseArgument(int argc, char** argv)
             // OpenMPで使用されるコア数を指定する
             // Set number of cores to be used by OpenMP
             {
-                int nt = strtol(optarg, nullptr, 10);
+                long nt = strtol(optarg, nullptr, 10);
                 int np = omp_get_num_procs();
                 if (nt > np)
                 {
@@ -336,7 +317,7 @@ void AppMates::_parseArgument(int argc, char** argv)
                     amu::msg::warn(ss.str());
                     nt = np;
                 }
-                gv.resetNumeric("NUM_THREAD", nt);
+                cliThreads = nt > 0 ? static_cast<int>(nt) : 0;
                 break;
             }
 #endif //_OPENMP
@@ -689,6 +670,28 @@ void AppMates::_parseArgument(int argc, char** argv)
     _parseArgument(argc, argv);
 
     amu::msg::status(cout, "parse arguments ... done");
+
+    // 正の指定がなければ OpenMP の設定を変更しない。
+    // Keep the runtime's settings unless a positive solver override was supplied.
+    const char* source = "OpenMP disabled";
+    int threads = 1;
+#ifdef _OPENMP
+    const int configured = static_cast<int>(gv.getNumeric("NUM_THREAD"));
+    if (cliThreads || configured > 0)
+    {
+        source = cliThreads ? "-c" : "NUM_THREAD";
+        omp_set_num_threads(cliThreads ? cliThreads : configured);
+    }
+    else
+    {
+        const char* env = std::getenv("OMP_NUM_THREADS");
+        source = env && *env ? "OpenMP runtime (OMP_NUM_THREADS set)" : "OpenMP runtime default";
+    }
+    threads = omp_get_max_threads();
+#endif
+    gv.resetNumeric("NUM_THREAD", threads);
+    amu::msg::status(cout, string("thread setting source: ") + source);
+    amu::msg::status(cout, "number of threads: " + to_string(threads));
 }
 
 //==============================================================================
