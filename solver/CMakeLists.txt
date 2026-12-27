@@ -556,6 +556,12 @@ if(BUILD_MATES_CALC)
     endfunction()
     add_solver_scenario(speed-limits)
     set_tests_properties(speed-limits PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    add_solver_scenario(unintended-terminal)
+    add_test(NAME terminal-branch
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/unintended_terminal.py"
+              $<TARGET_FILE:advmates-calc> NaturalBranch)
+    set_tests_properties(unintended-terminal terminal-branch
+      PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(station-flow)
     add_solver_scenario(charging-routes)
     add_solver_scenario(ev-wltc)

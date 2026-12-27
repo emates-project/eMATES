@@ -159,7 +159,10 @@ void VehicleTripWriter::writeRouteObservation(
     // 退出先は実際に車両を削除するODノードでのみ確定する．
     // Only the OD node removing this vehicle can establish its actual exit.
     const auto now = AppMates::getTimeManager().time();
-    const char* status = "exited";
+    // 許可された代替目的地も現目標として扱う。実退出先は必ず残す。
+    // An explicit replacement goal is valid. Always preserve the physical exit.
+    const char* status = exitNode == vehicle->globalRoute()->goal()
+        ? "exited" : "unintended_exit";
     if (vehicle->routingFailed())
     {
         status = "routing_failed";

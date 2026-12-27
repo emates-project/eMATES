@@ -232,6 +232,12 @@ In a fresh search, check the vehicle type and routing probability on the incomin
 
 `horizontal-expansion-test` checks draw counts, revisits, a stricter outgoing probability and an isolated start that is also the goal in all three routers. `goal_approach.py` exercises one or both approaches to waypoint 13, the only approach to destination 2 and a repeated waypoint. When all candidates fail, compare the search failure event with the failed leg in the log. These tests exclude subsequent vehicle fallback decisions and checks on cache hits.
 
+### 終端での到着判定 / Terminal outcomes
+
+`ctest -R '^(unintended-terminal|terminal-branch)$' --output-on-failure` をビルドディレクトリで実行する。前者は Data1 で走行経路を一時的に差し替え、復帰できる場合と進路確定後の退出を区別する。後者は通常のソルバーで、連続する無信号交差点の間隔・シード・車種を変えて右折を要求する。どちらも1台の流入記録を旧トリップ形式、実退出先と集計結果に照合する。
+
+Run `ctest -R '^(unintended-terminal|terminal-branch)$' --output-on-failure` in the build directory. The first test injects a stale path in Data1 before and after the exit direction is committed. The second uses the standard solver and varies the spacing between two unsignalized junctions, seed and vehicle class for a requested right turn. Both reconcile one inflow record with the legacy trip, physical exit and summary counts.
+
 ### キャッシュの再利用 / Route cache reuse
 
 メモリ上の経路とファイルから復元した経路に、通常探索と同じ進入方向の候補を使う。次の経由地側からの進入を除外し、A→B→Aの例外を維持する。車種規制・確率0で進入できない候補を利用回数による抽選の前に外す。始点単路や通行可能な進入候補に中間確率があれば、その探索区間はキャッシュを読み書きしない。確率1の迂回路だけを再利用して他の候補の抽選を省いたり、経由地で引き継いだ乱数を無視したりするのを防ぐ。ヒット時は最下層のリンクと終端単路から費用を再計算する。

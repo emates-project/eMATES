@@ -29,12 +29,17 @@ The [analyzer](analyze_trips.py) joins the two files by vehicle ID within one ru
 | JSON | 集計対象 / Population |
 | --- | --- |
 | `trips` | 道路に配置された車両の記録数 / Trip rows for vehicles placed on the road |
-| `completed`, `reached_goal` | ODで退出した台数、そのうち要求終点で退出した台数 / All OD exits, then those at the originally requested goal |
+| `completed`, `reached_goal` | 最終目標で退出した台数、そのうち当初の要求終点で退出した台数 / Exits at the final goal, then the subset also at the originally requested goal |
+| `unintended_exit` | 最終目標と異なるODで退出した台数 / Exits at an OD other than the final goal |
 | `unfinished`, `interrupted`, `routing_failed`, `stranded` | 配置後の時間切れ、中断、経路・充電計画の不成立、実電欠 / On-road time limit, interruption, routing or charging plan failure, physical depletion |
 | `pre_entry` | 配置前の探索失敗。`trips` の外数 / Strict failures before insertion, excluded from `trips` |
-| `ev_completed` | 退出した19列のEV / Exited EVs with 19 fields |
+| `ev_completed` | 最終目標で退出した19列のEV / EVs with 19 fields that exited at the final goal |
 | `charged`, `missing_cs_end` | 上記EVのうち給電時間が正の台数、訪問先はあるが終了時刻がない台数 / Of those EVs, counts with positive recorded service and with a station but no service end, respectively |
 | `wait_ms`, `service_ms` | `charged` の待ち・給電時間の合計 / Sum of recorded wait and service times over `charged` |
+
+実際にODで退出した台数は `completed + unintended_exit`。集計例は旧版の `exited` 行も `actual_exit` と `final_goal` が異なれば `unintended_exit` に分類する。該当車は `trips` に含め、完了車を対象とする充電集計から除外する。
+
+Total physical OD exits equal `completed + unintended_exit`. The analyzer also classifies older `exited` rows as `unintended_exit` when `actual_exit` differs from `final_goal`. These vehicles count toward `trips` and are excluded from charging statistics for completed trips.
 
 例えば `charged=1`、`wait_ms=0`、`service_ms=20500` なら記録された待ちは0秒、給電は20.5秒。平均待ち秒数は `wait_ms / (1000 × charged)`。分母が0のときは欠測とする。短い実行で `unfinished=1` なら、その車両の最終的な充電の有無は判断できない。
 
@@ -103,6 +108,10 @@ Unless specified, timestamps are simulation milliseconds, durations are in ms an
 | 19 | 14–16 | 出発地、最終の経路目標、走行距離 / Origin, last assigned goal, distance |
 | 19 | 17–19 | 訪問CSのID（未訪問は空欄）、出力時SOC（0～1）、待ち情報を受信できるか（1/0） / Visited CS ID (blank if none), SOC at recording (0–1), ability to receive wait information (1/0) |
 
+誤退出でも `vehicleTrip.txt` に削除時刻が入り、目標列（8列形式の列7、19列形式の列15）は最終目標のまま。実際の退出先は `routeObservations.csv` の `actual_exit` で確認する。
+
+For an unintended exit, `vehicleTrip.txt` still records the removal time and the final goal in column 7 of an eight-field row or column 15 of a 19-field row. Check `actual_exit` in `routeObservations.csv` for the physical exit.
+
 列17は最後のCS、列18は出力時のSOC、列19は受信能力を示す。未訪問の時刻と滞在時間は0。終点では給電終了から車両消去までの時間も滞在に含むため、列13は列11と12の和より長くなる場合がある。旧版の普通CSの列8が0の場合は集計例で `missing_cs_end` に数える。予測待ち時間の単位は秒、実績はms。
 
 Column 17 identifies the last station, 18 gives SOC at recording and 19 indicates receiver capability. Unvisited trips have zero station times. Destination dwell includes time from service end to removal, so column 13 can exceed the sum of 11 and 12. The analyzer counts older normal-station rows with zero end time in `missing_cs_end`. Predicted waits use seconds, measured waits use ms.
@@ -145,7 +154,8 @@ vehicle_id,vehicle_type,start_ms,recorded_ms,requested_origin,requested_waypoint
 
 | `status` | 判定 / Interpretation |
 | --- | --- |
-| `exited` | ODで退出。要求終点への到着には `actual_exit == requested_goal` も必要 / OD exit. Also require `actual_exit == requested_goal` for an arrival at the original goal |
+| `exited` | 最終目標で退出。変更後の目標への到着も含む / Exit at the final goal, including an explicitly reassigned goal |
+| `unintended_exit` | `actual_exit` が空欄でなく `final_goal` と異なる / A nonempty `actual_exit` differs from `final_goal` |
 | `unfinished` | 設定終了時刻に残存 / Still present at time limit |
 | `interrupted` | 計算中断時などに残存した他車 / Other vehicle present at an early stop |
 | `routing_failed` | 経路・充電計画の不成立で走行を打ち切った車両。配置前は `start_ms` が空欄 / Trip stopped by routing or charging plan failure. Blank `start_ms` before insertion |
