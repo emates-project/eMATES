@@ -62,10 +62,9 @@ namespace
         if (!map || !approach) return;
         const auto now = AppMates::getTimeManager().time();
         const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
-        const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
         const auto options = map->externalCS().forecast(
             exit.id(), approach->id(), now,
-            {ev.batteryRemain(), body.batteryCapacityWs(), body.energyAtSOC(reserve)});
+            {ev.batteryRemain(), body.batteryCapacityWs(), ev.routingReserveJ()});
         if (!options.boundary) return;
 
         auto& out = observationFile("RESULT_EV_EXTERNAL_CS_FILE");

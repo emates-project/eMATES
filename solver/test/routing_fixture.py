@@ -1,7 +1,8 @@
-"""Small two-route network shared by routing regression tests."""
+"""Shared routing regression networks and output helpers."""
 
 import csv
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -35,6 +36,29 @@ def rows(path):
     for line in path.read_text().splitlines():
         if line and not line.startswith("#"):
             yield line.split(",")
+
+
+def data3_fast_stations(case):
+    """Insert two fast stations on Data3 near OD nodes 10 and 9."""
+    source = Path(__file__).resolve().parents[2] / "examples" / "Data3"
+    shutil.copytree(source / "signals", case / "signals")
+
+    def write(filename, lines):
+        (case / (filename + ".txt")).write_text("\n".join(lines) + "\n")
+
+    def extend(filename, replacements, more):
+        lines = (source / (filename + ".txt")).read_text().splitlines()
+        write(filename, [replacements.get(int(line.split(",")[0]), line)
+                         for line in lines if line.strip()] + more)
+
+    extend("network", {10: "10,21,19", 9: "9,21,20", 16: "16,212121,19,18,3",
+                       15: "15,212121,20,3,17"}, ["19,1111,16,10", "20,1111,15,9"])
+    extend("mapPosition", {10: "10,100,-300,0", 9: "9,100,300,0"},
+           ["19,100,-200,0", "20,100,200,0"])
+    write("unsignalizedIntersection",
+          [(source / "unsignalizedIntersection.txt").read_text(), "19", "20"])
+    write("csList", ["19,2,60", "20,2,60"])
+    write("vehicleRoutingParam", ["1,0,0,0,0,0,0"])
 
 
 class Simulation(NamedTuple):

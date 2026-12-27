@@ -45,6 +45,8 @@ private:
     EVLinkEnergy::Totals _leg;
     void _finishCSArrival(VehicleEV* ev);
     bool _checkDeparture(VehicleEV* ev);
+    static void _reportChargingFailure(
+        const VehicleEV* ev, const char* reason, const Section* section, bool isolate);
     void _failChargingPlan(VehicleEV* ev, const Section* outgoing,
                            const VehicleEV::ChargingRouteTrial& trial);
 

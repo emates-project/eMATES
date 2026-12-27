@@ -459,6 +459,21 @@ void VehicleEVActor::configureStrategy(
 }
 
 //======================================================================
+void VehicleEVActor::_reportChargingFailure(
+    const VehicleEV* ev, const char* reason, const Section* section, bool isolate)
+{
+#pragma omp critical(out_critical)
+    {
+        cerr << (isolate ? "WARNING" : "ERROR")
+             << ": no feasible charging plan: vehicle=" << ev->id()
+             << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
+             << " section=" << (section ? section->id() : "-")
+             << " time_ms=" << AppMates::getTimeManager().time()
+             << " reserve_j=" << ev->routingReserveJ() << endl;
+    }
+}
+
+//======================================================================
 void VehicleEVActor::_failChargingPlan(
     VehicleEV* ev, const Section* outgoing, const VehicleEV::ChargingRouteTrial& trial)
 {
@@ -472,14 +487,7 @@ void VehicleEVActor::_failChargingPlan(
         : trial.valid() ? "stale_charging_route" : trial.reason();
     const auto* section = restriction ? outgoing : trial.failedSection;
     const bool isolate = !ev->strictRouting() && !restriction && trial.energyOnlyFailure;
-#pragma omp critical(out_critical)
-    {
-        cerr << (isolate ? "WARNING" : "ERROR")
-             << ": no feasible charging plan: vehicle=" << ev->id()
-             << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
-             << " section=" << (section ? section->id() : "-")
-             << " time_ms=" << AppMates::getTimeManager().time() << endl;
-    }
+    _reportChargingFailure(ev, reason, section, isolate);
     if (isolate)
     {
         ev->retireInfeasibleTrip(rear, front, trial);

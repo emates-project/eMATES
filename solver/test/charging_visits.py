@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+from routing_fixture import data3_fast_stations
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ANALYZER = ROOT / "doc" / "manual" / "analyze_trips.py"
@@ -109,27 +111,13 @@ class VisitTest(unittest.TestCase):
         """Data3 with two fast stations and a designated outbound OD."""
         case = self.root / name
         case.mkdir()
-        source = ROOT / "examples" / "Data3"
-        shutil.copytree(source / "signals", case / "signals")
+        data3_fast_stations(case)
 
         def write(filename, rows):
             (case / (filename + ".txt")).write_text("\n".join(rows) + "\n")
 
-        def extend(filename, replacements, more):
-            lines = (source / (filename + ".txt")).read_text().splitlines()
-            write(filename, [replacements.get(int(line.split(",")[0]), line)
-                             for line in lines if line.strip()] + more)
-
-        extend("network", {10: "10,21,19", 9: "9,21,20", 16: "16,212121,19,18,3",
-                           15: "15,212121,20,3,17"}, ["19,1111,16,10", "20,1111,15,9"])
-        extend("mapPosition", {10: "10,100,-300,0", 9: "9,100,300,0"},
-               ["19,100,-200,0", "20,100,200,0"])
-        write("unsignalizedIntersection",
-              [(source / "unsignalizedIntersection.txt").read_text(), "19", "20"])
-        write("csList", ["19,2,60", "20,2,60"])
         write("vehicleFamily", ["8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8"])
         write("fixedGenerateTable", ["1000,0,4,8-1,0"])
-        write("vehicleRoutingParam", ["1,0,0,0,0,0,0"])
         settings = ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0", "FLAG_EV_COMM=false",
                     "FLAG_VERBOSE=false", f"RESULT_RUN_INFO_FILE={os.devnull}"]
         if profiles:

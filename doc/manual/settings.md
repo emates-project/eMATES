@@ -105,7 +105,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_USE_EV_EXTERNAL_CS` | Flag | `false` | 明示した出口からの域外旅程を評価 | Evaluate continuations beyond designated exits |
 | `EV_EXTERNAL_CS_PURPOSE` | String | `DEFAULT` | シナリオで評価する移動目的 | Trip purpose for this scenario |
 | `EV_LINK_ENERGY_MIN_SAMPLES` | Numeric | `3` | 実績平均だけを使う最小の完走件数。正の整数 | Positive integer number of traversals required for a fully observed estimate |
-| `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
+| `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 使用可能容量に対する予備量の比率 [0, 1]。固定閾値での残量検査時は 0.2 未満 | Reserve fraction of usable capacity [0, 1]. Below 0.2 for energy checks with the fixed trigger |
 | `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
 | `EV_EXTERNAL_CS_FILE` | String | `D/evExternalCS.txt` | 域外旅程の設定 | External trip profiles |
@@ -114,9 +114,13 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 
 ### 充電先の選択 / Choosing a station
 
-既定では、充電経路を比較する際に、予測残量が各区間で正かつ設定下限以上の候補を評価します。`EV_ROUTING_RESERVE_SOC=0` でも電欠は許容しません。従来の経路と比較するには `FLAG_CHECK_EV_ROUTE_ENERGY=false` を指定します。この設定では予測残量による棄却とそれに伴う再探索を省きます。通行規制、実走行の電力消費、充電、電欠の処理は有効です。
+EV 生成を有効にした場合、既定の探索では `EV_ROUTING_RESERVE_SOC` に 0 以上 0.2 未満の値を指定します。`init.txt` と `--gen-ev` を反映してから検査し、0.2 以上なら計算開始前に終了します。`FLAG_PROACTIVE_CHARGING=true` で出発時に判断する場合は [0, 1] を指定できます。実際の到達可否は[区間ごとの予測残量](charging-routing.md)で判定します。
 
-By default, charging plans must retain positive energy and meet the reserve throughout the route. Depletion is infeasible even with `EV_ROUTING_RESERVE_SOC=0`. For comparison with legacy routing, set `FLAG_CHECK_EV_ROUTE_ENERGY=false`. This skips rejection and alternative searches based on predicted energy. Road restrictions, actual energy consumption, charging and physical depletion still apply.
+With EV generation enabled, the default search requires `0 <= EV_ROUTING_RESERVE_SOC < 0.2`. After applying `init.txt` and `--gen-ev`, the solver rejects a reserve of 0.2 or more before simulation. Departure decisions with `FLAG_PROACTIVE_CHARGING=true` allow [0, 1]. Each route still has to satisfy the [section energy checks](charging-routing.md).
+
+`FLAG_CHECK_EV_ROUTE_ENERGY` と `FLAG_SELECT_CS_QUANTITY` が両方とも `false` の場合、予備量は [0, 1] の範囲だけを検査し、予測残量による棄却と再探索を省きます。通行規制、実走行の電力消費、充電、電欠の処理は有効です。希望充電量を選択する場合は常に残量検査を行います。
+
+When both `FLAG_CHECK_EV_ROUTE_ENERGY` and `FLAG_SELECT_CS_QUANTITY` are `false`, only the [0, 1] range check applies. The solver skips rejections and alternative searches based on predicted energy. Road restrictions, actual energy consumption, charging and physical depletion still apply. Quantity selection always requires energy checks.
 
 情報を受け取る EV は交差点から単路へ進む際に充電先を再評価します。その他の EV も目標がない場合や経路を維持できない場合に選び直します。両群とも既定で `WAITING_SUM_COST` を使うため、`RECEIVE_WAITING_INFO_RATE=0` でも待ち時間は評価対象です。
 

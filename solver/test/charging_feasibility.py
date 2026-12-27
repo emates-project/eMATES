@@ -1,4 +1,4 @@
-"""Check charging feasibility, alternative routes and failed plans (#250, #56–58, #296)."""
+"""Check charging feasibility, alternative routes and failed plans (#250, #56–58, #296–297)."""
 
 import csv
 import os
@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from cache_approach import count
-from routing_fixture import rows, simulate
+from routing_fixture import data3_fast_stations, rows, simulate
 
 
 def prepare_case(case, capacity, *settings):
@@ -68,18 +68,18 @@ def two_roads(write, weights, *, station=False, shared_approach=False, offset=80
 
 
 class ChargingCase(unittest.TestCase):
-    def simulate_case(self, case, duration, *, cache=False, read=False):
+    def simulate_case(self, case, duration, *, cache=False, read=False, seed=1):
         cache_options = ["--cache-routing-probability", "1"] if cache else []
         return subprocess.run(
-            [EXE, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-m", "-L",
+            [EXE, "-d", str(case) + "/", "-r", str(seed), "-t", str(duration), "-s", "-m", "-L",
              "--gen-ev", "--no-generate-random-vehicle", *cache_options,
              "--cache-routing-read" if read else "--no-cache-routing-read",
              "--cache-routing-write" if cache else "--no-cache-routing-write"],
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
-    def check_run(self, case, duration, *, strict=False, cache=False, read=False):
-        proc = self.simulate_case(case, duration, cache=cache, read=read)
+    def check_run(self, case, duration, *, strict=False, cache=False, read=False, seed=1):
+        proc = self.simulate_case(case, duration, cache=cache, read=read, seed=seed)
         self.assertEqual(proc.returncode, 1 if strict else 0, proc.stdout[-2000:])
         result = case / "result"
         with (result / "routeObservations.csv").open(newline="") as stream:
@@ -89,7 +89,8 @@ class ChargingCase(unittest.TestCase):
         failed = [o for o in observations if o["status"] == "routing_failed"]
         diagnostics = re.findall(
             r"(WARNING|ERROR): no feasible charging plan: vehicle=(\d+) "
-            r"reason=battery_infeasible remaining_j=[\d.e+-]+ section=\d+ time_ms=(\d+)",
+            r"reason=battery_infeasible remaining_j=[\d.e+-]+ section=\d+ time_ms=(\d+) "
+            r"reserve_j=[\d.e+-]+",
             proc.stdout)
         self.assertCountEqual(
             diagnostics, [("ERROR" if strict else "WARNING", o["vehicle_id"], o["recorded_ms"])
@@ -291,6 +292,46 @@ class ChargingFeasibilityTest(ChargingCase):
                                     r"section=000003000010", log)
                 self.assertIsNotNone(failure)
                 self.assertAlmostEqual(float(failure[1]), 0.4 * 3600000 * 0.8, delta=1)
+
+    def test_reserve_at_first_decision(self):
+        # Seed 105 starts at exactly 20%. At the first on-road check it has
+        # already used more than the 0.1% gap between the trigger and 0.199.
+        for reserve, proactive in ((0, False), (0.1, False), (0.19, False),
+                                   (0.199, False), (0.2, True)):
+            with self.subTest(reserve=reserve, proactive=proactive), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                data3_fast_stations(case)
+                write = prepare_case(case, 50, f"EV_ROUTING_RESERVE_SOC={reserve}",
+                                     f"FLAG_PROACTIVE_CHARGING={str(proactive).lower()}")
+                write("fixedGenerateTable", "1000,0,4,8-1,0", "30000,0,4,2-1,0")
+                observations, log = self.check_run(case, 150000, seed=105)
+                ev, = [o for o in observations if o["vehicle_type"] == "8-1"]
+                car, = [o for o in observations if o["vehicle_type"] == "2-1"]
+                # Early retirement changes the traffic seen by the following car.
+                self.assertEqual((car["status"], car["recorded_ms"]),
+                                 ("exited", "102100" if proactive else "104100"))
+                if reserve <= 0.19:
+                    self.assertEqual((ev["status"], ev["recorded_ms"]), ("exited", "102100"))
+                    trip, = [r for r in rows(case / "result" / "vehicleTrip.txt") if r[0] == ev["vehicle_id"]]
+                    self.assertAlmostEqual(float(trip[17]), 0.196510, places=5)
+                    continue
+                self.assertEqual(ev["status"], "routing_failed")
+                self.assertEqual(ev["recorded_ms"], "1000" if proactive else "79100")
+                failure = re.search(r"WARNING: no feasible charging plan: .*?remaining_j=([\d.e+-]+) "
+                                    r".*?reserve_j=([\d.e+-]+)", log)
+                self.assertIsNotNone(failure)
+                self.assertAlmostEqual(float(failure[1]), 36e6 if proactive else 35.706e6, delta=500)
+                self.assertAlmostEqual(float(failure[2]), 50 * 3600000 * reserve, delta=1)
+
+    def test_strict_departure_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            data3_fast_stations(case)
+            write = prepare_case(case, 50, "EV_ROUTING_RESERVE_SOC=0.2",
+                                 "FLAG_PROACTIVE_CHARGING=true", "FLAG_STRICT_ROUTING=true")
+            write("fixedGenerateTable", "1000,0,4,8-1,0", "30000,0,4,2-1,0")
+            (ev,), _ = self.check_run(case, 150000, strict=True, seed=105)
+            self.assertEqual((ev["status"], ev["recorded_ms"]), ("routing_failed", "1000"))
 
     def test_invalid_reserve(self):
         for value in ("-0.01", "1.01", "nan", "inf", "2%", "invalid", "", "0=2"):

@@ -48,10 +48,15 @@ EVRouteForecast::EVRouteForecast(
 {
 }
 
-EVRouteForecast::State EVRouteForecast::initial() const
+double VehicleEV::routingReserveJ() const
 {
     const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
-    return {{_ev.batteryRemain(), _body.batteryCapacityWs(), _body.energyAtSOC(reserve)},
+    return static_cast<const VehicleEVBodyProperty*>(body())->energyAtSOC(reserve);
+}
+
+EVRouteForecast::State EVRouteForecast::initial() const
+{
+    return {{_ev.batteryRemain(), _body.batteryCapacityWs(), _ev.routingReserveJ()},
             static_cast<double>(_decisionMs), 0, 0, false};
 }
 

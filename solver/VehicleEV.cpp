@@ -839,7 +839,8 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
 #endif
             cout << "rejected CS veh " << id() << " CS " << cs->id()
                  << " reason=" << trial.reason() << " remaining_j=" << batteryRemain()
-                 << " section=" << (trial.failedSection ? trial.failedSection->id() : "-") << endl;
+                 << " section=" << (trial.failedSection ? trial.failedSection->id() : "-")
+                 << " reserve_j=" << routingReserveJ() << endl;
 #ifdef EMATES_CS_BENCHMARK
             if (cs_benchmark::counters)
                 cs_benchmark::counters->loggingNs += cs_benchmark::elapsedNs(rejected);
