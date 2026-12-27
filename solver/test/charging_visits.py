@@ -2,6 +2,7 @@
 
 import csv
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -90,10 +91,21 @@ class VisitTest(unittest.TestCase):
             trip, = csv.reader(stream)
         with (folder / "evVisits.csv").open() as stream:
             visits = list(csv.DictReader(stream))
+        if scenario == "none":
+            snapshot, = visits
+            self.assertEqual((snapshot["state"], snapshot["visit_index"]), ("unvisited", "0"))
+            self.assertEqual((snapshot["entry_soc"], snapshot["charge_end_soc"]), ("", ""))
+            self.assertAlmostEqual(float(snapshot["recorded_soc"]), float(trip[17]), places=5)
+            visits = []
         for i, row in enumerate(visits, 1):
             self.assertEqual((row["vehicle_id"], row["trip_start_ms"], row["visit_index"]),
                              (trip[0], trip[2], str(i)))
             self.assertEqual(int(row["recorded_ms"]), int(trip[2]) + int(trip[4]))
+            self.assertTrue(0 <= float(row["entry_soc"]) < 0.8)
+            if row["charge_end_ms"]:
+                self.assertAlmostEqual(float(row["charge_end_soc"]), 0.8)
+            if len(trip) == 19:
+                self.assertAlmostEqual(float(row["recorded_soc"]), float(trip[17]), places=5)
         if len(trip) == 19:
             self.assertEqual(int(trip[8]) + int(trip[12]), int(trip[4]))
             self.assertEqual(trip[9], trip[4])
@@ -124,10 +136,17 @@ class VisitTest(unittest.TestCase):
                 self.assertEqual(int(trip[12]), total)
                 self.assertEqual(int(trip[8]), 289700)
                 self.assertEqual(int(trip[4]), 289700 + total)
-                for v in visits:
+                self.assertNotEqual(visits[0]["entry_soc"], visits[1]["entry_soc"])
+                self.assertLess(float(visits[-1]["recorded_soc"]), 0.8)
+                for v, kw in zip(visits, (power, 15)):
                     self.assertEqual(v["state"], "restarted")
                     self.assertEqual(v["restart_ms"], v["charge_end_ms"])
                     self.assertEqual(v["removal_ms"], "")
+                    # Admission includes one sleep step. Check that the saved SOC
+                    # accounts for the last driving step before delivery begins.
+                    delta = float(v["charge_end_soc"]) - float(v["entry_soc"])
+                    steps = math.ceil(delta * 0.45 * 3600000 / (kw * 100))
+                    self.assertEqual(int(v["service_ms"]), (steps + 1) * 100)
                 self.analyze(folder, 1, total)
 
     def test_normal_and_mixed(self):
@@ -165,7 +184,10 @@ class VisitTest(unittest.TestCase):
         self.assertEqual((len(trip), trip[3]), (8, "******"))
         self.assertEqual((first["restart_ms"], first["dwell_ms"]), ("248500", "119500"))
         self.assertEqual((last["state"], last["service_ms"]), ("charging", "1000"))
-        for key in ("charge_end_ms", "restart_ms", "removal_ms"):
+        self.assertLess(float(last["entry_soc"]), float(last["recorded_soc"]))
+        self.assertLess(float(last["recorded_soc"]), 0.8)
+        self.assertEqual(first["recorded_soc"], last["recorded_soc"])
+        for key in ("charge_end_ms", "restart_ms", "removal_ms", "charge_end_soc"):
             self.assertEqual(last[key], "")
 
     def test_no_visit(self):

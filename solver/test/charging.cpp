@@ -123,6 +123,11 @@ namespace
                      && visits.front().durations(360100).service == 360000
                      && visits.front().durations(360100).dwell == 360100,
                      "5 kW, 50 kWh, 79 to 80 percent then removal");
+        if (!visits.empty())
+        {
+            check.near(visits.front().entrySOC, 0.79, "normal arrival SOC");
+            check.near(visits.front().finishSOC, 0.80, "normal delivery end SOC");
+        }
         // Reuse the same station ID. A second admission must not reuse any clocks.
         car.setRestartTime(360100);
         clock.setTime(400000);
@@ -142,6 +147,12 @@ namespace
                      && visits[1].durations(400600).service == 100
                      && visits[0].durations(400600).dwell == 360100,
                      "first visit preserved while second charges");
+        if (visits.size() == 2)
+        {
+            check.near(visits[0].entrySOC, 0.79, "first entry stays immutable");
+            check.near(visits[0].finishSOC, 0.80, "first completion stays immutable");
+            check.near(visits[1].entrySOC, 0.78, "second arrival at the same station");
+        }
         clock.setTime(old);
     }
 
