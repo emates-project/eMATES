@@ -21,14 +21,16 @@ struct ChargingVisit
         ulint dwell = 0;
     };
 
-    ChargingVisit(const Intersection* cs, ulint now)
-        : station(cs), entry(now) {}
+    ChargingVisit(const Intersection* cs, ulint now, double soc)
+        : station(cs), entry(now), entrySOC(soc) {}
 
     const Intersection* station;
     ulint entry;
     ulint start = 0;
     ulint finish = 0;
     ulint restart = 0;
+    double entrySOC;
+    double finishSOC = 0;  // Stage::Charged 以降のみ有効 / Valid from Stage::Charged.
     Stage stage = Stage::Waiting;
 
     // 構内で消去される場合は消去まで、打ち切り時は観測時点まで。

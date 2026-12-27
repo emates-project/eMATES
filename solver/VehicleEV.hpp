@@ -362,7 +362,7 @@ public:
 
   void enterCS(const Intersection* station, ulint now)
   {
-      _visits.emplace_back(station, now);
+      _visits.emplace_back(station, now, SOC());
   }
 
   void finishCharging(ulint now)
@@ -370,6 +370,7 @@ public:
       if (_visits.empty() || _visits.back().stage != ChargingVisit::Stage::Charging) return;
       auto& visit = _visits.back();
       visit.finish = now;
+      visit.finishSOC = SOC();
       visit.stage = ChargingVisit::Stage::Charged;
   }
 

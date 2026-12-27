@@ -114,11 +114,12 @@ Column 17 identifies the last station, 18 gives SOC at recording and 19 indicate
 Set `FLAG_OUTPUT_EV_VISITS=true` in `init.txt`. The solver writes one row per visit at trip removal or shutdown, independently of trip and route output. Within a run, join on vehicle ID and insertion time. The one-based `visit_index` distinguishes repeated visits to the same station.
 
 ```csv
-vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms
+vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms,entry_soc,charge_end_soc,recorded_soc
 ```
 
 | 状態 / State | 記録した事象 / Events recorded |
 | --- | --- |
+| `unvisited` | 入庫前のEVの観測行。訪問番号は0で訪問数には含めない / EV observed without a visit. Exclude index 0 from visit counts |
 | `waiting`, `charging` | 入庫済みで給電開始前、または給電中 / Admitted and queued, or still charging |
 | `charged` | 給電終了後、道路再出発も終点での消去も未観測 / Service ended with no observed restart or destination removal |
 | `restarted` | 道路へ再出発（`restart_ms`） / Resumed travel on the road (`restart_ms`) |
@@ -127,6 +128,10 @@ vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,charge_end_m
 未発生のイベント時刻は空欄。待ち・給電・滞在の時間は、打切り時には `recorded_ms` までの観測値。たとえば入庫・給電開始が398300 ms、給電終了が466100 ms、消去が466200 msなら、給電は67800 ms、滞在は67900 msで、道路再出発は空欄となる。
 
 Missing events have blank timestamps. For censored visits, wait, service and dwell cover only the interval observed through `recorded_ms`. Admission and service start at 398300 ms, completion at 466100 ms and removal at 466200 ms give 67800 ms of service and 67900 ms on site. Road restart is blank.
+
+SOCは利用可能容量に対する割合（0～1）。`entry_soc` は入庫ステップの走行消費を反映した給電前の残量、`charge_end_soc` は給電終了時の残量。`recorded_soc` はトリップ終了時または打切り時の値で、同じトリップの各行に共通。互換性のため `vehicleTrip.txt` の第18列も従来どおり記録時の値とする。入庫前または充電中の打切りでは該当しないSOCと時刻は空欄となる。
+
+SOC is a fraction of usable capacity (0–1). `entry_soc` includes driving energy through the admission step, before charging. `charge_end_soc` is the value at delivery completion. `recorded_soc` measures the trip at exit or cutoff and is repeated on each row of that trip. For compatibility, column 18 of `vehicleTrip.txt` retains the value at recording. If a run ends before admission or during charging, snapshots and timestamps for events yet to occur are blank.
 
 ### routeObservations.csv
 

@@ -191,7 +191,15 @@ VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
     _auxiliaryEnergy.record(_auxiliaryPower, ms / 1000.0, velocity() == 0);
     // 補機と回生を相殺した後に1回だけ残量の上下限を適用する。
     // Apply limits once, after balancing regeneration against accessories.
-    return addBatteryRemain(-_lastDrivingEnergy.demandJ());
+    const auto change = addBatteryRemain(-_lastDrivingEnergy.demandJ());
+    // 入庫登録は進入ステップの電池更新に先行する。確定残量で同じ訪問を更新する。
+    // Admission precedes the final road energy update. Record the committed SOC
+    // of that step before the first charging step, including auxiliary loads.
+    if (_waiting && !_visits.empty() && _visits.back().entry == AppMates::getTimeManager().time())
+    {
+        _visits.back().entrySOC = SOC();
+    }
+    return change;
 }
 
 //======================================================================
