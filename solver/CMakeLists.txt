@@ -615,8 +615,38 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_xsadd(dijkstra-queue-test)
     UseModules_target_link_libraries_for_zlib(dijkstra-queue-test)
     add_test(NAME dijkstra-queue COMMAND dijkstra-queue-test)
-    set_target_properties(horizontal-expansion-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
-    add_test(NAME horizontal-expansion COMMAND horizontal-expansion-test)
+    foreach(unit IN ITEMS horizontal-expansion routing-probability vehicle-restriction cache-approach)
+      set_target_properties(${unit}-test PROPERTIES EXCLUDE_FROM_ALL FALSE)
+      add_test(NAME ${unit} COMMAND ${unit}-test)
+      set_tests_properties(${unit} PROPERTIES LABELS "short;routing" TIMEOUT 60)
+    endforeach()
+    foreach(scenario IN ITEMS routing_probability vehicle_restriction route_observation
+                              base_rank goal_approach cache_approach)
+      string(REPLACE "_" "-" test_name "${scenario}")
+      add_test(NAME ${test_name}-scenario
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${scenario}.py"
+                $<TARGET_FILE:advmates-calc> -v)
+      set_tests_properties(${test_name}-scenario PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    endforeach()
+    add_test(NAME strict-routing
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
+              $<TARGET_FILE:advmates-calc> -v
+              StrictRoutingTest.test_both_branches_blocked
+              StrictRoutingTest.test_initial_section_waypoint_and_destination
+              StrictRoutingTest.test_legal_paths
+              StrictRoutingTest.test_cache_restrictions_and_preservation
+              StrictRoutingTest.test_two_vehicles_at_time_limit
+              StrictRoutingTest.test_batch_without_observation_or_trips
+              StrictRoutingTest.test_local_candidates
+              StrictRoutingTest.test_charging_station_exit
+              StrictRoutingTest.test_moving_vehicle)
+    set_tests_properties(strict-routing PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    if(NOT CMAKE_VERSION VERSION_LESS 3.14)
+      add_test(NAME routing-inventory
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/check_routing_suite.py"
+                "${CMAKE_CTEST_COMMAND}" "$<CONFIG>")
+      set_tests_properties(routing-inventory PROPERTIES LABELS "short;routing" TIMEOUT 30)
+    endif()
     add_test(NAME preferred-rank
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/strict_routing.py"
               $<TARGET_FILE:advmates-calc> StrictRoutingTest.test_preferred_network_rank)
@@ -624,7 +654,7 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/cache_network.py"
               $<TARGET_FILE:advmates-calc>)
     set_tests_properties(cache-network PROPERTIES LABELS "short;routing" TIMEOUT 240)
-    set_tests_properties(astar-queue dijkstra-queue horizontal-expansion preferred-rank
+    set_tests_properties(astar-queue dijkstra-queue preferred-rank
       PROPERTIES LABELS "short;routing" TIMEOUT 60)
 
     add_executable(link-flow-test test/link_flow.cpp)

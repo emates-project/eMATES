@@ -4,6 +4,16 @@
 
 [GitHub Actions](../.github/workflows/regression.yml) builds the headless Release configuration with GCC on Ubuntu 24.04. Use JDK 11 or later. CI requires a nonempty CTest group for each of `short`, `manual` and `viewer`.
 
+経路探索の[手動試験](../solver/test/README.md)も `short` で実行します。ビルドディレクトリで次のコマンドを使うと、登録漏れや厳格モードの試験の重複を検出し、対象の試験を実行できます。登録の照合には CMake 3.14 以上が必要です。
+
+The `short` suite includes the [manual routing regressions](../solver/test/README.md). Run these commands from the build directory to check for missing registrations and duplicate strict routing cases, then run the tests. The inventory check needs CMake 3.14 or newer.
+
+```sh
+ctest --output-on-failure -R '^routing-inventory$'
+ctest --output-on-failure -L '^routing$'
+ctest --output-on-failure -R '^charging-costs$'
+```
+
 | 実行契機 / Trigger | 内容 | Coverage |
 | --- | --- | --- |
 | PR | 短時間試験、掲載例、ビューアーの非GUI試験 | Short regressions, manual examples and headless viewer tests |

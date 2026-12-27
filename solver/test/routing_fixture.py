@@ -84,7 +84,9 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         families = [
             f"{kind},4.4,1.83,1.315,1500,3,-5,1,0.5,0" for kind in ("2-0", "2-1")
         ]
-        settings = [f"NUM_THREAD={threads}"]
+        # These cases read trip, event and detector files only. Avoid rewriting
+        # the progress file on every step in the temporary network.
+        settings = [f"NUM_THREAD={threads}", f"RESULT_RUN_INFO_FILE={os.devnull}"]
         if observe:
             settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
         if stations:
