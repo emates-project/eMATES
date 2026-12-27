@@ -15,6 +15,12 @@ EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 EV_BASE = "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0"
 EV = EV_BASE + ",50,2.2,0.3,0.01,0.9,8"
 CAR = "1000,1,3,20,0"
+DISCONNECTED = dict(
+    network="1,11,10\n2,11,13\n10,212121,1,11,12\n11,1111,10,13\n"
+            "12,1111,13,10\n13,111111,11,2,12",
+    mapPosition="1,-300,0,0\n2,500,0,0\n10,0,0,0\n11,100,200,0\n"
+                "12,100,-200,0\n13,200,0,0",
+    unsignalizedIntersection="10\n11\n12\n13")
 
 
 class BatchInputTest(unittest.TestCase):
@@ -226,13 +232,7 @@ class BatchInputTest(unittest.TestCase):
 
     def test_disconnected_lane_stops_batch(self):
         # #97. Build succeeds but running the first loop must fail.
-        log = self.simulate(
-            code=1, progress=0, fixedGenerateTable="",
-            network="1,11,10\n2,11,13\n10,212121,1,11,12\n11,1111,10,13\n"
-                    "12,1111,13,10\n13,111111,11,2,12",
-            mapPosition="1,-300,0,0\n2,500,0,0\n10,0,0,0\n11,100,200,0\n"
-                        "12,100,-200,0\n13,200,0,0",
-            unsignalizedIntersection="10\n11\n12\n13")
+        log = self.simulate(code=1, progress=0, fixedGenerateTable="", **DISCONNECTED)
         self.assertIn("lane connectivity error occurred - cannot run simulation", log)
         self.assertIn("Simulation failed in loop 1", log)
 

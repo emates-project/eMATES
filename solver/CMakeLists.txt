@@ -470,6 +470,10 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_zlib(counter-step-driver)
     add_test(NAME counter-boundary COMMAND counter-step-driver --check-stops)
     set_tests_properties(counter-boundary PROPERTIES LABELS "short" TIMEOUT 30)
+    add_test(NAME batch-status
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/batch_status.py"
+              $<TARGET_FILE:advmates-calc> $<TARGET_FILE:strict-routing-driver> BatchStatus)
+    set_tests_properties(batch-status PROPERTIES LABELS "short" TIMEOUT 90)
     foreach(scenario IN ITEMS traffic_counter input_validation signal_input isolated_station monitor_duplicates)
       string(REPLACE "_" "-" test_name "${scenario}")
       set(extra_driver)
@@ -688,6 +692,19 @@ if(BUILD_MATES_SIM)
   UseModules_target_link_libraries_for_zlib(${MATES_SIM})
   UseModules_target_link_libraries_for_opencv(${MATES_SIM})
   install(TARGETS ${MATES_SIM} DESTINATION bin)
+  if(BUILD_TESTING AND BUILD_MATES_CALC AND "${PLATFORM}" STREQUAL "software")
+    add_executable(lane-inspection-driver test/lane_inspection.cpp)
+    target_link_libraries(lane-inspection-driver ${LIBMATES} ${LIBMATESGL} m)
+    UseModules_target_link_libraries_for_matesutil(lane-inspection-driver)
+    UseModules_target_link_libraries_for_xsadd(lane-inspection-driver)
+    UseModules_target_link_libraries_for_autogl(lane-inspection-driver)
+    UseModules_target_link_libraries_for_zlib(lane-inspection-driver)
+    UseModules_target_link_libraries_for_opencv(lane-inspection-driver)
+    add_test(NAME lane-inspection
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/batch_status.py"
+              $<TARGET_FILE:lane-inspection-driver> LaneInspection)
+    set_tests_properties(lane-inspection PROPERTIES LABELS "short;gui" TIMEOUT 30)
+  endif()
 endif()
 
 #----------------------------------------------------------------------

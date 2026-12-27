@@ -88,7 +88,13 @@ int AppCalc::batchRun()
     AppMates::getClockerManager().startClock("TOTAL_RUN");
 #endif //MEASURE_TIME
 
+    const ulint startTime = AppMates::getTimeManager().time();
     const bool completed = _simulator->run(maxTime);
+    if (!completed && maxTime <= startTime)
+    {
+        cerr << "Simulation end time " << maxTime
+             << " ms must be later than current time " << startTime << " ms" << endl;
+    }
 
 #ifdef MEASURE_TIME
     AppMates::getClockerManager().stopClock("TOTAL_RUN");
