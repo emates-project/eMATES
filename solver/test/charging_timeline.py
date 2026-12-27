@@ -87,6 +87,29 @@ class ChargingTimelineTest(unittest.TestCase):
     def test_interrupted_delivery(self):
         self.check_timeline(pause_ms=5000)
 
+    def test_station_energy(self):
+        # Two connected EVs at 5, 3 and 0 kW, followed by the last 100 and
+        # 600 J to target. Compare measured battery gains and both CS counters.
+        for node, suffix, efficiency, threads in ((2, "", 1, 1), (12, ",AUTO,0,0,AC,0.8", .8, 2)):
+            with self.subTest(node=node):
+                result = simulate(
+                    DRIVER, duration_ms=110000, ev_capacity_kwh=50, threads=threads,
+                    stations=(f"{node},2,5{suffix}",),
+                    vehicles=("1000,1,2,8-1,1,12", "9000,1,2,8-1,1,12"),
+                    init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
+                    injection=f"100 0 1 1 1 1 1 {node:06d}",
+                )
+                rows = re.findall(r"CS_ENERGY (\S+) (\S+) (\S+) (\d+)", result.log)
+                full = 500 * efficiency
+                gains = [0, 2 * full, 600 * efficiency, 0, 100 + full, 600 - full, 0]
+                self.assertEqual(len(rows), len(gains), result.log)
+                expected_total = 0
+                for row, gain, connected in zip(rows, gains, [2, 2, 2, 2, 1, 0, 0]):
+                    expected_total += gain
+                    self.assertEqual(int(row[3]), connected)
+                    for actual, expected in zip(row, (gain, gain, expected_total)):
+                        self.assertAlmostEqual(float(actual), expected, delta=1e-6)
+
 
 if __name__ == "__main__":
     DRIVER = Path(sys.argv.pop(1)).resolve()

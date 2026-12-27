@@ -68,22 +68,22 @@ public:
     // 占有時間を返す
     long long occupancy() const;
 
-    // 充電電力量（瞬時）[Wsec]を合計する
+    // 電池側の受入量 [J] をステップ値に加える。 / Add battery gain [J] to this step.
     void sumCharge(double chargingValue);
 
-    // 充電電力量を初期化する
+    // ステップ値を初期化する。 / Reset this step's battery gain.
     void initCharge();
 
-    // 充電電力量（瞬時）[Wsec]を返す
+    // 当該ステップの電池側受入量 [J] / Battery gain in this step [J].
     double instantaneousCharge() const;
 
-    // 充電電力を時間方向に積算する．
+    // 受入量 [J] を累計に加える。 / Add accepted energy [J] to the total.
     void integrated(double instantaneousCharge);
 
-    // 積算充電電力を返す
+    // 電池側の累計受入量 [J] / Cumulative battery gain [J].
     double integratedCharge() const;
 
-    // 積算充電電力を初期化する
+    // 累計受入量を初期化する。 / Reset cumulative battery gain.
     void initIntegrated();
 
     // 待機列に追加する
@@ -183,7 +183,7 @@ protected:
     // 電池側の充電電力量（瞬時）[J] / Actual battery gain, excluding losses.
     double _instantaneousCharge {0.0};
 
-    // 充電電力量（積算）[Wsec]
+    // 電池側の累計受入量 [J] / Cumulative battery gain [J].
     double _integratedCharge;
 
     PowerBasis _powerBasis {PowerBasis::Battery};
