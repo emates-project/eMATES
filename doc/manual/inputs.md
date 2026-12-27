@@ -188,6 +188,10 @@ With `FLAG_GEN_CS` enabled the list must exist. The `--gen-ev` option enables bo
 | `CACHE_INOUT_DIRECTORY` | `cache/` | 経路キャッシュのディレクトリ。 / Route cache directory. |
 | `CACHE_ROUTING_FILE` | `cache/route.txt` | ソルバーが生成した経路キャッシュ。 / Solver-generated route cache. |
 
+`vehicleRoutingProbability.txt` の確率は0以上1以下の有限値で、既定値は1です。確率や車種の欠落・誤記があれば、ファイル名と行番号を警告し、該当行の全車種を読み飛ばします。
+
+In `vehicleRoutingProbability.txt`, supply a finite number from 0 through 1. The default is 1. A missing or invalid probability or vehicle type produces a warning with the file and line number and skips the row for all types.
+
 ### 経路費用の設定 / Weighting route costs
 
 車両ごとに有効な行から1組を抽選します。先頭に行数を付けず、各行に有限値を7個または8個書きます。順に距離（m）、走行（秒）、直進・左折・右折（回）、給電（秒）、価格（設定元の単位）、待ち（秒）に対する係数です。価格には給電量や時間を掛けません。8列目 `CS_WAIT_TIME` は非負で、省略時は1です。待ち時間を評価する `WAITING_SUM_COST` で使われます。

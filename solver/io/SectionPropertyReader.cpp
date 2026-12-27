@@ -258,30 +258,15 @@ bool SectionPropertyReader::setRoutingProbability()
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    VehicleRuleInput row(fname);
+    while (row.next(fin))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        double probability;
+        if (!row.readRoutingProbability(probability)) continue;
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() < 4)
-        {
-            cerr << "WARNING: invalid routing probability file format" << " - "
-                 << line << endl;
-            continue;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        string beginInterId = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
-        string endInterId   = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
+        const auto& tokens = row.fields;
+        const string beginInterId = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
+        const string endInterId = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
 
         bool     isUp;
         Section* section = _roadMap->section(beginInterId, endInterId, isUp);
@@ -294,11 +279,8 @@ bool SectionPropertyReader::setRoutingProbability()
             continue;
         }
 
-        double probability = stod(tokens[2]);
-
-        for (unsigned int i = 3; i < tokens.size(); i++)
+        for (const auto& type : row.types)
         {
-            VehicleType type(tokens[i].c_str());
             section->addRoutingProbability(isUp, type, probability);
         }
     }

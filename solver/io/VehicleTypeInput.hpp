@@ -6,6 +6,9 @@
 #define EMATES_VEHICLE_TYPE_INPUT_HPP
 #include "../VehicleType.hpp"
 #include <AmuStringOperator.hpp>
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -73,6 +76,26 @@ struct VehicleRuleInput
             return reject("expected + or - in column " + std::to_string(sign + 1));
         }
         return readTargets(sign);
+    }
+
+    bool readRoutingProbability(double& probability)
+    {
+        if (fields.size() < 4)
+        {
+            return reject("expected from,to,probability and at least one vehicle type");
+        }
+        const auto& field = fields[2];
+        char* end = nullptr;
+        errno = 0;
+        const double value = std::strtod(field.c_str(), &end);
+        if (field.empty() || end != field.c_str() + field.size()
+            || errno == ERANGE || !std::isfinite(value) || value < 0 || value > 1)
+        {
+            return reject("expected a finite routing probability in [0,1] in column 3");
+        }
+        if (!readTargets(2)) return false;
+        probability = value;
+        return true;
     }
 
     std::vector<std::string> fields;
