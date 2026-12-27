@@ -112,14 +112,31 @@ void RouteCacheContainer::addRouteCache(
     omp_set_lock(&_lock);
 #endif //_OPENMP
 
-    /*
-     * いったん_componentsAddedに格納しソートする．
-     *   次ステップのrenewRouteCacheでまとめて更新する．
-     *
-     * Stored in _componentsAdded and sorted first.
-     *   Update all at once with renewRouteCache in the next step.
-     */
-    _componentsAdded.emplace(userId, std::move(component));
+    // 同一キーかつ同一経路だけを統合し，最小IDの最初の登録位置を使う．
+    // Merge only identical key/route pairs. The first registration by
+    // the smallest ID determines the position, independently of lock order.
+    for (auto it = _componentsAdded.begin(); it != _componentsAdded.end(); ++it)
+    {
+        if (!it->second->equals(const_cast<RouteKeyBase*>(key), route))
+        {
+            continue;
+        }
+        if (userId < it->first)
+        {
+            component->setCount(it->second->count() + 1);
+            _componentsAdded.erase(it);
+        }
+        else
+        {
+            it->second->countUp();
+            component.reset();
+        }
+        break;
+    }
+    if (component)
+    {
+        _componentsAdded.emplace(userId, std::move(component));
+    }
     if (!_isUsed)
     {
         _isUsed = true;
@@ -228,28 +245,23 @@ bool RouteCacheContainer::searchRouteCache(
     // 選択されたキャッシュを次ステップのrenewRouteCacheで更新する
     // Update selected caches with renewRouteCache in the next step
 
-    /*
-     * キャッシュが重複しているかどうかチェックする
-     *   同時に経路再探索を行った場合など，同一のポインタが二重に
-     *   登録されるのを防ぐ (メモリ二重開放の抑止)
-     *
-     * Check for duplicate caches
-     *   Prevents the same pointer from being registered twice, such as
-     *   when rerouting at the same step (suppression of double freeing
-     *   memory).
-     */
-    bool isFound = false;
-    for (auto itr : _componentsReordered)
+    // 同じ経路への複数のヒットも最小IDの初回の位置で一度だけ移動する．
+    // Move a repeated hit just once, at its first position for the smallest ID.
+    auto queued = _componentsReordered.begin();
+    for (; queued != _componentsReordered.end(); ++queued)
     {
-        if (itr.second == candidates[index])
+        if (queued->second == candidates[index])
         {
-            isFound = true;
             break;
         }
     }
-    if (!isFound)
+    if (queued == _componentsReordered.end() || userId < queued->first)
     {
-        _componentsReordered.insert(make_pair(userId, candidates[index]));
+        if (queued != _componentsReordered.end())
+        {
+            _componentsReordered.erase(queued);
+        }
+        _componentsReordered.emplace(userId, candidates[index]);
     }
 
     // このRouteCacheContainerを次ステップの更新対象にする

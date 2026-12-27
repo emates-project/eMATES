@@ -159,12 +159,14 @@ private:
 
     /**
      * @~japanese
-     * 追加すべきキャッシュを一時的に格納するコンテナ
+     * 追加・並べ替えは利用者ID順，同一ID内では登録順に処理する．
+     * multimap は同一キーの挿入順を維持する．
      *
      * @~english
-     * Container that temporarily stores caches to be added
+     * Process additions and hits by user ID. A multimap preserves
+     * insertion order within each ID, including multiple CS candidates.
      */
-    std::map<std::string, CachePtr> _componentsAdded;
+    std::multimap<std::string, CachePtr> _componentsAdded;
 
     /**
      * @~japanese
@@ -173,8 +175,7 @@ private:
      * @~english
      * Non-owning references into _components, pending reordering
      */
-    std::map<std::string, RouteCache*, std::less<std::string> >
-        _componentsReordered;
+    std::multimap<std::string, RouteCache*> _componentsReordered;
 
     void _trimToCapacity();
 

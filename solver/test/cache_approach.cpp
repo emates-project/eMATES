@@ -124,6 +124,87 @@ namespace
         return ok;
     }
 
+    bool checkRegistrations(
+        const RouteKeyHierarchy& first, const RouteKeyHierarchy& second,
+        const Intersection* via)
+    {
+        auto& manager = AppMates::getRouteCacheManager();
+        Route direct, detour;
+        direct.addIntersections({first.start(), first.goal()}, 12.0);
+        detour.addIntersections({first.start(), via, first.goal()}, 23.0);
+        direct.setIsValid(true);
+        detour.setIsValid(true);
+
+        auto line = [](const RouteKeyHierarchy& key, const Route& route, int count) {
+            RouteCache entry;
+            entry.makeCache(new RouteKeyHierarchy(key), route);
+            entry.setCount(count);
+            std::ostringstream out;
+            entry.print(out);
+            return out.str();
+        };
+
+        // Both ranks must be available even when the same vehicle submitted both.
+        for (const char* id : {"evA", "evB"})
+        {
+            RouteCacheContainer cache;
+            cache.addRouteCache("evA", new RouteKeyHierarchy(second), detour);
+            cache.addRouteCache(id, new RouteKeyHierarchy(first), detour);
+            manager.renewContainers();
+            RouteKeyHierarchy k1(first), k2(second);
+            Route a, b;
+            const bool h1 = cache.searchRouteCache("car", &k1, {via}, a);
+            const bool h2 = cache.searchRouteCache("car", &k2, {via}, b);
+            manager.renewContainers();
+            if (!h1 || !h2 || a != detour || b != detour
+                || contents(cache) != line(first, detour, 2) + line(second, detour, 2))
+            {
+                std::cerr << "Rank registration/reorder failed for evA and " << id
+                          << ", hits " << h1 << "," << h2 << "\n";
+                return false;
+            }
+        }
+
+        // Interleave registrations in the reverse of vehicle order. The first
+        // matching (vehicle ID, registration) fixes the position in the draw.
+        RouteCacheContainer cache;
+        cache.addRouteCache("evB", new RouteKeyHierarchy(second), detour);
+        cache.addRouteCache("evB", new RouteKeyHierarchy(first), detour);
+        cache.addRouteCache("evA", new RouteKeyHierarchy(first), direct);
+        cache.addRouteCache("evA", new RouteKeyHierarchy(first), detour);
+        cache.addRouteCache("evA", new RouteKeyHierarchy(first), direct);
+        manager.renewContainers();
+        cache.addRouteCache("evC", new RouteKeyHierarchy(first), direct);
+        manager.renewContainers();
+        if (contents(cache) != line(first, direct, 3) + line(first, detour, 2)
+                               + line(second, detour, 1))
+        {
+            std::cerr << "Unexpected candidate order or duplicate counts\n";
+            return false;
+        }
+
+        // Each hit counts, but one route must be moved only once. Restrict
+        // approaches to force a specific hit without depending on the RNG.
+        RouteKeyHierarchy key(first);
+        auto hit = [&](const char* id, const Intersection* approach, const Route& route) {
+            Route result;
+            return cache.searchRouteCache(id, &key, {approach}, result)
+                && result == route;
+        };
+        bool ok = hit("evB", via, detour);
+        ok &= hit("evA", via, detour);
+        ok &= hit("evA", first.start(), direct);
+        ok &= hit("evA", via, detour);
+        manager.renewContainers();
+        if (!ok || contents(cache) != line(second, detour, 1) + line(first, detour, 5)
+                                       + line(first, direct, 4))
+        {
+            std::cerr << "Repeated hits changed cache order or usage\n";
+            return false;
+        }
+        return true;
+    }
+
     template <class Router, class Key>
     bool check(const char* name, const Key& key, const Intersection* via)
     {
@@ -198,5 +279,7 @@ int main()
     ok &= check<RouterAStar>("A*", base, &d);
     ok &= check<RouterDijkstra>("Dijkstra", base, &d);
     ok &= checkLifetime(base, &d);
+    const RouteKeyHierarchy rank2(type, 2, weights, &a, &b, &c);
+    ok &= checkRegistrations(hierarchy, rank2, &d);
     return ok ? 0 : 1;
 }
