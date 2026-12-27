@@ -525,7 +525,7 @@ if(BUILD_MATES_CALC)
     add_test(NAME generation-statistics COMMAND generation-statistics-test)
     set_tests_properties(generation-statistics PROPERTIES LABELS "statistics;generation" TIMEOUT 60)
 
-    function(add_charging_scenario name)
+    function(add_solver_scenario name)
       string(REPLACE "-" "_" script "${name}")
       add_executable(${name}-driver ${MATES_CALC_SRCS} test/${script}_driver.cpp)
       target_link_libraries(${name}-driver ${LIBMATES} m)
@@ -536,9 +536,11 @@ if(BUILD_MATES_CALC)
         COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${script}.py"
                 $<TARGET_FILE:${name}-driver>)
     endfunction()
-    add_charging_scenario(station-flow)
-    add_charging_scenario(charging-routes)
-    add_charging_scenario(ev-wltc)
+    add_solver_scenario(speed-limits)
+    set_tests_properties(speed-limits PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    add_solver_scenario(station-flow)
+    add_solver_scenario(charging-routes)
+    add_solver_scenario(ev-wltc)
     set_tests_properties(ev-wltc PROPERTIES LABELS "short;charging;energy" TIMEOUT 60)
     add_test(NAME ev-downhill
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/ev_downhill.py"
@@ -552,7 +554,7 @@ if(BUILD_MATES_CALC)
               $<TARGET_FILE:advmates-calc> ChargingAlternativesTest)
     set_tests_properties(charging-feasibility charging-feasibility-alternatives
       PROPERTIES LABELS "short;charging;energy" TIMEOUT 240)
-    add_charging_scenario(routing-ranks)
+    add_solver_scenario(routing-ranks)
     add_test(NAME station-access
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_access.py"
               $<TARGET_FILE:advmates-calc> StationAccessTest)
@@ -571,7 +573,7 @@ if(BUILD_MATES_CALC)
     add_test(NAME station-passage
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_passage.py"
               $<TARGET_FILE:advmates-calc>)
-    add_charging_scenario(charging-timeline)
+    add_solver_scenario(charging-timeline)
 
     set_target_properties(charging-test strict-routing-driver PROPERTIES EXCLUDE_FROM_ALL FALSE)
     add_test(NAME charging-estimates COMMAND charging-test)

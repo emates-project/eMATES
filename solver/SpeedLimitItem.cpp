@@ -6,9 +6,9 @@
  * @file SpeedLimitItem.cpp
  */
 #include "SpeedLimitItem.hpp"
+#include "AppMates.hpp"
 #include "Intersection.hpp"
-#include "Lane.hpp"
-#include "LaneInSection.hpp"
+#include "ScheduleManager.hpp"
 #include "Section.hpp"
 #include <sstream>
 #include <typeinfo>
@@ -36,7 +36,5 @@ void SpeedLimitItem::activate()
     // Update section property
     _section->setSpeedLimit(_isUp, _speedLimit);
 
-    // 接続する交差点の巨視的諸量を更新する
-    // Update macroscopic quantities of connecting intersection
-    _section->intersection(_isUp)->observeLinkFlow();
+    AppMates::getScheduleManager().requestLinkFlowObservation(_section->intersection(_isUp));
 }
