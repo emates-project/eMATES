@@ -45,7 +45,6 @@ public:
         _vehicle              = nullptr;
         _requiresReroute      = true;
         _requiresLocalReroute = true;
-        _movesToNextLane      = false;
 
         _behavior    = nullptr;
         _body        = nullptr;
@@ -84,6 +83,11 @@ public:
     virtual void act();
 
 protected:
+    // 横方向の車線変更後に移動の始点を記録し、車線終端の通過だけを区別する。
+    // Start after lateral changes and track only longitudinal lane exits.
+    void _beginMotionStep();
+    void _crossLaneEnd();
+
     /**
      * @~japanese 速度を更新する
      * @~english  Update velocity
@@ -223,11 +227,9 @@ protected:
      */
     bool _requiresLocalReroute;
 
-    /**
-     * @~japanese 下流の車線に移動したかどうか
-     * @~english  Whether the vehicle moved to the downstream lane
-     */
-    bool _movesToNextLane;
+    // 入庫時などに prevLane が変わっても、実際に通過した車線を保持する。
+    // Station entry can reassign prevLane. Keep the lane actually crossed.
+    const Lane* _crossedLane {nullptr};
 
     //==================================================================
     /**

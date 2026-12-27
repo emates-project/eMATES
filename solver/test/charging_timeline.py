@@ -5,19 +5,24 @@ import sys
 import unittest
 from pathlib import Path
 
-from routing_fixture import simulate
+from routing_fixture import DIRECT, simulate
 
 
 class ChargingTimelineTest(unittest.TestCase):
-    def check_timeline(self, step_ms=200, leading=(1, 0.75), pause_ms=0, station="12,2,60"):
+    def check_timeline(self, step_ms=200, leading=(1, 0.75), pause_ms=0, station="12,2,60",
+                       compare_trips=False):
         deficits = (*leading, 0.25, 0.5, 0.75)
-        result = simulate(
+        options = dict(
             # Include the extra service for energy used on the approach.
-            DRIVER, duration_ms=300000, ev_capacity_kwh=50, stations=(station,),
+            duration_ms=300000, ev_capacity_kwh=50, stations=(station,),
             vehicles=tuple(f"{1000 + 8000 * i},1,2,8-1,1,12" for i in range(len(deficits))),
             init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
             injection=" ".join(map(str, (step_ms, pause_ms, *deficits))),
         )
+        # Place detectors 1 cm before entry and 1 cm after departure (#75).
+        result = simulate(DRIVER, **options, counter_positions={(11, 12): -0.01, (12, 14): 0.01})
+        if compare_trips:
+            self.assertEqual(result.trip_bytes, simulate(DRIVER, **options).trip_bytes)
         entries = re.findall(r"CS_ENTRY (\d+) (\d+) (\S+) (\S+)", result.log)
         ids = [f"{i:06d}" for i in range(len(deficits))]
         self.assertEqual([row[0] for row in entries], ids, result.log)
@@ -33,6 +38,11 @@ class ChargingTimelineTest(unittest.TestCase):
             self.assertEqual(len(row), 19, row)
             self.assertEqual(row[16], "000012")
             entry, start, end = map(int, row[5:8])
+            # Neither the wait nor charging may repeat the approach crossing.
+            passages = [p for p in result.passages if p.vehicle == vehicle]
+            self.assertEqual([(p.start, p.end) for p in passages], list(zip(DIRECT, DIRECT[1:])))
+            self.assertLessEqual(passages[2].time_ms, entry)
+            self.assertGreaterEqual(passages[3].time_ms, end)
             self.assertEqual(entry, int(observed_ms))
             self.assertEqual(start, max(entry, min(releases)), row)
             self.assertGreater(end, start)
@@ -62,7 +72,7 @@ class ChargingTimelineTest(unittest.TestCase):
                   f"service_error_ms={service_ms - 1000 * float(service):.3f}")
 
     def test_admission_and_delivery(self):
-        self.check_timeline()
+        self.check_timeline(compare_trips=True)
 
     def test_ac_port_wait_and_delivery(self):
         # 75 kW AC at 80% must give the same 60 kW service and FIFO forecasts.

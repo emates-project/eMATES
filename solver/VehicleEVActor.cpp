@@ -41,6 +41,9 @@ using std::endl;
 //======================================================================
 void VehicleEVActor::act()
 {
+    // 待機・給電などで走行しないステップも前回の通過を引き継がない。
+    // Start a fresh interval even on waiting and charging steps.
+    _beginMotionStep();
     VehicleEV*                   ev   = static_cast<VehicleEV*>(_vehicle);
     const VehicleEVBodyProperty* body = static_cast<const VehicleEVBodyProperty*>(_body);
     // 充電中の処理
@@ -91,9 +94,6 @@ void VehicleEVActor::act()
         return;
     }
 
-    // ここから、Vehicleの処理と同じ
-    _movesToNextLane = false;
-
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 加速度および速度の更新
     // Update acceleration and velocity
@@ -140,7 +140,6 @@ void VehicleEVActor::act()
     {
         return;
     }
-    _location->setOldDistance(ev->distance());
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
     _location->addTripLength(gain);
@@ -210,11 +209,7 @@ void VehicleEVActor::act()
         //--------------------------------------------------------------
         // 次の車線に移る
         // Move to next lane
-
-        // 次の車線を基準にするので，oldDistanceはマイナス
-        // oldDistance is negative because it is based on the next lane
-        _location->addOldDistance(-(_location->lane()->length()));
-        _location->addDistance(-(_location->lane()->length()));
+        _crossLaneEnd();
 
         // VehicleLocationの_lane, _intersection, _sectionの更新
         // Update _lane, _intersection, _section of VehicleLocation
@@ -365,6 +360,9 @@ void VehicleEVActor::charge()
         ev->setRunningToCharge(false);
         if (depart)
         {
+            // 出庫先で引き継いだ端数距離は出庫時に一度だけ計上する。
+            // Count the carried distance on the outgoing lane once, at departure.
+            _location->setOldDistance(0);
             _location->setDistanceFromInflowBorder(0);
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
         }
