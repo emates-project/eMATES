@@ -24,7 +24,7 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
         (case / (name + ".txt")).write_text("\n".join(rows) + "\n")
 
     settings = ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0",
-                "CS_SEARCH_STRATEGY_ORDINAL=COST", f"RESULT_RUN_INFO_FILE={os.devnull}"]
+                "CS_SEARCH_STRATEGY_ORDINAL=COST", "FLAG_OUTPUT_RUN_INFO=false"]
     if trips:
         settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
     if alias:

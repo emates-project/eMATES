@@ -475,6 +475,10 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/batch_status.py"
               $<TARGET_FILE:advmates-calc> $<TARGET_FILE:strict-routing-driver> BatchStatus)
     set_tests_properties(batch-status PROPERTIES LABELS "short" TIMEOUT 90)
+    add_test(NAME run-info
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/run_info.py"
+              $<TARGET_FILE:advmates-calc> $<TARGET_FILE:strict-routing-driver>)
+    set_tests_properties(run-info PROPERTIES LABELS "short" TIMEOUT 120)
     foreach(scenario IN ITEMS traffic_counter input_validation signal_input isolated_station monitor_duplicates)
       string(REPLACE "_" "-" test_name "${scenario}")
       set(extra_driver)

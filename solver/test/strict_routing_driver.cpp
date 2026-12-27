@@ -4,6 +4,7 @@
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../ObjectManager.hpp"
+#include "../RandomNumberGenerator.hpp"
 #include "../RoadMap.hpp"
 #include "../Section.hpp"
 #include "../Simulator.hpp"
@@ -15,6 +16,7 @@
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <set>
 #include <string>
@@ -30,6 +32,33 @@ namespace
             if (mode == "advance_one_step")
             {
                 return _simulator->run(getTimeManager().unit());
+            }
+            if (mode == "observe_progress")
+            {
+                // Inspect completed steps without changing any production RNG state.
+                auto& clock = getTimeManager();
+                const auto path = getGVManager().getString("RESULT_RUN_INFO_FILE");
+                ulint previous = 0;
+                while (clock.time() + clock.unit() < getGVManager().getMaxTime())
+                {
+                    if (!_simulator->run(clock.time() + clock.unit())) return false;
+                    std::ifstream info(path);
+                    ulint step, unit;
+                    if (info >> step >> unit && step != previous)
+                    {
+                        if (step != clock.step() || unit != clock.unit()) return false;
+                        std::cerr << "PUBLISHED_STEP " << step << std::endl;
+                        previous = step;
+                    }
+                    for (auto* vehicle : getObjectManager().vehicles())
+                    {
+                        auto* rng = vehicle->randomNumberGenerator();
+                        auto copy = rng->engine();
+                        std::cerr << "RNG " << clock.step() << " " << vehicle->id()
+                                  << " " << rng->numCalled() << " " << copy() << std::endl;
+                    }
+                }
+                return true;
             }
             if (mode == "charge_wait" || mode == "charge_wait_200ms")
             {
