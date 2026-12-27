@@ -287,9 +287,13 @@ See [Measuring charging-station choice](../cs-benchmark.md) for the comparison p
 
 Hierarchical routes expand into physical sections in travel order. Cached paths are evaluated with the current EV's energy and time. Recovery on a later descent cannot pay for an earlier climb. The checks below apply with the default [setting](settings.md) `FLAG_CHECK_EV_ROUTE_ENERGY=true`.
 
-CS選択では、直行・急速CS経由の各案について、現在位置から目的地までの予測残量を区間ごとに確認してから費用比較・抽選を行います。`init.txt` の `EV_ROUTING_RESERVE_SOC=0.02` は容量の2%を確保する設定です。既定は `0`、設定範囲は0〜1です。予備量と同じ残量は許容しますが、残量0は電欠と判定します。探索開始のSoC閾値と費用の重みは従来どおりです。
+CS選択では、直行・急速CS経由の各案について、現在位置から目的地までの予測残量を区間ごとに確認してから費用比較・抽選を行います。`init.txt` の `EV_ROUTING_RESERVE_SOC=0.02` は使用可能容量の2%を確保する設定です。既定は `0` です。正の予備量と同じ残量は許容しますが、残量0は電欠と判定します。
 
-Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.
+Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` to reserve 2% of usable capacity. The default is `0`. Equality at a positive reserve is feasible. Zero energy means depletion.
+
+既定では SoC が 0.2 未満になってから探索を要求するので、予備量は 0.2 未満にします。より高い予備量が必要なら、`FLAG_PROACTIVE_CHARGING=true` で出発時に判断できます。探索要求から候補評価までにも電力を消費します。例えば使用可能容量 50 kWh、予備量 0.199 の場合、評価時の残量が 35.706 MJ では、必要な 35.82 MJ を既に下回っています。設定が有効でも計画は成立しません。
+
+The default search waits until SoC falls below 0.2, so the reserve must be below 0.2. For a higher reserve, `FLAG_PROACTIVE_CHARGING=true` enables a decision at departure. Energy use can continue between the request and the evaluation. With 50 kWh of usable capacity and a valid reserve of 0.199, for example, a decision at 35.706 MJ already falls short of the required 35.82 MJ.
 
 単路の旅行時間実績（未観測時は進入予定時刻の制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と選択量（既定は80%まで）の給電時間を見込み、出発後の経路を確認します。
 
@@ -327,10 +331,10 @@ Paths reaching the same approach remain distinct if they differ in arrival time,
 
 The log fields `first_path=battery_infeasible` and `section` describe the initial route. Alternatives report `found` for a feasible route or `exhausted` when the search space is exhausted. The search excludes loops repeating a directed section between gates. To bound memory it stores at most 65,536 arrivals per candidate. If this limit leaves paths unexplored and no feasible route was found, the result is `incomplete`. When the paths checked otherwise failed solely for lack of energy, the stop reason in this case is `search_incomplete`.
 
-現在の経路と試算した全候補が、いずれも予測電力量の不足だけで棄却された場合、通常モードではそのEVの走行を打ち切り、並列処理の終了後に除去します。他車の計算は継続します。`RANDOM` で急速CSがない場合は現在の経路で判定します。試算していない別経路なら到達できる可能性は残ります。
+現在の経路と試算した全候補が、いずれも予測電力量の不足だけで棄却された場合、通常モードではそのEVの走行を打ち切り、出発時の判断で失敗すれば発生処理直後に、走行中なら並列処理の終了後に除去します。他車の計算は継続します。`RANDOM` で急速CSがない場合は現在の経路で判定します。試算していない別経路なら到達できる可能性は残ります。
 
-If the current route and every tested candidate fail solely because of predicted energy shortfall, normal mode ends that EV's trip and removes it after parallel processing. Other vehicles continue. With `RANDOM` and no fast stations, the current route alone determines the outcome. An untested route might still be feasible.
+If the current route and every tested candidate fail solely because of predicted energy shortfall, normal mode ends that EV's trip and removes it right after generation for a failed departure plan, or after parallel actions for an on-road failure. Other vehicles continue. With `RANDOM` and no fast stations, the current route alone determines the outcome. An untested route might still be feasible.
 
-厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
+厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、予備量 `reserve_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
 
-Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).
+Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J), required reserve (`reserve_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).

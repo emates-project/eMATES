@@ -109,9 +109,6 @@ protected:
   ev_energy::AuxiliaryPower _auxiliaryPower;
   ev_energy::AuxiliaryEnergy _auxiliaryEnergy;
 
-  /// 充電走行開始時の閾値の設定
-  double _threshold {0.2};
-
   /// CSの待ち時間を受け取れるか
   bool _canReceiveWaitingInfo {false};
 
@@ -246,9 +243,14 @@ public:
   // 注意：EVの車両属性（充電容量）設定後に実行すること
   void setInitialSOC();
 
+  // 走行中の要求と起動時の予備量検査で同じ固定閾値を使う。
+  // Use the same fixed trigger for on-road requests and startup validation.
+  static constexpr double chargingTriggerSOC() { return 0.2; }
+  double routingReserveJ() const;
+
   bool threshold() const
   {
-    return SOC() < _threshold;
+    return SOC() < chargingTriggerSOC();
   }
 
   /// 電池特性を返す

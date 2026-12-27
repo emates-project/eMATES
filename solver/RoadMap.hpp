@@ -242,8 +242,8 @@ public:
      */
     void deleteStrandedAgents();
 
-    // 並列走行中に登録し、全車両の行動後にだけ削除する。
-    // Enqueue during movement and retire only after all vehicles have acted.
+    // 発生時と走行中の失敗を、それぞれの処理後の安全な時点で除去する。
+    // Drain after generation and again after all parallel vehicle actions.
     void queueInfeasibleTrip(VehicleEV* vehicle);
     void retireInfeasibleTrips();
     std::size_t isolatedTripCount() const { return _isolatedTripCount; }

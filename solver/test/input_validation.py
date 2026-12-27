@@ -26,7 +26,7 @@ DISCONNECTED = dict(
 class BatchInputTest(unittest.TestCase):
     def simulate(self, *, ev=False, code=0, progress=30, expected_type="2-0",
                  fallback=None, network_source="Data1", expected_waypoints=None,
-                 expected_warnings=(), counter_prefix=None, **files):
+                 expected_warnings=(), counter_prefix=None, seed=131, **files):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             source = EXAMPLES / network_source
@@ -38,7 +38,7 @@ class BatchInputTest(unittest.TestCase):
             files.setdefault("fixedGenerateTable", CAR)
             for key, value in files.items():
                 (case / (key + ".txt")).write_text(value + "\n", encoding="ascii")
-            args = [EXE, "-d", tmp + "/", "-r", "131", "-t", "30000", "-s", "-m", "-L",
+            args = [EXE, "-d", tmp + "/", "-r", str(seed), "-t", "30000", "-s", "-m", "-L",
                     "--no-generate-random-vehicle", "--no-cache-routing-read",
                     "--no-cache-routing-write"]
             if ev:
@@ -114,6 +114,25 @@ class BatchInputTest(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.simulate(init=header + "RESULT_TRAFFIC_COUNTER_S_PREFIX=" + prefix,
                               trafficCounter="1,1,0,50,10000", counter_prefix=prefix)
+
+    def test_ev_reserve_settings(self):
+        # Resolve --gen-ev and the entire init file before comparing the reserve.
+        disabled = "FLAG_CHECK_EV_ROUTE_ENERGY=false"
+        for ev, value, flags in ((True, 0.2, "FLAG_GEN_EV=false"),
+                                 (False, 0.5, "FLAG_GEN_EV=true"),
+                                 (True, 1, disabled + "\nFLAG_SELECT_CS_QUANTITY=true")):
+            with self.subTest(ev=ev, value=value, flags=flags):
+                setting = f"EV_ROUTING_RESERVE_SOC={value}"
+                log = self.simulate(ev=ev, init=f"{setting}\n{flags}", code=1, progress=0)
+                self.assertIn(f"ERROR: {setting} must be below the charging search trigger 0.2", log)
+
+        self.simulate(init="EV_ROUTING_RESERVE_SOC=0.5")
+        for flags in (disabled, "FLAG_PROACTIVE_CHARGING=true", "EV_ROUTING_RESERVE_SOC=0.199"):
+            with self.subTest(flags=flags):
+                # Use a charged EV here. Low-SoC failures are checked in charging_feasibility.
+                self.simulate(ev=True, seed=1, init=f"EV_ROUTING_RESERVE_SOC=0.5\n{flags}",
+                              vehicleFamily=EV, csList="", expected_type="8-1",
+                              fixedGenerateTable="1000,1,3,8-1,0")
 
     def test_valid_od_and_example_weights(self):
         # #77. Isolate each shipped profile from the scenario's own OD tables.

@@ -21,6 +21,7 @@
 #include "ScheduleManager.hpp"
 #include "Simulator.hpp"
 #include "TimeManager.hpp"
+#include "VehicleEV.hpp"
 #include "VehicleTypeManager.hpp"
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/InflowPedestrianMonitor.hpp"
@@ -143,6 +144,21 @@ void AppMates::initialize(int argc, char** argv, unsigned int loopNum)
      *   This must be after GVManager::setVariablesFromFile().
      */
     AppMates::_parseArgument(argc, argv);
+
+    // --gen-ev も反映した最終設定で検査する。出発時判断は閾値を待たない。
+    // Check the final flags including --gen-ev. Departure decisions precede the trigger.
+    const auto& gv = getGVManager();
+    const double reserve = gv.getNumeric("EV_ROUTING_RESERVE_SOC");
+    if (gv.getFlag("FLAG_GEN_EV") && !gv.getFlag("FLAG_PROACTIVE_CHARGING")
+        && (gv.getFlag("FLAG_CHECK_EV_ROUTE_ENERGY") || gv.getFlag("FLAG_SELECT_CS_QUANTITY"))
+        && reserve >= VehicleEV::chargingTriggerSOC())
+    {
+        cerr << "ERROR: EV_ROUTING_RESERVE_SOC=" << reserve
+             << " must be below the charging search trigger "
+             << VehicleEV::chargingTriggerSOC() << " when FLAG_PROACTIVE_CHARGING=false"
+             << endl;
+        exit(EXIT_FAILURE);
+    }
 
     /* +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
      * 必要な出力ディレクトリの作成

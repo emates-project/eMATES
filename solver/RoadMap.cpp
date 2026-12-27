@@ -294,6 +294,14 @@ void RoadMap::retireInfeasibleTrips()
     for (auto* vehicle : _infeasibleTrips)
     {
         const auto* location = vehicle->location();
+        if (!location->intersection() && !location->prevLane())
+        {
+            // 発生直後は最初の車線の仮登録だけがある。前車線はまだない。
+            // At generation putAgent has only staged the EV on its first lane.
+            const_cast<Lane*>(location->lane())->removeRetiredAgents({vehicle});
+            finishStoppedEV(vehicle);
+            continue;
+        }
         removeStoppedEV(vehicle, location->intersection() ? location->lane() : location->prevLane());
     }
     _isolatedTripCount += _infeasibleTrips.size();

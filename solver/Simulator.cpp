@@ -387,6 +387,9 @@ bool Simulator::incrementStep()
     _startClock("GENERATE");
     _vehicleGenerator->generateVehicle();
     _stopClock("GENERATE");
+    // 出発時に計画が成立しなかった車両には、まだ知覚に使える進路がない。
+    // Remove failed departure plans before publishing lanes or running perception.
+    _roadMap->retireInfeasibleTrips();
     if (AppMates::getRouterManager().routingFailed())
     {
         return false;

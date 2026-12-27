@@ -24,14 +24,16 @@ void VehicleEVActor::planDeparture(
 
     // 既存の電欠隔離と厳格時の停止条件を使い分ける。
     // Preserve the distinction between energy-only isolation and a routing error.
-    if (!ev->strictRouting() && trial.energyOnlyFailure)
+    const bool isolate = !ev->strictRouting() && trial.energyOnlyFailure;
+    const char* reason = trial.valid() ? "stale_charging_route" : trial.reason();
+    _reportChargingFailure(ev, reason, trial.failedSection, isolate);
+    if (isolate)
     {
         ev->retireInfeasibleTrip(rear, front, trial);
     }
     else
     {
-        ev->stopRouting(rear, nullptr, front,
-                        trial.valid() ? "stale_charging_route" : trial.reason());
+        ev->stopRouting(rear, nullptr, front, reason);
     }
 }
 
