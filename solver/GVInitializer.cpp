@@ -584,6 +584,8 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
     // 到着予測を給電時間の採点にも使う / Score service at predicted arrival energy.
     gv.setNewFlag("FLAG_SCORE_CS_AT_ARRIVAL", false);
+    gv.setNewFlag("FLAG_USE_EV_LINK_ENERGY", false);
+    gv.setNewNumeric("EV_LINK_ENERGY_MIN_SAMPLES", 3);
 
     // CS選択時に各区間の終点で確保する残量比 [0,1]。
     // Minimum state of charge after each leg when comparing charging plans.

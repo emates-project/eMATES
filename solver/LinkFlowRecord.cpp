@@ -8,6 +8,7 @@
 #include "LinkFlowRecord.hpp"
 #include "AppMates.hpp"
 #include "CustomMessage.hpp"
+#include "GVManager.hpp"
 #include "Intersection.hpp"
 #include "LinkFlowMonitor.hpp"
 #include "Section.hpp"
@@ -146,7 +147,6 @@ void LinkFlowRecord::calcMacroQuantities()
     ulint  sumTimes     = _sumTimeRecordsInSection;     //[ms]
     ulint  longestStay  = 0; //[ms]
     const ulint now = AppMates::getTimeManager().time();
-    _energy.close(_startTime, now);
 
     /*
      * 現時点で単路部を走行中の車両の状態を参照する
@@ -209,6 +209,11 @@ void LinkFlowRecord::calcMacroQuantities()
             ? _section->length() / freeSpeed : _estimatedTravelTimeInSection;
         _estimatedTravelTimeInSection = baseTime + longestStay;
     }
+    // 物理推定に使う旅行時間も同じ観測時刻で確定する。
+    // Preserve the travel-time input alongside observations at the same cutoff.
+    const bool keepTime = _densityInSection > 0
+        && AppMates::getGVManager().getFlag("FLAG_USE_EV_LINK_ENERGY");
+    _energy.close(_startTime, now, keepTime ? _estimatedTravelTimeInSection : 0);
 
     /*
      * 交差点を含めた方向別予想リンク旅行時間 [ms]

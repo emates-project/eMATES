@@ -175,7 +175,7 @@ bool GVReader::readGV(GVManager* gv)
         const double number = std::strtod(value.c_str(), &end);
         const bool valid = errno != ERANGE && end != value.c_str()
             && end == value.c_str() + value.size() && std::isfinite(number);
-        if (key == "EV_COMM_PREDICTION_TIME_SLOT"
+        if ((key == "EV_COMM_PREDICTION_TIME_SLOT" || key == "EV_LINK_ENERGY_MIN_SAMPLES")
             && (!valid || number < 1 || number > numeric_limits<int>::max()
                 || std::trunc(number) != number))
         {

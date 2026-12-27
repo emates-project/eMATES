@@ -1,5 +1,6 @@
 #include "../AppCalc.hpp"
 #include "../CSNodeFast.hpp"
+#include "../EVRouteForecast.hpp"
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
 #include "../Lane.hpp"
@@ -26,6 +27,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <iomanip>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -48,6 +51,8 @@ namespace
                 return true; // Run the unmodified batch for CSV comparisons.
             }
             if (mode == "stranded") return checkStranded();
+            if (mode == "energy-followers") return evaluateFollowers();
+            if (mode == "energy-cache") return checkReload(false, true);
             if (mode.compare(0, 4, "aux-") == 0)
             {
                 return checkRouteBudget(std::stoi(mode.substr(4)), mode);
@@ -207,7 +212,131 @@ namespace
             return true;
         }
 
-        bool checkReload(bool via)
+        // Predict once after insertion, then measure the same remaining journey.
+        // The fixture has no charging stops, route changes or stranded vehicles.
+        bool evaluateFollowers()
+        {
+            struct Trip
+            {
+                double startJ;
+                double lastJ;
+                double predictedJ;
+                std::size_t samples;
+            };
+            std::map<std::string, Trip> trips;
+            const ulint dt = getTimeManager().unit();
+            for (ulint time = dt; time < getGVManager().getMaxTime(); time += dt)
+            {
+                if (!_simulator->run(time)) return false;
+                for (auto* item : getObjectManager().vehicles())
+                {
+                    const auto* ev = dynamic_cast<const VehicleEV*>(item);
+                    if (!ev) return false;
+                    auto found = trips.find(ev->id());
+                    if (found != trips.end())
+                    {
+                        found->second.lastJ = ev->batteryRemain();
+                        continue;
+                    }
+                    const auto& path = ev->globalRoute()->route().intersections();
+                    if (path.size() < 3) return false;
+                    const Path gates{path.front(), path.back()};
+                    const EVRouteForecast forecast(*ev, path.back(), gates);
+                    auto state = forecast.initial();
+                    EVRouteForecast::Energy energy;
+                    for (std::size_t i = 0; i + 1 < path.size(); ++i)
+                    {
+                        const Section* failed = nullptr;
+                        if (forecast.advance(state, i ? path[i - 1] : nullptr, path[i],
+                                             path[i + 1], failed, nullptr, &energy) != Status::Valid)
+                        {
+                            return false;
+                        }
+                    }
+                    const double start = ev->batteryRemain();
+                    trips.emplace(ev->id(), Trip{start, start, start - state.budget.remainingJ,
+                                                 energy.section.samples});
+                }
+            }
+            if (!getObjectManager().vehicles().empty()) return false;
+            for (const auto& entry : trips)
+            {
+                const auto& v = entry.second;
+                std::cout << std::setprecision(15) << "FOLLOWER " << entry.first
+                          << " samples=" << v.samples << " predicted_wh=" << v.predictedJ / 3600
+                          << " actual_wh=" << (v.startJ - v.lastJ) / 3600 << '\n';
+            }
+            return !trips.empty();
+        }
+
+        // Feed the same closed windows into a fresh path and a disk-cache hit.
+        bool checkForecast(const Route& route, const Path& gates)
+        {
+            struct Probe : VehicleEV { using VehicleEV::_checkRouteEnergy; } ev;
+            const VehicleType type("8-1");
+            charging_test::TypeGenerator generator;
+            if (!generator._setVehicleBodyAttributes(&ev, type)) return false;
+            const auto& path = route.intersections();
+            const auto publish = [&](ulint time, double scale) {
+                getTimeManager().setTime(time);
+                for (std::size_t i = 1; i < path.size(); ++i)
+                {
+                    auto* via = path[i];
+                    auto* flow = via->linkFlowRecord(via->direction(path[i - 1]));
+                    EVLinkEnergy::Totals leg;
+                    for (int n = 0; n < 3; ++n)
+                    {
+                        leg.netJ = scale * 10000;
+                        flow->completeEnergyLeg(type, EVLinkEnergy::SectionKey, leg);
+                        if (i + 1 < path.size())
+                        {
+                            leg.netJ = scale * 1000;
+                            flow->completeEnergyLeg(type, via->direction(path[i + 1]), leg);
+                        }
+                    }
+                    flow->calcMacroQuantities();
+                    flow->reset();
+                    flow->recordPositionsInSection();
+                }
+            };
+            publish(100, 1);
+            const double totalJ = 65000; // Six sections and five turns.
+            for (int margin : {-1, 1, 1})
+            {
+                ev.addBatteryRemain(totalJ + margin - ev.batteryRemain());
+                const Section* failed = nullptr;
+                const auto status = ev._checkRouteEnergy(route, 0, path.back(), gates, failed);
+                if (status != (margin > 0 ? Status::Valid : Status::BatteryInfeasible)) return false;
+            }
+            const EVRouteForecast frozen(ev, path.back(), gates);
+            publish(200, 2);
+            for (int n = 0; n < 2; ++n)
+            {
+                auto state = frozen.initial();
+                for (std::size_t i = 0; i + 1 < path.size(); ++i)
+                {
+                    const Section* failed = nullptr;
+                    EVRouteForecast::Energy energy;
+                    if (frozen.advance(state, i ? path[i - 1] : nullptr, path[i],
+                                       path[i + 1], failed, nullptr, &energy) != Status::Valid
+                        || energy.section.samples != 3 || energy.section.joules != 10000
+                        || (i && (energy.crossing.samples != 3 || energy.crossing.joules != 1000)))
+                    {
+                        return false;
+                    }
+                }
+                if (state.budget.remainingJ != 1) return false;
+            }
+            const Section* failed = nullptr;
+            if (ev._checkRouteEnergy(route, 0, path.back(), gates, failed) != Status::BatteryInfeasible)
+            {
+                return false;
+            }
+            std::cout << "CACHE_ENERGY demand_j=" << totalJ << " samples=3\n";
+            return true;
+        }
+
+        bool checkReload(bool via, bool energy = false)
         {
             // Re-inserting an identical route also increments its use count.
             // Count actual searches to distinguish a cache hit from a fresh route.
@@ -246,7 +375,8 @@ namespace
             std::cout << "OD_CACHE searches=" << router.searches << " cost=" << route.cost()
                       << " expected=" << expected << '\n';
             return route.isValid() && route.intersections() == path
-                && std::abs(route.cost() - expected) < 1e-7;
+                && std::abs(route.cost() - expected) < 1e-7
+                && (!energy || checkForecast(route, gates));
         }
 
         bool blockFinalApproach(VehicleEV& ev)
