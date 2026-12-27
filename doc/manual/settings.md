@@ -79,6 +79,8 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_GATE_CS_RESELECTION` | Flag | `false` | 周期が正のとき情報受信車の通常判断を期限まで待つ | With a positive period, replace ordinary receiver checks with deadlines |
 | `FLAG_STAGGER_CS_RESELECTION` | Flag | `false` | 車両 ID で周期の位相を分散 | Offset deadlines deterministically by vehicle ID |
 | `FLAG_CS_RESELECT_ON_INFO` | Flag | `false` | 現目標の待ち情報の新たな配信を再評価の契機にする | Request a review on a fresh delivered wait for the current station |
+| `CS_SWITCH_MIN_GAIN` | Numeric | `0` | 現目標からの切替に必要な改善幅 [一般化費用] | Minimum improvement in generalized cost to change station |
+| `CS_SWITCH_MIN_INTERVAL_MS` | Numeric | `0` | 前回の目標変更からの切替禁止期間 [ms] | Hold period [ms] since the last committed target change |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |

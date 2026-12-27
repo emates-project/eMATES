@@ -103,6 +103,25 @@ Deadlines are aligned with simulation time. If a step crosses 30 minutes and the
 
 With `FLAG_GATE_CS_RESELECTION=false`, periodic checks supplement ordinary decisions. `FLAG_STAGGER_CS_RESELECTION=true` derives each phase from the vehicle ID without random draws. With delayed information enabled, `FLAG_CS_RESELECT_ON_INFO=true` triggers a review on a fresh delivered report for a receiver's current station. The verbose `CS decision` line reports the earliest request and execution times [ms] and a sum of reason flags. Values are initial 1, ordinary 2, periodic 4, information 8, deferred 16, closed 32 and infeasible 64.
 
+## 充電先の切替 / Switching stations
+
+`CS_RESELECT_MIN_INTERVAL_MS` は再評価の頻度を調整します。再評価後の目標変更は別途、次の設定で制限できます。どちらも 0 で制約を解除します。
+
+`CS_RESELECT_MIN_INTERVAL_MS` controls how frequently an EV reconsiders its plan. The following settings separately limit switches after reconsideration. Zero disables each limit.
+
+```ini
+CS_SWITCH_MIN_GAIN=2
+CS_SWITCH_MIN_INTERVAL_MS=60000
+```
+
+最小費用または多項ロジットで選んだ案と現在の充電先を同じ情報時点で比べます。この例では初回の経路確定または前回の目標変更から 60 秒以上が経過し、費用が 2 以上下がると切り替えます。費用が 101 から 100 になるだけなら現目標を維持します。同じ目標の再確定で時計は戻りません。改善幅は非負の有限値で、比較方式に応じた費用の単位です。時間は 0〜4294967295 の整数ミリ秒です。評価に費用を使わない `RANDOM` は対象外です。
+
+Compare the minimum-cost or logit proposal with the current station using the same information at this decision. The example allows a change after at least 60 seconds since initial commitment or the last change, with a reduction of at least 2 cost units. A drop from 101 to 100 keeps the current station. Reaffirming a target leaves the clock unchanged. Specify a finite nonnegative gain in the scoring strategy's units and an integer duration of 0–4294967295 ms. The unscored `RANDOM` strategy is exempt.
+
+`FLAG_KEEP_CHARGING_TARGET=true` は有効な現目標の維持を優先します。閉鎖・通行規制・残量不足などで現目標が実行可能な候補から外れると、これらの制約はすべて解除されます。最小間隔内や保持優先の場合はロジット抽選を省き、改善幅で棄却した場合も引き直しません。
+
+`FLAG_KEEP_CHARGING_TARGET=true` takes precedence for a still-feasible target. Closure, road restrictions or insufficient energy remove an infeasible target from comparison and release all holds. Keeping a target or enforcing the time limit skips the logit draw. Rejecting a proposed switch for insufficient improvement does not trigger another draw.
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。

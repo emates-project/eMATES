@@ -589,6 +589,10 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // Install the tested path without another search or draw. postact updates lanes.
     _globalRoute.replaceRemainingRoute(trial.route);
     if (trial.target == _globalRoute.goal()) _chargingSchedule = {};
+    if (!departing && trial.target != targetCS())
+    {
+        _targetSinceMs = AppMates::getTimeManager().time();
+    }
     setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
     return true;
 }
@@ -610,8 +614,13 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     const bool scored = callback && callback != &VehicleEV::evalByRandom;
     const bool logit = scored && gv.getString("CS_SELECTION_RULE") == "TOP_K_LOGIT";
     const bool keep = scored && targetCS() && gv.getFlag("FLAG_KEEP_CHARGING_TARGET");
+    const bool bound = scored && targetCS() && targetCS() != _globalRoute.goal();
+    const double gain = bound ? gv.getNumeric("CS_SWITCH_MIN_GAIN") : 0;
+    const auto interval = bound
+        ? static_cast<ulint>(gv.getNumeric("CS_SWITCH_MIN_INTERVAL_MS")) : 0;
+    const bool compare = gain > 0 || interval > 0;
     ChargingCandidates local;
-    if (!evaluated && (logit || keep)) evaluated = &local;
+    if (!evaluated && (logit || keep || compare)) evaluated = &local;
     if (evaluated) *evaluated = ChargingCandidates();
     ChargingRouteTrial best;
     if (!callback)
@@ -727,19 +736,27 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     }
     manager.releaseRouter(router);
     if (evaluated) evaluated->compareRoadCosts(_globalRoute.goal());
-    if (keep || logit)
+    if (keep || logit || compare)
     {
         const charging_choice::Option* pick = nullptr;
+        const charging_choice::Option* current = nullptr;
         // 再評価後も到達可能なら、順位にかかわらず目標を保持する。
         // Retain a still-feasible commitment even if it fell outside the new top k.
-        if (keep)
+        if (keep || compare)
         {
             for (const auto& option : evaluated->options)
                 if (evaluated->plans[option.index].target == targetCS())
                 {
-                    pick = &option;
+                    current = &option;
                     break;
                 }
+        }
+        // 現目標も今回の実行可能候補である場合だけ保持する。
+        // An unavailable or unreachable target bypasses both retention rules.
+        if (current && (keep || !ChargingDecisionSchedule::elapsed(
+                AppMates::getTimeManager().time(), _targetSinceMs, interval)))
+        {
+            pick = current;
         }
         charging_choice::Options choices;
         if (!pick && logit)
@@ -749,6 +766,12 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             pick = charging_choice::draw(
                 choices, k, gv.getNumeric("CS_LOGIT_TEMPERATURE"),
                 [this]() { return std::generate_canonical<double, 32>(_choiceEngine); });
+        }
+        // 同一時点の一般化費用で判定する。抽選結果を棄却しても引き直さない。
+        // Compare current scores. A rejected logit proposal gets no second draw.
+        if (current && gain > 0 && current->cost - (pick ? pick->cost : bestCost) < gain)
+        {
+            pick = current;
         }
         if (pick)
         {
