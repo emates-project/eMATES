@@ -81,6 +81,10 @@ With `FLAG_INPUT_SIGNAL` off, all nodes are unsignalized. Otherwise the solver s
 
 両ファイルで空行と `#` 以降は読み飛ばします。エラーの行番号は空行・コメントを含めた元ファイルのものです。 / Both files allow blank lines and `#` comments. Diagnostics use physical line numbers including blanks and comments.
 
+現示の切替は予定時刻以降の最初の計算ステップに反映します。次の現示は予定時刻を基準にするため、100 ms 刻みで 150 ms ずつの現示を繰り返すと、切替は 200、300、500、600 ms に反映されます。同じステップに複数の切替がある場合は最後の現示を表示し、周期開始によるリンク交通量の集計は交差点ごとにそのステップで1回だけ行います。
+
+Each phase takes effect at the first simulation step at or after its scheduled start. With 100 ms steps, alternating 150 ms phases change at 200, 300, 500 and 600 ms because subsequent transitions retain their original schedule. When several transitions fall in one step, the final phase is displayed and cycle starts trigger at most one link-flow update per junction for that step.
+
 | 灯火 / Field | 符号 / Codes |
 | --- | --- |
 | 主 / Main | 1 青 / green, 2 赤 / red, 3 黄 / yellow, 4 赤点滅 / flashing red, 5 黄点滅 / flashing yellow |

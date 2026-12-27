@@ -36,6 +36,12 @@ SignalSplit::SignalSplit(
 //==============================================================================
 void SignalSplit::activate()
 {
+    activateAt(AppMates::getTimeManager().time());
+}
+
+//==============================================================================
+void SignalSplit::activateAt(ulint scheduledTime)
+{
     // 0 msの現示は再予約せず、最大1周で次の有効な現示へ進む。
     // Skip zero-duration splits in at most one loop without requeueing.
     auto* active      = this;
@@ -53,12 +59,13 @@ void SignalSplit::activate()
     }
     const_cast<Signal*>(_signal)->setCurrentAspect(&active->_aspect);
 
-    const ulint now = AppMates::getTimeManager().time();
+    // 計算刻みへの切り上げを次の予約に持ち越さない。
+    // Anchor the next split to its nominal start, even on a coarse time grid.
     const ulint end = _cycle->endTime();
-    if (now < end && active->_duration < end - now)
+    if (scheduledTime < end && active->_duration < end - scheduledTime)
     {
         AppMates::getScheduleManager().addEnvironmentItem(
-            now + active->_duration, active->_nextSplit);
+            scheduledTime + active->_duration, active->_nextSplit);
     }
 
     /*
@@ -70,7 +77,7 @@ void SignalSplit::activate()
      */
     // 時刻0の初期値は道路網の構築時に設定される。
     // Road initialization supplies the time-zero estimates.
-    if (beginsCycle && now > 0)
+    if (beginsCycle && AppMates::getTimeManager().time() > 0)
     {
         Intersection* inter
             = const_cast<Intersection*>(_signal->intersection());

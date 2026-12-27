@@ -59,18 +59,17 @@ void ScheduleManager::activateEnvironmentItem()
 
         // 現時点で有効なアイテム
         // Currently active item
-        ScheduleItemBase* item = (*_environmentList.begin()).second;
+        const auto event = *_environmentList.begin();
+        _environmentList.erase(_environmentList.begin());
 
 #ifdef SCHEDULE_DEBUG
         cout << "Time: " << time << ", ";
-        item->print(cout);
+        event.second->print(cout);
 #endif
 
-        item->activate();
-
-        // 使用されたアイテムをリストから除外する
-        // Exclude used cells from list
-        _environmentList.erase(_environmentList.begin());
+        // 同じステップ内に次の現示も到来し得るため、予定時刻順に処理する。
+        // Newly scheduled splits may also be due in this step.
+        event.second->activateAt(event.first);
     }
 }
 
