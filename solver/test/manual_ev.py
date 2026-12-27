@@ -44,6 +44,10 @@ def run_examples(calc, root):
             trip, = csv.reader(f)
         with (result / "routeObservations.csv").open() as f:
             obs, = csv.DictReader(f)
+        with (result / "evVisits.csv").open() as f:
+            visit, = csv.DictReader(f)
+        assert (visit["vehicle_id"], visit["trip_start_ms"]) == (trip[0], trip[2]), visit
+        assert 0 <= float(visit["recorded_soc"]) <= 1, visit
         assert trip[0] == obs["vehicle_id"] and trip[1:3] == ["8-1", "1000"], trip
         assert obs["requested_origin"] == "000000" and obs["requested_goal"] == "000010", obs
         assert obs["goal_changes"] == obs["search_failures"] == "0", obs
@@ -52,6 +56,9 @@ def run_examples(calc, root):
             assert len(trip) == 19 and trip[16] == "000019", trip
             assert 195000 <= int(trip[3]) <= 211000 and int(trip[11]) > 0, trip
             assert 2750 < float(trip[15]) < 2820 and 0.50 <= float(trip[17]) <= 0.58, trip
+            assert visit["cs_id"] == trip[16] and visit["state"] == "restarted", visit
+            assert float(visit["entry_soc"]) < float(visit["charge_end_soc"]) == 0.8, visit
+            assert math.isclose(float(visit["recorded_soc"]), float(trip[17]), abs_tol=1e-6), visit
             with (result / "evAuxiliary.csv").open() as f:
                 aux, = csv.DictReader(f)
             assert aux["vehicle_id"] == trip[0] and aux["mode"] == "split", aux
@@ -61,6 +68,8 @@ def run_examples(calc, root):
         else:
             assert obs["status"] == "unfinished" and not obs["actual_exit"], obs
             assert len(trip) == 8 and trip[3:5] == ["******", "29000"], trip
+            assert visit["state"] == "unvisited" and visit["visit_index"] == "0", visit
+            assert not visit["entry_soc"] and not visit["charge_end_soc"], visit
         print(case, obs["status"], ",".join(trip))
 
 
@@ -88,7 +97,7 @@ def analyze_examples(root):
 
 
 def check_depletion(calc, root):
-    # A depleted EV can remain on the road at shutdown with an eight-field trip.
+    # A depleted EV leaves an eight-field trip at the time of removal.
     case = root / "depleted"
     case.mkdir()
     for source in (ROOT / SCENARIO).glob("*.txt"):

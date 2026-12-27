@@ -81,15 +81,10 @@ void VehicleEVActor::act()
         return;
     }
     
-    // 充電残量が直前ステップで負になった場合
-    // 充電切れとしてレーンを閉塞させるため，消去する
-    /// @todo 充電切れ判定のタイミングは再考の余地あり
+    // 待機・充電中を除き、並列処理の終了後に電欠車を取り除く。
+    // Waiting and charging EVs return above. Retire depleted EVs after parallel actions.
     if (ev->batteryRemain() <= 0)
     {
-        if (auto* observation = ev->routeObservation())
-        {
-            observation->batteryDepleted();
-        }
         const_cast<RoadMap*>(_location->roadMap())->addStrandedAgent(ev);
         return;
     }

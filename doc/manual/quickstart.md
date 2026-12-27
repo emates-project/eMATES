@@ -25,6 +25,7 @@ Open `build/ev-demo/full/result/`. For repeated runs choose the new output direc
 | `routeObservations.csv` | `exited`、要求終点と退出先はいずれも `000010` | `exited`, both requested goal and actual exit are `000010` |
 | `vehicleTrip.txt` | 19列。17列目は急速CS `000019`、18列目は最終SoC。例では約203秒で到着、約2.78 km、最終SoCは約54% | 19 fields. Field 17 is fast station `000019` and field 18 is final SoC. Expect about 203 s to arrival, 2.78 km and 54% SoC |
 | `evAuxiliary.csv` | 基礎・空調の電力量の合計が補機消費量と一致。単位はJ | Base and HVAC energy sum to auxiliary demand in joules |
+| `evVisits.csv` | 施設 `000019` の入庫時SOC、給電終了時SOC（0.8）、車両退出時SOCを区別 | Separate SOC on admission at `000019`, service end (0.8) and trip exit |
 
 ## 2. 走行中に終了する / Stop before arrival
 

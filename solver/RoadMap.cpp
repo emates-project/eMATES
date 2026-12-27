@@ -12,6 +12,7 @@
 #include "CustomMessage.hpp"
 #include "GVManager.hpp"
 #include "Intersection.hpp"
+#include "Lane.hpp"
 #include "LaneBundle.hpp"
 #include "ObjectManager.hpp"
 #include "ODNode.hpp"
@@ -26,6 +27,7 @@
 #include <fstream>
 #include <iostream>
 #include <typeinfo>
+#include <unordered_set>
 
 using namespace std;
 using namespace amu::geometry;
@@ -253,6 +255,16 @@ void RoadMap::addStrandedAgent(VehicleEV* vehicle)
 
 namespace
 {
+    void finishStoppedEV(VehicleEV* vehicle)
+    {
+        if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
+        {
+            VehicleTripWriter::writeUnfinishedTrip(vehicle);
+        }
+        VehicleTripWriter::writeRouteObservation(vehicle, nullptr);
+        AppMates::getObjectManager().deleteVehicle(vehicle);
+    }
+
     // 削除時点の登録車線は、移動後の位置と一致するとは限らない。
     // Unlink from the lane that still owns the current step's entry.
     void removeStoppedEV(VehicleEV* vehicle, const Lane* registeredLane)
@@ -264,8 +276,7 @@ namespace
         {
             agents.erase(it);
         }
-        VehicleTripWriter::writeRouteObservation(vehicle, nullptr);
-        AppMates::getObjectManager().deleteVehicle(vehicle);
+        finishStoppedEV(vehicle);
     }
 }
 
@@ -282,10 +293,6 @@ void RoadMap::retireInfeasibleTrips()
     // have advanced the location but still belong to the previous lane.
     for (auto* vehicle : _infeasibleTrips)
     {
-        if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
-        {
-            VehicleTripWriter::writeUnfinishedTrip(vehicle);
-        }
         const auto* location = vehicle->location();
         removeStoppedEV(vehicle, location->intersection() ? location->lane() : location->prevLane());
     }
@@ -296,52 +303,44 @@ void RoadMap::retireInfeasibleTrips()
 //======================================================================
 void RoadMap::deleteStrandedAgents()
 {
-    // 充電切れのエージェントを消去する
-    for (VehicleEV* strandedAgent : _strandedAgents)
-    {
-        if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
-        {
-            // 消去する前にトリップ長の出力
-            VehicleTripWriter writer;
-            writer.writeVehicleTripEV(strandedAgent);
-        }
+    if (_strandedAgents.empty()) return;
 
-        cout << "strandedAgent is deleted: (id)" << strandedAgent->id()
-             << " " << strandedAgent->location()->tripLength()
-             << " " << strandedAgent->globalRoute()->start()->id()
-             << " " << strandedAgent->globalRoute()->goal()->id()
-             << " ";
-
-        if (strandedAgent->location()->section())
-        {
-            cout << strandedAgent->location()->section()->id();
-        }
-        else
-        {
-            cout << "*";
-        }
-
-        cout << " ";
-
-        if (strandedAgent->location()->intersection())
-        {
-            cout << strandedAgent->location()->intersection()->id();
-        }
-        else
-        {
-            cout << "*";
-        }
-
-        if (strandedAgent->targetCS())
-        {
-            cout << " " << strandedAgent->targetCS()->id();
-        }
-
-        cout << endl;
-
-        removeStoppedEV(strandedAgent, strandedAgent->location()->lane());
-    }
+    // 登録済みの車両だけを発生順に処理し、重複・削除済みの要求を除外する。
+    // Only inspect live vehicles, once each in generation order. A routing
+    // failure in the same step may already have removed a queued vehicle.
+    const unordered_set<Vehicle*> queued(_strandedAgents.begin(), _strandedAgents.end());
     _strandedAgents.clear();
+    vector<VehicleEV*> stranded;
+    unordered_set<const ObjectInLane*> retired;
+    for (auto* vehicle : AppMates::getObjectManager().vehicles())
+    {
+        if (!queued.count(vehicle)) continue;
+        auto* ev = dynamic_cast<VehicleEV*>(vehicle);
+        if (ev && !ev->isWaiting() && !ev->isChargingInCS() && ev->batteryRemain() <= 0)
+        {
+            stranded.push_back(ev);
+            retired.insert(ev);
+        }
+    }
+    if (stranded.empty()) return;
+
+    // 次ステップの予約先は現在車線とは限らない。全車線を一括で処理する。
+    // A next-step registration can be on another lane. Scan once per batch.
+    for (auto* bundle : _laneBundles)
+    {
+        for (const auto& lane : bundle->lanes())
+        {
+            lane.second->removeRetiredAgents(retired);
+        }
+    }
+    for (auto* ev : stranded)
+    {
+        if (auto* observation = ev->routeObservation())
+        {
+            observation->batteryDepleted();
+        }
+        finishStoppedEV(ev);
+    }
 }
 
 bool RoadMap::checkLaneConnectivity() const

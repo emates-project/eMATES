@@ -589,6 +589,7 @@ bool Simulator::incrementStep()
     // 車線の並列走査が終わるまで失敗車両を生存させる。
     // All lane traversals must finish before removing failed EVs.
     _roadMap->retireInfeasibleTrips();
+    _roadMap->deleteStrandedAgents();
 
     // 並列領域を出てから中断し，失敗したステップを出力しない．
     // Stop after the parallel region, before publishing a partial step.

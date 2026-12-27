@@ -44,8 +44,10 @@ void VehicleTripWriter::prepareEVVisits()
 {
     AppMates::getGVManager().requireDistinctFile("RESULT_EV_VISITS_FILE");
     observationFile("RESULT_EV_VISITS_FILE")
+        << setprecision(numeric_limits<double>::max_digits10)
         << "vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,"
-           "charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms\n";
+           "charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms,"
+           "entry_soc,charge_end_soc,recorded_soc\n";
 }
 
 namespace
@@ -56,6 +58,14 @@ namespace
         const auto now = AppMates::getTimeManager().time();
         auto& out = observationFile("RESULT_EV_VISITS_FILE");
         const auto& visits = ev.chargingVisits();
+        const auto recordedSOC = ev.SOC();
+        if (visits.empty() && ev.location()->lane())
+        {
+            // まだCSに着いていない車両の打切り時にも残量を記録する。
+            // Preserve a trip snapshot even if the run stops before the first visit.
+            out << ev.id() << ',' << ev.location()->startingTime()
+                << ",0,,,,,,," << now << ",unvisited,0,0,0,,," << recordedSOC << '\n';
+        }
         size_t index = 0;
         for (const auto& visit : visits)
         {
@@ -75,7 +85,9 @@ namespace
             out << ',';
             if (removed) out << now;
             out << ',' << now << ',' << state << ',' << times.wait << ','
-                << times.service << ',' << times.dwell << '\n';
+                << times.service << ',' << times.dwell << ',' << visit.entrySOC << ',';
+            if (visit.stage >= Stage::Charged) out << visit.finishSOC;
+            out << ',' << recordedSOC << '\n';
         }
     }
 }
@@ -260,7 +272,8 @@ void VehicleTripWriter::writeVehicleTripEV(VehicleEV* vehicle)
           << vehicle->location()->tripLength() << "," //15 移動距離
           // 充電が行われたCSのID
           << (vehicle->visitedCS() ? vehicle->visitedCS()->id() : "") << "," //16
-          // 出力時のSoC / SOC at trip recording.
+          // 互換性のため18列目は出力時のSoC。各訪問の値は evVisits.csv。
+          // Keep column 18 as SOC at trip recording. See evVisits.csv for visit snapshots.
           << vehicle->SOC() << "," //17
           // 待ち時間情報を受信できるか / Can receive waiting information.
           << (vehicle->canReceiveWaitingInfo() ? "1" : "0") << endl;

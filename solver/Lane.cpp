@@ -527,6 +527,19 @@ bool Lane::registerAgentToAdd(ObjectInLane* agent)
 }
 
 //==============================================================================
+void Lane::removeRetiredAgents(const unordered_set<const ObjectInLane*>& retired)
+{
+    const auto remove = [&](vector<ObjectInLane*>& agents) {
+        agents.erase(remove_if(agents.begin(), agents.end(), [&](const ObjectInLane* agent) {
+            return retired.count(agent) != 0;
+        }), agents.end());
+    };
+    remove(_agents);
+    remove(_tmpAgents);
+    remove(_tmpAgentsToAdd);
+}
+
+//==============================================================================
 bool Lane::canAcceptLaneShift() const
 {
     if (length()
