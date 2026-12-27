@@ -187,6 +187,11 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "RUN_INFO_INTERVAL_MS"
+            && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
+        {
+            invalid("an integer interval in ms from 0 to " + to_string(numeric_limits<ulint>::max()));
+        }
         if (key == "NUM_THREAD" && (number < 0 || number > numeric_limits<int>::max()
                                    || trunc(number) != number))
             invalid("a nonnegative integer thread count");

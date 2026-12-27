@@ -104,6 +104,11 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Whether to output trip-distance and trip time
     gv.setNewFlag("FLAG_OUTPUT_TRIP_INFO", true);
 
+    // 0 は毎ステップ更新。値はシミュレーション時間 [ms]。
+    // Zero keeps per-step progress updates. Interval in simulation ms.
+    gv.setNewFlag("FLAG_OUTPUT_RUN_INFO", true);
+    gv.setNewNumeric("RUN_INFO_INTERVAL_MS", 0);
+
     // 経路要求と実走の記録は従来のトリップ出力とは独立に有効化する．
     // Enable route observations independently of the legacy trip output.
     gv.setNewFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS", false);

@@ -61,7 +61,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_NODE_SHAPE_FILE` | `nodeShape.txt` | 交差点形状 / Intersection geometry |
 | `RESULT_LINK_SHAPE_FILE` | `linkShape.txt` | 単路形状 / Section geometry |
 | `RESULT_SIGNAL_COUNT_FILE` | `signalCount.txt` | 信号数 / Signal counts |
-| `RESULT_RUN_INFO_FILE` | `runInfo.txt` | 最新ステップ / Latest published step |
+| `RESULT_RUN_INFO_FILE` | `runInfo.txt` | `FLAG_OUTPUT_RUN_INFO=true` |
 | `RESULT_VEHICLE_ATTRIBUTE_FILE` | `vehicleAttribute.txt` | 車両配置時 / On insertion |
 | `RESULT_VEHICLE_TRIP_FILE` | `vehicleTrip.txt` | `FLAG_OUTPUT_TRIP_INFO=true` |
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | `routeObservations.csv` | `FLAG_OUTPUT_ROUTE_OBSERVATIONS=false` |
@@ -90,6 +90,16 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 Unless specified, timestamps are simulation milliseconds, durations are in ms and distances are in m. Keep IDs as strings including leading zeros. Split on commas, trim padding and preserve empty fields. Column numbers start at 1. Enable trips with `-L` or disable with `-l`. Route observations and auxiliary output have independent switches.
 
 ## 3. トリップとEV / Trips and EVs
+
+### runInfo.txt
+
+1行目は最後に完了したステップ番号、2行目は計算刻み [ms]。既定は毎ステップ更新。進捗を使わない場合は `init.txt` に `FLAG_OUTPUT_RUN_INFO=false` を指定して書込みを省略できる。既存ファイルは無効時には変更しない。時系列出力とモニターの設定は独立している。
+
+The first line gives the last published completed step, the second the step size in ms. Updates occur every step by default. Set `FLAG_OUTPUT_RUN_INFO=false` in `init.txt` to skip progress I/O and leave any existing file unchanged. Timeline and monitor output use separate settings.
+
+`RUN_INFO_INTERVAL_MS=10000` なら、シミュレーション時刻が10秒の倍数に達するか超えたステップで1回更新する。複数の境界を越えても更新は1回。0は毎ステップ、負数・小数・範囲外は設定エラー。正常終了または制御可能な中断時には未記録の最終完了ステップを補う。たとえば刻み100 ms、終了23.1秒なら100・200・231ステップで計3回となる。反復ごとに更新予定を初期化する。再利用先の進捗は初期化時に空にし、初回更新前に新規ファイルは作らない。プロセス強制終了時の最終更新は保証しない。
+
+With `RUN_INFO_INTERVAL_MS=10000`, the first step reaching or passing each multiple of ten simulated seconds publishes once, even across multiple boundaries. Zero means every step. Negative, fractional and out-of-range intervals are configuration errors. A normal exit or controlled interruption publishes the last completed step if still pending. For example, a 100 ms step and a 23.1 s end time publish steps 100, 200 and 231. Each run starts a fresh schedule. A reused progress file is cleared at initialization and a new file appears only at the first update. A forced process kill cannot guarantee the final update.
 
 ### vehicleTrip.txt
 

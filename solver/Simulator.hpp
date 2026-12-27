@@ -11,6 +11,7 @@
 #include "RoadMap.hpp"
 #include "TimeManager.hpp"
 #include "VehicleGenerator.hpp"
+#include <cstdint>
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/SimulatorPedExt.hpp"
 #endif //INCLUDE_PEDESTRIANS
@@ -162,16 +163,13 @@ public:
      * 総ステップ数と時間刻み幅をファイルに出力する
      *
      * @note
-     * 本来は終了時に出力すればよいはすであるが，実行時エラーの発生や
-     * 強制終了に対処するため，各ステップが終わるたびに書き換える．
+     * 最後に完了したステップが未記録の場合だけ書き出す。
      *
      * @~english
      * Output total number of steps and time step size [ms] to file
      *
      * @note
-     * It should be output at exit originally, but in order to cope
-     * with the occurrence of runtime errors and forced termination,
-     * it is rewritten every time each step end.
+     * Publish only if the last completed step has not been written yet.
      */
     void writeRunInfo() const;
 
@@ -214,6 +212,15 @@ protected:
      * @~english  Whether a lane check error occurred
      */
     bool _failsLaneCheck;
+
+    // 進捗は反復ごとに初期化。失敗ステップでは時計だけが進む場合がある。
+    // Per-run progress. The live clock may advance before a step fails.
+    bool _outputRunInfo;
+    ulint _runInfoInterval;
+    std::uint64_t _nextRunInfoMs;
+    ulint _completedStep = 0;
+    ulint _completedUnit = 0;
+    mutable ulint _publishedStep = 0;
 
     //==================================================================
     /**

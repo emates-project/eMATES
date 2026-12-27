@@ -31,6 +31,7 @@ def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="CO
         (case / unsignaled).write_text((DATA / unsignaled).read_text().rstrip() + "\n19\n")
         (case / "init.txt").write_text(
             f"NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\nCS_SEARCH_STRATEGY_ORDINAL={strategy}\n"
+            "FLAG_OUTPUT_RUN_INFO=false\n"
         )
         (case / "csList.txt").write_text(f"# station\n19,{ports},{power_kw}{settings}\n")
         (case / "vehicleFamily.txt").write_text(

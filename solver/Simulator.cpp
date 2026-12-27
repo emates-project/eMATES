@@ -61,6 +61,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <sys/stat.h>
 #ifdef _OPENMP
 #include <omp.h>
 #endif //_OPENMP
@@ -75,6 +76,23 @@ Simulator::Simulator()
     // Invalid station input can end initialization before the generator exists.
     _vehicleGenerator = nullptr;
     _failsLaneCheck = false;
+    const auto& gv = AppMates::getGVManager();
+    _outputRunInfo = gv.getFlag("FLAG_OUTPUT_RUN_INFO");
+    _runInfoInterval = static_cast<ulint>(gv.getNumeric("RUN_INFO_INTERVAL_MS"));
+    _nextRunInfoMs = _runInfoInterval;
+    if (_outputRunInfo)
+    {
+        // 再利用した通常ファイルだけ前回の進捗を消す。初回更新まで新規作成しない。
+        // Clear a reused regular progress file. Never create one before the first update.
+        const auto path = gv.getString("RESULT_RUN_INFO_FILE");
+        struct stat previous;
+        if (stat(path.c_str(), &previous) == 0 && previous.st_size > 0
+            && (previous.st_mode & S_IFMT) == S_IFREG)
+        {
+            gv.requireDistinctFile("RESULT_RUN_INFO_FILE");
+            ofstream clear(path, ios::trunc);
+        }
+    }
 
 #ifdef INCLUDE_PEDESTRIANS
     _pedExt = new SimulatorPedExt(this);
@@ -582,9 +600,25 @@ bool Simulator::incrementStep()
     // 時系列データとログの出力
     // Time series data and log output
     _startClock("WRITE_RESULT");
-    writeRunInfo();
     writeStepResult();
     AppMates::getLoggerManager().writeAllLogs();
+    if (_outputRunInfo)
+    {
+        auto& clock = AppMates::getTimeManager();
+        _completedStep = clock.step();
+        _completedUnit = clock.unit();
+        const std::uint64_t now = clock.time();
+        if (now >= _nextRunInfoMs)
+        {
+            writeRunInfo();
+            // 境界を複数越えても1回。予定は時刻0基準でずらさない。
+            // Publish once per crossing. Keep boundaries anchored to time zero.
+            if (_runInfoInterval)
+            {
+                _nextRunInfoMs = (now / _runInfoInterval + 1) * _runInfoInterval;
+            }
+        }
+    }
     _stopClock("WRITE_RESULT");
 
     return true;
@@ -649,13 +683,14 @@ void Simulator::_observeLinkFlow()
 //==============================================================================
 void Simulator::writeRunInfo() const
 {
+    if (!_outputRunInfo || _publishedStep == _completedStep) return;
     string   fname = AppMates::getGVManager().getString("RESULT_RUN_INFO_FILE");
     ofstream fout(fname.c_str(), ios::trunc);
     if (fout)
     {
-        fout << AppMates::getTimeManager().step() << endl
-             << AppMates::getTimeManager().unit() << endl;
+        fout << _completedStep << '\n' << _completedUnit << '\n';
         fout.close();
+        if (fout) _publishedStep = _completedStep;
     }
 }
 
@@ -756,6 +791,9 @@ void Simulator::writeStepResult() const
 //==============================================================================
 void Simulator::writeResultAtExit() const
 {
+    // 異常終了時も未完了ステップの時刻を使わない。
+    // On controlled interruption, flush the last completed step only.
+    writeRunInfo();
     const auto& gv = AppMates::getGVManager();
     if (_roadMap && _roadMap->isolatedTripCount())
     {

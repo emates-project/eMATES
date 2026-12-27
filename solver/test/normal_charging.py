@@ -24,6 +24,7 @@ def run_case(places, power_kw, strategy="COST", time_weight=0, *, settings="",
             f"NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE={rate}\n# strategies\n\n"
             f"CS_SEARCH_STRATEGY_ORDINAL={strategy}\n"
             f"CS_SEARCH_STRATEGY_RECV_INFO={receiver}\n"
+            "FLAG_OUTPUT_RUN_INFO=false\n"
         )
         (case / "csList.txt").write_text(f"3,{places},{power_kw}{settings}\n")
         # Allow for traction on the approach, even with regeneration disabled.
