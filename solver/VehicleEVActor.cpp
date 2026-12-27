@@ -515,7 +515,18 @@ void VehicleEVActor::_runIntersection2Section()
             || !ev->canKeepChargingRoute(rear, front)))
     {
         const auto strategy = ev->canReceiveWaitingInfo() ? _receiver : _ordinary;
-        const auto trial = ev->selectChargingRoute(strategy, rear, front);
+        // 逸脱だけで充電先を捨てず、実際の流出先から到達可能か試算する。
+        // On a deviation, try to retain the stop from the actual exit.
+        // A failed trial leaves the live gates and charging plan untouched.
+        VehicleEV::ChargingRouteTrial trial;
+        if (ev->targetCS() && _deviatedOnExit())
+        {
+            trial = ev->trialChargingRoute(rear, front, ev->targetCS());
+        }
+        if (!trial.valid())
+        {
+            trial = ev->selectChargingRoute(strategy, rear, front);
+        }
         if (ev->commitChargingRoute(trial))
         {
             _requiresReroute = false;
@@ -527,47 +538,7 @@ void VehicleEVActor::_runIntersection2Section()
     }
     // [EV] ここまで
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 車線変更の失敗などにより、計画経路を維持できなくなる場合がある。
-     * そのような状況を検出した際に、ログを出力する。
-     *
-     * If a lane change fails, the planned route may no longer be feasible.
-     * In such cases, this block outputs logs.
-     */
-    if (_location->prevIntersection())
-    {
-        Intersection* next
-            = _location->intersection()
-            ->next(_location->intersection()
-                   ->direction(_location->section()));
-        if (dynamic_cast<ODNode*>(next)==nullptr
-            && _globalRoute->next(_location->intersection(), next)
-            ==nullptr)
-        {
-            if (AppMates::getGVManager().getFlag("FLAG_VERBOSE"))
-            {
-                cout << "vehicle: " << ev->id()
-                     << ", route deviation detected after passing intersection: "
-                     << _location->intersection()->id() << endl;
-
-                cout << "prev:" << _location->prevIntersection()->id()
-                     << ", curr:" << _location->intersection()->id()
-                     << ", next:" << next->id() << endl;
-            }
-        }
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    _location->setPrevIntersection(_location->intersection());
-    _location->setIntersection(nullptr);
-
-    _location->setPrevLane(_location->lane());
-    _location->setLane(_location->nextLane());
-
-    // postact() 内で localReroute する
-    // localReroute in postact()
-    _requiresLocalReroute = true;
+    _finishIntersectionExit();
 }
 
 //======================================================================

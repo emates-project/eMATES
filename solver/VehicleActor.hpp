@@ -122,6 +122,11 @@ protected:
      */
     void _runIntersection2Section(ExitKind kind = ExitKind::THROUGH);
 
+    // 位置更新前に実際の流出先と残経路を照合する。
+    // Match the committed exit against the remaining path before advancing.
+    bool _deviatedOnExit() const;
+    void _finishIntersectionExit();
+
     /**
      * @~japanese 単路部内で次の車線に移る
      * @~english  Move to the next lane in section

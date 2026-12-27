@@ -417,38 +417,46 @@ void VehicleActor::_runIntersection2Section(ExitKind kind)
         */
     }
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 車線変更に失敗した場合などに予定経路を達成できなくなる．その場合
-     * ここで経路を再探索する．
-     *
-     * The planned route cannot be achieved, if the lane-change fails.
-     * In that case, search the route again here.
-     */
-    if (_location->prevIntersection())
-    {
-        Intersection* next = _location->intersection()->next(
-            _location->intersection()->direction(_location->section()));
-        if (!_vehicle->endsRoadLegAt(next)
-            && _globalRoute->next(_location->intersection(), next) == nullptr)
-        {
-            if (AppMates::getGVManager().getFlag("FLAG_VERBOSE"))
-            {
-                cout << "vehicle: " << _vehicle->id()
-                     << ", rerouting after passing intersection: "
-                     << _location->intersection()->id() << endl;
+    _finishIntersectionExit();
+}
 
-                cout << "prev:" << _location->prevIntersection()->id()
-                     << ", curr:" << _location->intersection()->id()
-                     << ", next:" << next->id() << endl;
-            }
-            // postact() 内で reroute する
-            // Reroute in postact()
-            _requiresReroute = true;
+//======================================================================
+bool VehicleActor::_deviatedOnExit() const
+{
+    const auto* via = _location->intersection();
+    const auto* next = _location->section()->anotherIntersection(via);
+    if (!_location->prevIntersection() || _vehicle->routingFailed()
+        || _vehicle->endsRoadLegAt(next))
+    {
+        return false;
+    }
+    // 同じ単路を後でも通る場合がある。今回通過した位置だけを照合する。
+    // A later occurrence of the same link does not validate this exit.
+    const int pos = _globalRoute->lastPassedIntersectionIndex();
+    const auto& path = _globalRoute->route().intersections();
+    return pos < 0 || static_cast<size_t>(pos) + 1 >= path.size()
+        || path[pos] != via || path[pos + 1] != next;
+}
+
+//======================================================================
+void VehicleActor::_finishIntersectionExit()
+{
+    // 充電計画を確定済みならその経路を照合する。要求は postact で一度だけ処理。
+    // Check the final path, including any newly committed charging plan.
+    // Coalesce requests for this exit into a single search in postact.
+    if (_deviatedOnExit())
+    {
+        _requiresReroute = true;
+        if (AppMates::getGVManager().getFlag("FLAG_VERBOSE"))
+        {
+            const auto* via = _location->intersection();
+            const auto* next = _location->section()->anotherIntersection(via);
+            cout << "vehicle: " << _vehicle->id()
+                 << ", rerouting after passing intersection: " << via->id()
+                 << ", next: " << next->id() << endl;
         }
     }
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     _location->setPrevIntersection(_location->intersection());
     _location->setIntersection(nullptr);
 
