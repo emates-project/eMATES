@@ -39,7 +39,8 @@ using std::cerr;
 using std::endl;
 
 VehicleEVActor::VehicleEVActor()
-    : _recordsEnergy(AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
+    : _recordsEnergy(AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_LINK_ENERGY")
+                     || AppMates::getGVManager().getFlag("FLAG_USE_EV_LINK_ENERGY"))
 {
 }
 

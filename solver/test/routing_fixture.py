@@ -60,7 +60,8 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
              drivetrain=(), init=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
              loops=1, injection="", stations=(), routing_params=(), preferred_ranks=(),
-             branch=("21,200,200,0", "22,600,200,0"), counter_positions=None):
+             branch=("21,200,200,0", "22,600,200,0"), counter_positions=None,
+             monitor=True):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -117,15 +118,16 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
         write("vehicleRoutingParam.txt", routing_params)
         write("vehicleRoutingPrefRank.txt", preferred_ranks)
         positions = counter_positions or {}
+        directions = DIRECTIONS if monitor else ()
         write("trafficCounter.txt", [
             f"{i},{a},{b},{positions.get((a, b), 50)},30000"
-            for i, (a, b) in enumerate(DIRECTIONS, 1)
+            for i, (a, b) in enumerate(directions, 1)
         ])
 
         process = subprocess.run(
             [exe, "-d", tmp + "/", "-r", "1", "-c", str(threads), "-t", str(duration_ms),
              "--num-loops", str(loops),
-             "-s", "-L" if trip_output else "-l", "--output-monitor-d",
+             "-s", "-L" if trip_output else "-l", "--output-monitor-d" if monitor else "-m",
              "--no-generate-random-vehicle",
              "--cache-routing-read" if cache_input is not None else "--no-cache-routing-read",
              "--cache-routing-write" if write_cache else "--no-cache-routing-write",
@@ -153,7 +155,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
                 trips.append(Trip(row[0], row[1], end_ms, int(origin), int(goal)))
 
         passages = []
-        for i, (a, b) in enumerate(DIRECTIONS, 1):
+        for i, (a, b) in enumerate(directions, 1):
             detector = result / "inst" / f"trcd{i:06d}.txt"
             if expected_exit and not detector.exists():
                 continue  # A failed first step may precede detector output.

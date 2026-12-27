@@ -62,7 +62,16 @@ public:
     {
         ulint startMs;
         ulint endMs;
+        double travelMs; // Section time for the physical fallback, zero without traffic.
         Bins bins;
+    };
+
+    struct Estimate
+    {
+        enum class Basis { Physical, Blended, Observed };
+        double joules;
+        std::size_t samples;
+        Basis basis;
     };
 
     // 判定中は確定済み窓のみ参照し、並列走行中の更新と分離する。
@@ -77,23 +86,42 @@ public:
         }
     }
 
-    void close(ulint startMs, ulint endMs)
+    void close(ulint startMs, ulint endMs, double travelMs)
     {
         if (endMs <= startMs || (!_closed.empty() && endMs <= _closed.back().endMs)) return;
         // Keep just the first empty window following observations to expire stale data.
-        if (_pending.empty() && (_closed.empty() || _closed.back().bins.empty())) return;
-        _closed.push_back({startMs, endMs, {}});
+        if (_pending.empty() && !travelMs && (_closed.empty()
+                || (_closed.back().bins.empty() && !_closed.back().travelMs))) return;
+        _closed.push_back({startMs, endMs, travelMs, {}});
         _closed.back().bins.swap(_pending);
+    }
+
+    const Window* windowAt(ulint decisionMs) const
+    {
+        auto next = std::upper_bound(_closed.begin(), _closed.end(), decisionMs,
+            [](ulint t, const Window& window) { return t < window.endMs; });
+        return next == _closed.begin() ? nullptr : &*--next;
     }
 
     Stats at(ulint decisionMs, const Key& key) const
     {
-        auto next = std::upper_bound(_closed.begin(), _closed.end(), decisionMs,
-            [](ulint t, const Window& window) { return t < window.endMs; });
-        if (next == _closed.begin()) return {};
-        const auto& bins = (--next)->bins;
-        const auto it = bins.find(key);
-        return it == bins.end() ? Stats{} : it->second;
+        const auto* window = windowAt(decisionMs);
+        if (!window) return {};
+        const auto it = window->bins.find(key);
+        return it == window->bins.end() ? Stats{} : it->second;
+    }
+
+    // 予測到着時刻ではなく判断時刻を基準にする。
+    // Freeze the information horizon at the decision, never at the predicted arrival.
+    Estimate estimate(ulint decisionMs, const Key& key, std::size_t threshold,
+                      double physicalJ) const
+    {
+        const auto stats = at(decisionMs, key);
+        using Basis = Estimate::Basis;
+        if (!stats.count || !threshold) return {physicalJ, 0, Basis::Physical};
+        if (stats.count >= threshold) return {stats.meanJ, stats.count, Basis::Observed};
+        const double weight = static_cast<double>(stats.count) / threshold;
+        return {physicalJ + weight * (stats.meanJ - physicalJ), stats.count, Basis::Blended};
     }
 
     const std::vector<Window>& closed() const { return _closed; }

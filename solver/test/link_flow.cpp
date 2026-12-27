@@ -24,6 +24,7 @@ int main()
     charging_test::Checks check;
     auto& clock = app.getTimeManager();
     using namespace amu::geometry;
+    app.getGVManager().resetFlag("FLAG_USE_EV_LINK_ENERGY", true);
     Intersection a("000001", "11", nullptr), b("000002", "1111", nullptr),
         c("000003", "11", nullptr);
     a.setRDTable(nullptr);
@@ -121,6 +122,23 @@ int main()
     check.near(flow.estimatedTravelTime(1), 10000, "no stale turn delay");
     check.expect(!energy.at(14000, section).count, "no stale energy after empty window");
     check.near(energy.at(13000, section).meanJ, 100, "historical query stays stable");
+    using Basis = EVLinkEnergy::Estimate::Basis;
+    const auto cold = energy.estimate(999, section, 3, 160);
+    const auto sparse = energy.estimate(13000, section, 3, 160);
+    const auto dense = energy.estimate(13000, section, 1, 160);
+    const auto zero = energy.estimate(13000, {type, 0}, 2, 160);
+    const auto absent = energy.estimate(14000, section, 3, 160);
+    check.expect(cold.basis == Basis::Physical && cold.samples == 0, "cold start");
+    check.expect(sparse.basis == Basis::Blended && sparse.samples == 1, "one of three");
+    check.expect(dense.basis == Basis::Observed && dense.samples == 1, "one of one");
+    check.near(cold.joules, 160, "physical estimate");
+    check.near(sparse.joules, 140, "one third observed");
+    check.near(dense.joules, 100, "fully observed");
+    check.near(zero.joules, 0, "observed zero remains zero");
+    check.near(absent.joules, 160, "missing data falls back to physics");
+    check.near(energy.windowAt(1000)->travelMs, 10800, "frozen stop time");
+    check.near(energy.windowAt(13000)->travelMs, 12000, "later traversal time");
+    check.near(energy.windowAt(14000)->travelMs, 0, "no traffic in current window");
     road.setSpeedLimit(true, 0);
     clock.setTime(15000);
     measure();

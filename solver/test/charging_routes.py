@@ -9,6 +9,55 @@ from routing_fixture import DETOUR, DIRECT, simulate
 
 
 class ChargingRoutesTest(unittest.TestCase):
+    def test_observed_energy_cache(self):
+        options = dict(duration_ms=500, ev_capacity_kwh=50, injection="energy-cache",
+                       stations=("11,2,60,ALLOW,7,13", "12,2,60,ALLOW,30,45"),
+                       sections=("10,21,-,8-1",), cache_probability=1, write_cache=True,
+                       init=("FLAG_USE_EV_LINK_ENERGY=true",))
+        fresh = simulate(DRIVER, **options)
+        self.assertTrue(fresh.cache)
+        cached = simulate(DRIVER, cache_input=fresh.cache, **options)
+        for result, searches in ((fresh, 1), (cached, 0)):
+            self.assertIn(f"OD_CACHE searches={searches} ", result.log)
+            self.assertIn("CACHE_ENERGY demand_j=65000 samples=3", result.log)
+
+    def test_observed_energy_threshold(self):
+        for invalid in ("0", "-1", "2.5", "nan", "999999999999", "12cars"):
+            result = simulate(DRIVER, init=(f"EV_LINK_ENERGY_MIN_SAMPLES={invalid}",),
+                              injection="output", expected_exit=1)
+            self.assertIn("EV_LINK_ENERGY_MIN_SAMPLES", result.log)
+
+    def test_energy_followers(self):
+        # A cold start, sparse and dense histories, then an empty window before the last EV.
+        starts = (1000, 151000, 156000, 161000, 301000, 306000, 601000)
+        options = dict(duration_ms=750000, ev_capacity_kwh=50, injection="energy-followers", monitor=False,
+                       sections=("10,21,-,8-1",), routing_params=("1,0,0,0,0,0,0",),
+                       vehicles=tuple(f"{t},1,2,8-1,0" for t in starts))
+        baseline = None
+        for mode, flags, counts in (("physical", (), [0] * len(starts)),
+                                    ("observed", ("FLAG_USE_EV_LINK_ENERGY=true",),
+                                     [0, 1, 1, 1, 3, 3, 0])):
+            run = simulate(DRIVER, init=("INTERVAL_RENEW_LINK_FLOW=150", *flags), **options)
+            rows = re.findall(r"FOLLOWER \d+ samples=(\d+) predicted_wh=(\S+) actual_wh=(\S+)", run.log)
+            self.assertEqual([int(n) for n, _, _ in rows], counts, rows)
+            self.assertEqual(len(run.trips), len(starts))
+            self.assertTrue(all(t.end_ms for t in run.trips))
+            actual = [float(a) for _, _, a in rows]
+            predicted = [float(p) for _, p, _ in rows]
+            if baseline:
+                self.assertEqual(actual, baseline[0])
+                self.assertEqual(predicted[0], baseline[1][0])
+                self.assertNotEqual(predicted[-2], baseline[1][-2])
+                self.assertEqual(predicted[-1], baseline[1][-1])
+            else:
+                baseline = actual, predicted
+            for group, skip in (("all", 0), ("later", 1)):
+                errors = [p - a for p, a in zip(predicted[skip:], actual[skip:])]
+                mae = sum(map(abs, errors)) / len(errors)
+                under = sum(e < 0 for e in errors) / len(errors)
+                print(f"EV forecast {mode} {group} n={len(errors)} MAE={mae:.6f} Wh "
+                      f"underprediction={under:.2%}")
+
     def test_stranded_lane_cleanup(self):
         result = simulate(DRIVER, duration_ms=5000, ev_capacity_kwh=50, observe=True,
                           vehicles=("1000,1,2,8-1,0",), injection="stranded", trip_output=False)
@@ -56,7 +105,7 @@ class ChargingRoutesTest(unittest.TestCase):
         self.assertIn("AUX_ROUTE watts=2000", result.log)
 
     def test_usable_capacity_trip_output(self):
-        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",))
+        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",), monitor=False)
         configured = simulate(DRIVER, ev_capacity_kwh=60, battery=("8-1,54",), **options)
         legacy = simulate(DRIVER, ev_capacity_kwh=54, **options)
         full = simulate(DRIVER, ev_capacity_kwh=60, **options)
@@ -68,7 +117,8 @@ class ChargingRoutesTest(unittest.TestCase):
                         float(full.trip_bytes.split(b",")[17]))
 
     def test_auxiliary_output(self):
-        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=50)
+        options = dict(injection="output", vehicles=("1000,1,2,8-1,0",), ev_capacity_kwh=50,
+                       monitor=False)
         legacy = simulate(DRIVER, **options)
         self.assertIsNone(legacy.auxiliary)
         trip, = legacy.trips

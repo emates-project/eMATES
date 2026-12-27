@@ -7,6 +7,7 @@
 #include "AppMates.hpp"
 #include "CSNodeBase.hpp"
 #include "GVManager.hpp"
+#include "LinkFlowRecord.hpp"
 #include "Section.hpp"
 #include "TimeManager.hpp"
 #include <AmuLineSegment.hpp>
@@ -32,7 +33,11 @@ const char* VehicleEV::ChargingRouteTrial::reason() const
 EVRouteForecast::EVRouteForecast(
     const VehicleEV& ev, const Intersection* target,
     const std::vector<const Intersection*>& gates)
-    : _ev(ev), _body(*static_cast<const VehicleEVBodyProperty*>(ev.body())),
+    : _decisionMs(AppMates::getTimeManager().time()),
+      _threshold(AppMates::getGVManager().getFlag("FLAG_USE_EV_LINK_ENERGY")
+          ? static_cast<std::size_t>(AppMates::getGVManager().getNumeric("EV_LINK_ENERGY_MIN_SAMPLES"))
+          : 0),
+      _ev(ev), _body(*static_cast<const VehicleEVBodyProperty*>(ev.body())),
       _station(dynamic_cast<const CSNodeBase*>(target)), _gates(gates),
       _service(_station && target != gates.back()
           ? std::find(gates.begin(), gates.end(), target) - gates.begin() : gates.size())
@@ -43,14 +48,25 @@ EVRouteForecast::State EVRouteForecast::initial() const
 {
     const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
     return {{_ev.batteryRemain(), _body.batteryCapacityWs(), _body.energyAtSOC(reserve)},
-            static_cast<double>(AppMates::getTimeManager().time()), 0, 0, false};
+            static_cast<double>(_decisionMs), 0, 0, false};
+}
+
+EVLinkEnergy::Estimate EVRouteForecast::_estimate(
+    const LinkFlowRecord* flow, int movement, double physicalJ) const
+{
+    if (!_threshold || !flow || !std::isfinite(physicalJ))
+    {
+        return {physicalJ, 0, EVLinkEnergy::Estimate::Basis::Physical};
+    }
+    return flow->energy().estimate(_decisionMs, {*_body.type(), movement}, _threshold, physicalJ);
 }
 
 EVRouteForecast::Status EVRouteForecast::advance(
     State& state, const Intersection* previous, const Intersection* from,
     const Intersection* to, const Section*& failed,
-    VehicleEV::ChargingRouteTrial::Visit* visit) const
+    VehicleEV::ChargingRouteTrial::Visit* visit, Energy* energy) const
 {
+    if (energy) *energy = {};
     auto& budget = state.budget;
     const double capacity = budget.capacityJ;
     const auto* section = from->nextSection(to);
@@ -87,11 +103,16 @@ EVRouteForecast::Status EVRouteForecast::advance(
         const double crossingJ = ev_energy::cruiseDemandJ(
             _body, state.speed, 0, crossingMs, _ev.accessoryPowerW(),
             _body.socForEnergy(budget.remainingJ));
-        if (!std::isfinite(crossingJ))
+        // CS出庫は交差点通過とは別のため、通過車の実績は使わない。
+        // Station departures cannot use measurements from through traffic.
+        const auto* incoming = _threshold && !state.servedHere ? from->linkFlowRecord(in) : nullptr;
+        const auto crossing = _estimate(incoming, incoming ? incoming->movement(out) : 0, crossingJ);
+        if (energy) energy->crossing = crossing;
+        if (!std::isfinite(crossing.joules))
         {
             return Status::MissingForecast;
         }
-        if (!budget.consume(crossingJ))
+        if (!budget.consume(crossing.joules))
         {
             return Status::BatteryInfeasible;
         }
@@ -107,8 +128,16 @@ EVRouteForecast::Status EVRouteForecast::advance(
     const auto* record = section->linkFlowRecord(up);
     // 無交通時の推定値は現在の制限速度に基づく。規制解除後の実績として扱わない。
     // An empty window reflects the current limit. Use the entry-time limit instead.
-    const double observedMs = record && record->densityInSection() > 0
-        ? record->estimatedTravelTimeInSection() : 0;
+    double observedMs = 0;
+    if (_threshold && record)
+    {
+        const auto* window = record->energy().windowAt(_decisionMs);
+        if (window) observedMs = window->travelMs;
+    }
+    else if (record && record->densityInSection() > 0)
+    {
+        observedMs = record->estimatedTravelTimeInSection();
+    }
     if (!std::isfinite(limit) || limit <= 0 || !std::isfinite(length) || length <= 0
         || !std::isfinite(travelled) || !std::isfinite(observedMs) || observedMs < 0)
     {
@@ -123,11 +152,15 @@ EVRouteForecast::Status EVRouteForecast::advance(
     const double useJ = ev_energy::cruiseDemandJ(
         _body, state.speed, grade, travelMs, _ev.accessoryPowerW(),
         _body.socForEnergy(budget.remainingJ));
-    if (!std::isfinite(useJ))
+    // 区間途中からの残距離には、単路全体の実績を流用しない。
+    // Whole-section samples are unsuitable for the remainder of a partial section.
+    const auto demand = _estimate(travelled > 0 ? nullptr : record, EVLinkEnergy::SectionKey, useJ);
+    if (energy) energy->section = demand;
+    if (!std::isfinite(demand.joules))
     {
         return Status::MissingForecast;
     }
-    if (!budget.consume(useJ))
+    if (!budget.consume(demand.joules))
     {
         return Status::BatteryInfeasible;
     }

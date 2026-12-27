@@ -146,6 +146,22 @@ Before ranking or sampling, station selection checks each direct or charging pla
 
 The forecast uses steady motion, observed section travel time (or the speed limit at projected entry for an unobserved section), grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
 
+既定は上記の物理推定です。`init.txt` で `FLAG_USE_EV_LINK_ENERGY=true` にすると、直近の確定済み観測窓で同車種・同方向の消費実績を参照します。CSV 出力は不要です。探索開始時点で参照可能な旅行時間と電力量を使い、通常探索、キャッシュ経路の再評価、代替経路探索で同じ予測を使います。走行済みの部分がある最初の単路と CS 出庫時の交差点は物理推定を使います。
+
+The physical estimate above is the default. Set `FLAG_USE_EV_LINK_ENERGY=true` in `init.txt` to include observations of the same type and direction from the most recently closed window. CSV output is optional. Route checks, cache replay and alternative searches use the travel time and energy known at decision time. A partially traveled first section and a junction crossed after station service use physics alone.
+
+単路と下流交差点を別々に扱い、完走件数を n、`EV_LINK_ENERGY_MIN_SAMPLES` を N（既定 3）として実績平均の重みを `min(1, n/N)` とします。残りが物理推定の重みです。未観測時は物理推定に戻り、観測済みのゼロや回生による負値は保持します。N は比較用の設定値で、実データによる校正値ではありません。
+
+For each section and movement separately, the observed mean receives weight `min(1, n/N)`, where n is the completed count and N is `EV_LINK_ENERGY_MIN_SAMPLES` (default 3). The remaining weight goes to physics. A missing observation falls back to physics. Observed zeros and net recovery retain their sign and value. The default threshold is a tunable scenario parameter without empirical calibration.
+
+実績を有効にすると走行中に窓別の履歴を保持するため、使用メモリは観測数に応じて増加します。`EVRouteForecast::advance` の任意の `Energy` 引数で区間と交差点の予測値 [J]、件数、根拠（`Physical` / `Blended` / `Observed`）を取得できます。
+
+With observations enabled, memory usage grows with the window history kept for the run. The optional `Energy` argument to `EVRouteForecast::advance` reports predicted joules, sample size and basis (`Physical`, `Blended` or `Observed`) for the section and junction.
+
+CTest の `charging-routes` に含まれる `test_energy_followers` は、合成道路網で同じ 7 台の走行を両設定で比較します。発生直後の残りの行程を評価し、初回と空の観測窓の直後は物理推定に戻ることを確認します。後続 6 台の平均絶対誤差は物理推定 79.08 Wh、実績併用 77.87 Wh、過小予測率は共に 100% でした。単一条件の動作確認であり、実交通での精度向上を示す値ではありません。
+
+The `test_energy_followers` case in CTest's `charging-routes` compares the same seven trips in both modes on a synthetic network. It forecasts the remaining journey just after insertion, verifying physical fallback on the first trip and after an empty window. For the six later trips, mean absolute error was 79.08 Wh with physics alone and 77.87 Wh with observations. Both underestimated all six trips. This single scenario does not establish accuracy on real traffic.
+
 急速CSの出庫直前に、実際の充電後残量と出庫時刻で残りの経路を再評価します。最初の単路は全長を走るものとし、入庫前の走行距離を差し引きません。元の経路が使えない場合は、出庫方向と残りの必須経由地を保って終点までの代替経路を探します。利用できる経路がない場合は、下記の失敗時の処理を適用します。
 
 Immediately before leaving a fast station, the EV checks the remaining route using the energy actually stored and the departure time. It counts the full first outgoing section. If the planned route fails, it searches for another path to the same destination with the same exit direction and remaining mandatory stops. If no path works, the failure rules below apply.
