@@ -596,6 +596,8 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewFlag("FLAG_GATE_CS_RESELECTION", false);
     gv.setNewFlag("FLAG_STAGGER_CS_RESELECTION", false);
     gv.setNewFlag("FLAG_CS_RESELECT_ON_INFO", false);
+    gv.setNewNumeric("CS_SWITCH_MIN_GAIN", 0);
+    gv.setNewNumeric("CS_SWITCH_MIN_INTERVAL_MS", 0);
 
     // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
     // Check forecast energy for charging plans. Actual battery accounting always runs.

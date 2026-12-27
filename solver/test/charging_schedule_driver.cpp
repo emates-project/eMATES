@@ -10,6 +10,8 @@
 #include "../VehicleEV.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 
 namespace
@@ -54,7 +56,7 @@ namespace
             const auto* rear = ev->location()->prevIntersection();
             const auto* front = ev->location()->section()->anotherIntersection(rear);
             auto* first = dynamic_cast<CSNodeFast*>(_simulator->roadMap()->intersection("000100"));
-            auto* second = _simulator->roadMap()->intersection("000101");
+            auto* second = dynamic_cast<CSNodeFast*>(_simulator->roadMap()->intersection("000101"));
             if (!first || !second) return false;
             auto& clock = getTimeManager();
             auto due = [&]() { return ev->chargingDecisionDue(rear, front); };
@@ -63,6 +65,42 @@ namespace
                     ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front));
             };
             ev->setRunningToCharge(true);
+            if (getGVManager().getNumeric("CS_SWITCH_MIN_GAIN") > 0)
+            {
+                ev->addBatteryRemain(25 * 3600000.0 - ev->batteryRemain());
+                VehicleEV::ChargingCandidates candidates;
+                auto decide = [&]() {
+                    return ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front, &candidates);
+                };
+                const auto original = ev->globalRoute()->gates();
+                const auto initial = decide();
+                if (initial.target != first || !ev->commitChargingRoute(initial)) return false;
+                const double service = candidates.costs[0].chargeSeconds;
+                const double delta = candidates.costs[1].total() - candidates.costs[0].total();
+                const double power = first->batteryPowerKW();
+                if (delta <= 0 || service <= 0) return false;
+                auto check = [&](ulint now, double gain, CSNodeFast* expected) {
+                    clock.setTime(now);
+                    // Adjust service duration to set the advantage of B over A.
+                    first->setOutPower(power * service / (service + delta + gain));
+                    const auto proposal = decide();
+                    const auto& costs = candidates.costs;
+                    const auto& gates = proposal.gates;
+                    return std::abs(costs[0].total() - costs[1].total() - gain) < 1e-8
+                        && proposal.target == expected && ev->commitChargingRoute(proposal)
+                        && ev->globalRoute()->gates() == original
+                        && std::count(gates.begin(), gates.end(), expected) == 1;
+                };
+                if (!check(12000, 3, first) || !check(61199, 3, first)
+                    || !check(61200, 1, first) || !check(61300, -1, first)) return false;
+                const bool keep = getGVManager().getFlag("FLAG_KEEP_CHARGING_TARGET");
+                if (!check(61400, 3, keep ? first : second)
+                    || !check(61500, 3, keep ? first : second)) return false;
+                (keep ? first : second)->setOutPower(0);
+                clock.setTime(61600);
+                return select() && ev->targetCS() == (keep ? second : first)
+                    && ev->globalRoute()->gates() == original;
+            }
             if (!due() || !select() || ev->targetCS() != first) return false;
             clock.setTime(1799900);
             if (!getGVManager().getFlag("FLAG_GATE_CS_RESELECTION"))

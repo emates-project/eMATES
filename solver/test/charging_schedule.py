@@ -9,7 +9,7 @@ import tempfile
 from cs_benchmark import scenario
 
 
-def run(driver, extra=(), invalid=False, gated=True):
+def run(driver, extra=(), invalid=False, gated=True, switching=False):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "charging"
         scenario(folder, 2)
@@ -32,6 +32,9 @@ def run(driver, extra=(), invalid=False, gated=True):
             assert result.returncode and extra[-1].split("=")[0] in result.stdout
             return
         assert result.returncode == 0, result.stdout[-1800:]
+        if switching:
+            assert result.stdout.count("selected CS Veh:") == 8
+            return
         decisions = re.findall(
             r"CS decision veh \d+ requested_ms=(\d+) executed_ms=(\d+) reasons=(\d+)", result.stdout)
         if not gated:
@@ -47,6 +50,10 @@ if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve()
     run(exe)
     run(exe, gated=False)
+    for keep in ("true", "false"):
+        run(exe, ("CS_SWITCH_MIN_GAIN=2", "CS_SWITCH_MIN_INTERVAL_MS=60000",
+                  f"FLAG_KEEP_CHARGING_TARGET={keep}"), switching=True)
     for bad in ("CS_RESELECT_PERIOD_MS=-1", "CS_RESELECT_MIN_INTERVAL_MS=1.5",
-                "CS_RESELECT_PERIOD_MS=4294967296"):
+                "CS_RESELECT_PERIOD_MS=4294967296", "CS_SWITCH_MIN_GAIN=-1",
+                "CS_SWITCH_MIN_GAIN=nan", "CS_SWITCH_MIN_INTERVAL_MS=2.5"):
         run(exe, (bad,), invalid=True)

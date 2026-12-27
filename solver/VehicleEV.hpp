@@ -78,6 +78,9 @@ protected:
   /// 目的地直行の場合もあるため、Intersection* とした
   Intersection* _targetCS {nullptr};
   ChargingDecisionSchedule _chargingSchedule;
+  // 最後に新しい目標を経路へ確定した時刻 [ms]。再評価では更新しない。
+  // Last commitment to a different target [ms]. Re-evaluation leaves this unchanged.
+  ulint _targetSinceMs {0};
 
   // 充電走行フラグ
   bool _isRunningToCharge {false};

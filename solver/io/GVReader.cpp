@@ -199,11 +199,13 @@ bool GVReader::readGV(GVManager* gv)
             invalid("a positive temperature in generalized cost units");
         if ((key == "CS_WAIT_OBSERVATION_INTERVAL_MS" || key == "CS_WAIT_DELIVERY_DELAY_MS"
              || key == "CS_WAIT_MAX_AGE_MS" || key == "CS_RESELECT_PERIOD_MS"
-             || key == "CS_RESELECT_MIN_INTERVAL_MS")
+             || key == "CS_RESELECT_MIN_INTERVAL_MS" || key == "CS_SWITCH_MIN_INTERVAL_MS")
             && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
             invalid("a nonnegative integer millisecond duration in range");
         if (key == "CS_WAIT_FALLBACK_SECONDS" && number < 0)
             invalid("a nonnegative fallback time in seconds");
+        if (key == "CS_SWITCH_MIN_GAIN" && number < 0)
+            invalid("a nonnegative improvement in generalized cost units");
         if (key == "NUM_THREAD" && (number < 0 || number > numeric_limits<int>::max()
                                    || trunc(number) != number))
             invalid("a nonnegative integer thread count");

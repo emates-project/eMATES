@@ -69,10 +69,17 @@ if __name__ == "__main__":
                 "CS_LOGIT_TEMPERATURE=inf", "CS_SELECTION_RULE=unknown"):
         simulate(1, bad, invalid=True)
     total = Counter()
+    inflows = []
     for seed in (1, 131, 132):
         baseline = simulate(seed)
         switched = simulate(seed, *logit)
         kept = simulate(seed, *logit, "FLAG_KEEP_CHARGING_TARGET=true")
+        limited = simulate(seed, *logit, "CS_SWITCH_MIN_GAIN=1000",
+                           "CS_SWITCH_MIN_INTERVAL_MS=60000")
+        assert not any(limited[1]), limited[1]
+        assert sum(limited[0].values()) == sum(switched[0].values())
+        inflows.append(limited[0])
+        print("Switch limits", seed, "per EV", limited[1], "admissions", limited[0])
         assert baseline[0]["000021"] == 0, baseline[0]
         assert sum(switched[0].values()) == sum(kept[0].values()) == sum(baseline[0].values())
         assert not any(kept[1]), kept[1]
@@ -81,4 +88,11 @@ if __name__ == "__main__":
         if seed == 1:
             assert baseline == simulate(seed, "CS_SELECTION_RULE=ARGMIN")
             assert switched == simulate(seed, *logit)
+            assert switched == simulate(seed, *logit, "CS_SWITCH_MIN_GAIN=0",
+                                        "CS_SWITCH_MIN_INTERVAL_MS=0")
+            assert kept == simulate(seed, *logit, "FLAG_KEEP_CHARGING_TARGET=true",
+                                    "CS_SWITCH_MIN_GAIN=2", "CS_SWITCH_MIN_INTERVAL_MS=1")
     assert total["000019"] and total["000021"], total
+    for station in ("000019", "000021"):
+        counts = [row[station] for row in inflows]
+        print("Admissions", station, counts, "between-seed SD", statistics.pstdev(counts))
