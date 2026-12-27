@@ -31,6 +31,8 @@ These tables match the option declarations to their handlers. `--help` lists a s
 
 - `-t` は値を取ります。既定の時間刻みは 100 ms です。正確な終了時刻には刻みの倍数を指定します。[実行ループ](../../solver/Simulator.cpp)は指定時刻以上になるまでステップを進めるため、端数は次のステップまで進みます。<br>
   `-t` requires a value. The default time step is 100 ms. Use a multiple of the step for an exact end time. The [run loop](../../solver/Simulator.cpp) advances to the first step at or beyond the requested time.
+- 計算版では終了時刻が現在時刻以下（初期時刻では `-t 0`）の場合や車線接続に不整合がある場合、計算は進みません。失敗した反復番号を表示し、後続の反復を行わず終了コード1を返します。可視化版では不整合のある道路網を表示して確認できます。<br>
+  In batch mode, a deadline at or before the current time (`-t 0` at startup) or a lane connectivity error prevents stepping. The solver reports the failed loop number, skips all later runs and exits with status 1. The visualizer can still display the inconsistent road network for inspection.
 - 種を指定しない場合、`MATES_NDEBUG` が定義されていれば `std::random_device`、それ以外は 2 を使います。`--num-loops` は反復ごとに初期化するため、`-r` の値も毎回同じです。<br>
   Without an explicit seed, the solver uses `std::random_device` when `MATES_NDEBUG` is defined and 2 otherwise. Each loop initializes the solver again and reuses any explicit `-r` value.
 - OpenMP 無効時は `-c` などを指定しても並列化されません。<br>
