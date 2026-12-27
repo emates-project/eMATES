@@ -8,6 +8,7 @@
 #include "ScheduleManager.hpp"
 #include "AppMates.hpp"
 #include "CustomMessage.hpp"
+#include "Intersection.hpp"
 #include "Lane.hpp"
 #include "Section.hpp"
 #include "TimeManager.hpp"
@@ -71,6 +72,24 @@ void ScheduleManager::activateEnvironmentItem()
         // Exclude used cells from list
         _environmentList.erase(_environmentList.begin());
     }
+}
+
+//==============================================================================
+void ScheduleManager::finalizeLinkFlowObservations()
+{
+    if (_pendingObservations.empty())
+    {
+        return;
+    }
+
+    // 全方向の規制を適用後、各観測区間の集計とリセットを一度だけ行う。
+    // Close each window once, after applying all directions' speed changes.
+    for (auto* intersection : _pendingObservations)
+    {
+        intersection->observeLinkFlow();
+        intersection->routeCacheContainer()->removeDynamicComponent();
+    }
+    _pendingObservations.clear();
 }
 
 //==============================================================================

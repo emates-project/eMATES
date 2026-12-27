@@ -68,12 +68,13 @@ void SignalSplit::activate()
      * When the first split begins (the previous cycle ends), the macroscopic
      * quantities of traffic flow are updated and reflected in routing.
      */
-    if (beginsCycle)
+    // 時刻0の初期値は道路網の構築時に設定される。
+    // Road initialization supplies the time-zero estimates.
+    if (beginsCycle && now > 0)
     {
         Intersection* inter
             = const_cast<Intersection*>(_signal->intersection());
-        inter->observeLinkFlow();
-        inter->routeCacheContainer()->removeDynamicComponent();
+        AppMates::getScheduleManager().requestLinkFlowObservation(inter);
     }
 }
 

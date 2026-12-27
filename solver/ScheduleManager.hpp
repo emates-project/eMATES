@@ -12,9 +12,12 @@
 #include "ScheduleItemBase.hpp"
 #include "SpeedLimitItem.hpp"
 #include <map>
+#include <unordered_set>
 #ifdef _OPENMP
 #include <omp.h>
 #endif //_OPENMP
+
+class Intersection;
 
 //##############################################################################
 /**
@@ -58,6 +61,14 @@ public:
      */
     void activateEnvironmentItem();
 
+    // 同一ステップの速度変更・信号周期・定期観測を交差点単位でまとめる。
+    // Coalesce speed, signal-cycle and periodic observations per junction.
+    void requestLinkFlowObservation(Intersection* intersection)
+    {
+        _pendingObservations.insert(intersection);
+    }
+    void finalizeLinkFlowObservations();
+
     /**
      * @~japanese 登録された環境変更リストのアイテムを出力する
      * @~english  Output registered environment change list items
@@ -75,6 +86,7 @@ private:
      * Since it is a subcontainer, there is no need to delete in the destructor.
      */
     std::multimap<ulint, ScheduleItemBase*> _environmentList;
+    std::unordered_set<Intersection*> _pendingObservations;
 
 #ifdef _OPENMP
     /**

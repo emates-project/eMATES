@@ -367,13 +367,6 @@ bool Simulator::incrementStep()
     _roadMap->renewRetainedAgentInformation();
     _stopClock("RENEW_AGENT");
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // リンク交通流の観測
-    // Observe link traffic flow
-    _startClock("RENEW_PASSTIME");
-    _observeLinkFlow();
-    _stopClock("RENEW_PASSTIME");
-
     // 経路探索結果コンテナの更新
     // Update route search result containers
     _startClock("RENEW_ROUTE_STORAGE");
@@ -391,6 +384,12 @@ bool Simulator::incrementStep()
     _startClock("RENEW_ENV");
     AppMates::getScheduleManager().activateEnvironmentItem();
     _stopClock("RENEW_ENV");
+
+    // 全イベント適用後、走行判断の前に交通流と経路費用を更新する。
+    // Update link flows and routing costs after all events, before vehicle decisions.
+    _startClock("RENEW_PASSTIME");
+    _observeLinkFlow();
+    _stopClock("RENEW_PASSTIME");
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 前ステップに流出したエージェントの消去
@@ -612,10 +611,11 @@ void Simulator::_observeLinkFlow()
     {
         for (auto itr : _roadMap->unsignalizedIntersections())
         {
-            itr->observeLinkFlow();
-            itr->routeCacheContainer()->removeDynamicComponent();
+            AppMates::getScheduleManager().requestLinkFlowObservation(itr);
         }
     }
+
+    AppMates::getScheduleManager().finalizeLinkFlowObservations();
 
     /*
      * 経路探索用ネットワークのコストの更新
