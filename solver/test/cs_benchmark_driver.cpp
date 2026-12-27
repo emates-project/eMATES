@@ -123,7 +123,8 @@ namespace cs_benchmark
                     "info_ms,strategy,generation_searches,generation_trials,generation_legs,"
                     "generation_hits,generation_expansions,generation_links,searches,trials,"
                     "legs,cache_hits,expansions,link_costs,vehicle_draws,road_draws,"
-                    "selected,committed,generation_ns,selection_ns,logging_ns,peak_rss_kib\n";
+                    "selected,committed,generation_ns,selection_ns,logging_ns,peak_rss_kib,"
+                    "queue_pops,reused_expansions,expansion_requests\n";
                 candidates << "vehicle_id,decision,rank,selected,committed,kind,id,status,"
                     "alternative,target_cost,target_passes,target_pass_cost,goal_cost,"
                     "goal_passes,goal_pass_cost,service_s,wait_s,tariff,route_term,service_term,"
@@ -163,6 +164,7 @@ namespace cs_benchmark
             {
                 rows.clear();
                 Counters work;
+                work.shareArrivals = option("EMATES_SHARE_ARRIVALS", "1") == "1";
                 counters = measure ? &work : nullptr;
                 const auto before = ev->randomNumberGenerator()->numCalled();
                 const auto started = Clock::now();
@@ -202,7 +204,8 @@ namespace cs_benchmark
                 writeCounts(decisions, work);
                 decisions << ',' << draws << ',' << roadDraws << ',' << chosen << ',' << committed
                           << ',' << generationNs << ',' << duration - work.loggingNs << ','
-                          << loggingNs << ',' << peakRssKiB() << '\n';
+                          << loggingNs << ',' << peakRssKiB() << ',' << work.pops << ','
+                          << work.reused << ',' << work.expansions + work.reused << '\n';
             }
             stations.front()->removeEV(&occupant);
             if (measure && (!decisions.flush() || !candidates.flush())) return false;

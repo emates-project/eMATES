@@ -45,12 +45,13 @@ def read_rows(file):
         return list(csv.DictReader(stream))
 
 
-def execute(driver, folder, strategy, mode, repeats, cache=None, end=2000):
+def execute(driver, folder, strategy, mode, repeats, cache=None, end=2000, share=True):
     path = folder / "cache" / "route.txt"
     if cache is not None:
         path.write_bytes(cache)
     env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE",
-               EMATES_CS_TRACE=mode, EMATES_STRATEGY=strategy, EMATES_REPEATS=str(repeats))
+               EMATES_CS_TRACE=mode, EMATES_STRATEGY=strategy, EMATES_REPEATS=str(repeats),
+               EMATES_SHARE_ARRIVALS=str(int(share)))
     run = subprocess.run(
         [driver, "-d", str(folder) + "/", "-t", str(end), "-r", "1", "-c", "1",
          "-s", "-m", "-L", "--gen-ev", "--no-generate-random-vehicle",
@@ -82,6 +83,9 @@ def check_rows(folder, count, repeats, strategy, cache, inactive):
         # Counters may decrease as trials share work. The OD and trial caches are distinct.
         assert 0 < int(d["trials"]) <= count + 1 - int(inactive) and int(d["cache_hits"]) == 0, d
         assert int(d["legs"]) > 0 and int(d["expansions"]) > 0, d
+        assert int(d["queue_pops"]) >= int(d["expansion_requests"]) == (
+            int(d["expansions"]) + int(d["reused_expansions"])), d
+        assert (int(d["reused_expansions"]) > 0) == (count > 1 and not inactive), d
         assert int(d["link_costs"]) > 0, d
         rows = candidates[(i-1)*(count+1):i*(count+1)]
         assert all(int(row["decision"]) == i for row in rows)
@@ -120,7 +124,80 @@ def project(rows, excluded):
     return [{k: v for k, v in row.items() if k not in excluded} for row in rows]
 
 
+def branched_arrivals(driver, output):
+    # Stations A and B split after 1-7-8-10. Station C is disconnected.
+    for stochastic in (False, True):
+        runs = []
+        for share in (False, True):
+            folder = output / f"branches-{int(stochastic)}-{int(share)}"
+            scenario(folder, 3)
+
+            def write(name, *lines):
+                (folder / (name + ".txt")).write_text("\n".join(lines) + "\n")
+
+            write("network", "1,11,7", "7,1111,1,8", "8,1111,7,10", "10,111111,8,11,21",
+                  "11,1111,10,12", "12,1111,11,14", "14,1111,12,13", "13,111111,14,2,22",
+                  "21,1111,10,22", "22,1111,21,13", "2,11,13",
+                  "3,11,100", "100,1111,3,4", "4,11,100")
+            write("mapPosition", "1,-600,0,0", "7,-400,0,0", "8,-200,0,0", "10,0,0,0",
+                  "11,200,0,0", "12,400,0,0", "14,600,0,0", "13,800,0,0", "21,200,200,0",
+                  "22,600,200,0", "2,1100,0,0", "3,0,500,0", "100,100,500,0", "4,200,500,0")
+            write("unsignalizedIntersection", "7", "8", "10", "11", "12", "14", "13", "21", "22", "100")
+            write("fixedGenerateTable", "1000,1,2,8-1,0")
+            write("csList", "12,1,500", "21,1,500", "100,1,500")
+            if stochastic:
+                write("vehicleRoutingProbability", "10,21,0.5,8-1")
+            evidence = execute(driver, folder, "SUM_COST", "paths", 1, share=share)
+            decision, = read_rows(folder / "decisions.csv")
+            stations = {row["id"]: row for row in read_rows(folder / "candidates.csv")}
+            runs.append((decision, stations, evidence))
+        old, current = (run[0] for run in runs)
+        assert runs[0][1:] == runs[1][1:], (stochastic, "paths, costs, RNG, cache or output")
+        assert old["reused_expansions"] == "0" and int(current["reused_expansions"]) > 0
+        assert old["queue_pops"] == current["queue_pops"]
+        assert old["expansions"] == current["expansion_requests"]
+        assert int(current["expansions"]) < int(old["expansions"])
+        assert int(current["link_costs"]) < int(old["link_costs"])
+        assert stations["000100"]["status"] == "no_route" and not stations["000100"]["path"]
+        if not stochastic:
+            for station, incoming in (("000012", "000011"), ("000021", "000010")):
+                row = stations[station]
+                path = row["path"].split("|")
+                assert row["status"] == "feasible" and float(row["target_cost"]) > 0
+                assert path[path.index(station)-1] == incoming, row
+
+
+def battery_arrivals(driver, output):
+    # The faster 2-4-5-3 reaches station 6. Only the slower 2-3 reaches 19.
+    # Reuse the #57 network with both stations available in the same decision.
+    from charging_feasibility import prepare_case, two_roads
+    runs = []
+    for share in (False, True):
+        folder = output / f"reserve-{int(share)}"
+        folder.mkdir()
+        (folder / "cache").mkdir()
+        write = prepare_case(folder, 0.52, "FLAG_OUTPUT_EV_VISITS=true",
+                             "RECEIVE_WAITING_INFO_RATE=0", f"RESULT_RUN_INFO_FILE={os.devnull}")
+        two_roads(write, "0,1,0,0,0,0,0", station=True, shared_approach=True)
+        write("fixedGenerateTable", "1000,0,10,8-1,0")
+        write("csList", "19,2,60,ALLOW,0,0", "6,2,60,ALLOW,0,0")
+        write("vehicleRoutingPrefRank", "1,1")
+        evidence = execute(driver, folder, "COST", "paths", 1, share=share)
+        decision, = read_rows(folder / "decisions.csv")
+        assert (int(decision["reused_expansions"]) > 0) == share
+        stations = {row["id"]: row for row in read_rows(folder / "candidates.csv")}
+        runs.append((stations, evidence))
+    assert runs[0] == runs[1]
+    fast, slow = stations["000006"], stations["000019"]
+    assert fast["status"] == "feasible" and "000002|000004|000005|000003" in fast["path"]
+    assert slow["status"] == "feasible" and slow["alternative"] == "found"
+    assert "000002|000003|000006|000019" in slow["path"]
+    assert stations["000010"]["status"] == "battery_infeasible"
+
+
 def benchmark(args, output):
+    branched_arrivals(args.driver, output)
+    battery_arrivals(args.driver, output)
     summary = []
     for count in (1, 10, 100):
         for strategy in STRATEGIES:
@@ -161,7 +238,8 @@ def benchmark(args, output):
                                     min(samples), statistics.median(samples),
                                     samples[math.ceil(.95 * len(samples))-1], max(samples),
                                     statistics.median(int(d["logging_ns"]) for d in decisions),
-                                    decisions[-1]["peak_rss_kib"]])
+                                    decisions[-1]["peak_rss_kib"], decisions[0]["queue_pops"],
+                                    decisions[0]["reused_expansions"], decisions[0]["expansion_requests"]])
                 assert recorded["costs"] == recorded["paths"], label
                 cache = off[3]
                 assert cache, label
@@ -172,7 +250,7 @@ def benchmark(args, output):
         table.writerow(("stations", "strategy", "warm", "mode", "repeats", "generation_hits",
                         "searches", "trials", "legs", "cache_hits", "expansions", "link_costs",
                         "generation_ns", "min_ns", "median_ns", "p95_ns", "max_ns", "median_logging_ns",
-                        "peak_rss_kib"))
+                        "peak_rss_kib", "queue_pops", "reused_expansions", "expansion_requests"))
         table.writerows(summary)
 
     unavailable = output / "unavailable"

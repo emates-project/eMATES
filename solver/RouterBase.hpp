@@ -27,6 +27,7 @@ class RouterManager;
 class RoutingLink;
 class Section;
 class RoutingRecorder;
+class TrialArrivalBatch;
 class VehicleGlobalRoute;
 
 //######################################################################
@@ -268,7 +269,8 @@ public:
         std::vector<double>& costs, double travelledMetres = 0,
         const Intersection* chargingStop = nullptr,
         std::vector<unsigned int>* passes = nullptr,
-        std::vector<double>* passCosts = nullptr, TrialDraws* draws = nullptr);
+        std::vector<double>* passCosts = nullptr, TrialDraws* draws = nullptr,
+        TrialArrivalBatch* arrivals = nullptr);
 
     //==================================================================
 protected:
@@ -278,7 +280,7 @@ protected:
         std::vector<double>* trialCosts, double travelledMetres = 0,
         const Intersection* chargingStop = nullptr,
         std::vector<unsigned int>* passes = nullptr,
-        std::vector<double>* passCosts = nullptr);
+        std::vector<double>* passCosts = nullptr, TrialArrivalBatch* arrivals = nullptr);
 
     // 停止線までの単路費用と、交差点を通過するリンクの費用 [cost]。
     // Section to the stop line and link through the junction [cost].
@@ -436,6 +438,10 @@ protected:
      * @~english  Set of goal nodes of routing
      */
     std::vector<const RoutingNode*> _goalNodes;
+
+    // 最初のCSへの探索中だけ有効。充電後と代替経路では共有しない。
+    // Only the inbound first leg participates, never onward or alternative legs.
+    TrialArrivalBatch* _arrivalBatch = nullptr;
 
 private:
     // 進入単路の棄却と中間確率の抽選を階層間で共有する．

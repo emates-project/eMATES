@@ -16,6 +16,9 @@ namespace cs_benchmark
         std::uint64_t legs = 0;
         std::uint64_t hits = 0;
         std::uint64_t expansions = 0;
+        std::uint64_t pops = 0;
+        std::uint64_t reused = 0;
+        bool shareArrivals = true;
         std::uint64_t linkCosts = 0;
         std::uint64_t loggingNs = 0;
         double tariff = 0;

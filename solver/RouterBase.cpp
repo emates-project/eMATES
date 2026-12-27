@@ -6,6 +6,7 @@
  * @file RouterBase.cpp
  */
 #include "RouterBase.hpp"
+#include "TrialArrivalBatch.hpp"
 #ifdef EMATES_CS_BENCHMARK
 #include "test/cs_benchmark.hpp"
 #endif
@@ -210,7 +211,7 @@ Route RouterBase::searchTrial(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates, vector<double>& costs, double travelledMetres,
     const Intersection* chargingStop, vector<unsigned int>* passes, vector<double>* passCosts,
-    TrialDraws* draws)
+    TrialDraws* draws, TrialArrivalBatch* arrivals)
 {
     _trialDraws = draws;
     costs.clear();
@@ -222,14 +223,15 @@ Route RouterBase::searchTrial(
     {
         passCosts->clear();
     }
-    return _searchGates(from, next, gates, &costs, travelledMetres, chargingStop, passes, passCosts);
+    return _searchGates(from, next, gates, &costs, travelledMetres, chargingStop,
+                        passes, passCosts, arrivals);
 }
 
 Route RouterBase::_searchGates(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates, vector<double>* trialCosts,
     double travelledMetres, const Intersection* chargingStop, vector<unsigned int>* passes,
-    vector<double>* passCosts)
+    vector<double>* passCosts, TrialArrivalBatch* arrivals)
 {
 #ifdef EMATES_CS_BENCHMARK
     if (auto* counters = cs_benchmark::counters)
@@ -387,11 +389,22 @@ Route RouterBase::_searchGates(
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 経路探索の実行
         // Process routing
-        vector<RoutingNode*> results;
+        // 候補ごとに到着経路を保持する。末尾の単路が進入方向を表す。
+        // Retain each inbound path with its final directed approach.
+        _arrivalBatch = i == 0 && !_recorder && !_leavingChargingStop
+            && goalIntersection == chargingStop ? arrivals : nullptr;
+        auto* arrival = _arrivalBatch ? &_arrivalBatch->stations[goalIntersection] : nullptr;
+        vector<RoutingNode*> local;
+        auto& results = arrival ? arrival->nodes : local;
 #ifdef EMATES_CS_BENCHMARK
         if (cs_benchmark::counters) ++cs_benchmark::counters->legs;
 #endif
         double gateCost = _search(results);
+        _arrivalBatch = nullptr;
+        if (arrival)
+        {
+            arrival->cost = results.empty() ? DBL_MAX : route.cost() + (gateCost - overlap);
+        }
 
         // 探索に失敗した場合
         // The case that routing failed
@@ -623,6 +636,13 @@ bool RouterBase::_passesTraversalChecks(
 
     const double probability = min(
         node->probability(*_vehicleType), link->probability(*_vehicleType));
+
+    // 確率的な展開を次の候補に持ち越さない。
+    // A stochastic expansion must be evaluated anew for every target.
+    if (_arrivalBatch && probability != 1.0 && probability != 0.0)
+    {
+        _arrivalBatch->deterministic = false;
+    }
 
     // 同じ進入単路で再抽選せず，転向を含む最小確率を同じ乱数で判定する．
     // Check the turn against the same draw used for the approach.

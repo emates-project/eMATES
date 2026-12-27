@@ -6,6 +6,7 @@
  * @file RouterAStar.cpp
  */
 #include "RouterAStar.hpp"
+#include "TrialArrivalBatch.hpp"
 #ifdef EMATES_CS_BENCHMARK
 #include "test/cs_benchmark.hpp"
 #endif
@@ -123,6 +124,9 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     while (NodeStatus* presentNode = nodeQueue.pop())
     {
+#ifdef EMATES_CS_BENCHMARK
+        if (cs_benchmark::counters) ++cs_benchmark::counters->pops;
+#endif
         //--------------------------------------------------------------
         /*
          * 到達できたコスト最小のゴールを暫定のゴールとする
@@ -130,7 +134,12 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
          * The lowest-cost goal that has been reached is regarded as the
          * provisional goal.
          */
-        if (_improvesGoal(presentNode, best))
+        // 最下層のノードとゴール集合は同じ探索網のポインタを使う。
+        // Both lowestNode() and the goal set refer to the same rank-zero network.
+        const auto* node = presentNode->routingNode();
+        const bool common = _arrivalBatch && node->networkRank() <= 1
+            && find(_goalNodes.begin(), _goalNodes.end(), node->lowestNode()) == _goalNodes.end();
+        if (!common && _improvesGoal(presentNode, best))
         {
             goal = presentNode;
         }
@@ -142,6 +151,52 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
             continue;
         }
 
+        // ゴールごとにヒューリスティック、キュー、支配判定を維持する。
+        // Preserve target-specific heuristics, queue order and dominance.
+        auto visit = [&](const TrialArrivalBatch::Successor& step) {
+            const double estimate = _calcEstimatedDistance(step.distance, step.next);
+            const double cost = _calcEstimatedCost(step.cost, step.next, step.link);
+            _visitNode(step.next, step.link, presentNode->id(), step.distance,
+                       estimate, step.cost, cost, nodeQueue);
+        };
+        TrialArrivalBatch::Expansion* recording = nullptr;
+        // 同じ進入方向、確定費用、走行距離の展開のみ再利用する。
+        // Only identical directed states with the same g and distance may share.
+        if (common)
+        {
+            auto& expanded = _arrivalBatch->expanded;
+            auto found = expanded.find(node);
+            if (found != expanded.end())
+            {
+                const auto& prior = found->second;
+                if (prior.cost == presentNode->cost() && prior.distance == presentNode->distance())
+                {
+                    // 上位層では確率0/1でも抽選する。後続の乱数列を保存する。
+                    // Higher ranks sample even at p=0/1. Preserve later draws.
+                    for (auto i = prior.draws; i > 0; --i) _rng->uniform();
+                    for (const auto& step : prior.successors)
+                    {
+                        if (!goal || step.cost <= best) visit(step);
+                    }
+#ifdef EMATES_CS_BENCHMARK
+                    if (cs_benchmark::counters) ++cs_benchmark::counters->reused;
+#endif
+                    presentNode->setLabel(Label::SCANNED);
+                    continue;
+                }
+            }
+            else if (!goal)
+            {
+                // 枝刈り前の完全な後続集合だけを記録する。
+                // Record only complete expansions before goal pruning starts.
+                recording = &expanded[node];
+                recording->cost = presentNode->cost();
+                recording->distance = presentNode->distance();
+                recording->draws = _rng->numCalled();
+                _arrivalBatch->deterministic = true;
+            }
+        }
+
         //--------------------------------------------------------------
         // 先頭要素を始点とするリンクを辿る
         // Follow a link starting from the head element
@@ -151,6 +206,12 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
         for (auto itr : presentNode->routingNode()->outLinks())
         {
             const RoutingLink* link = itr;
+            // 集約リンク内のゴールは階層降下条件を変える。
+            // A goal inside an aggregate changes downward expansion.
+            if (recording && link->isAggregatedLink())
+            {
+                _arrivalBatch->deterministic = false;
+            }
 
             //..........................................................
             // downwardLink
@@ -188,17 +249,16 @@ double RouterAStar::_search(vector<RoutingNode*>& result_nodes)
             {
                 continue;
             }
-            NodeStatus* nextNode         = _snodes[link->endNode()->id()];
-            double      nextNodeDistance = _calcDistance(presentNode, link);
-            double      nextNodeEstimatedDistance
-                = _calcEstimatedDistance(nextNodeDistance, nextNode);
-            double nextNodeEstimatedCost
-                = _calcEstimatedCost(nextNodeCost, nextNode, link);
-
-            _visitNode(
-                nextNode, link, presentNode->id(), nextNodeDistance,
-                nextNodeEstimatedDistance, nextNodeCost, nextNodeEstimatedCost,
-                nodeQueue);
+            const TrialArrivalBatch::Successor step {
+                link, _snodes[link->endNode()->id()], nextNodeCost,
+                _calcDistance(presentNode, link)};
+            if (recording) recording->successors.push_back(step);
+            visit(step);
+        }
+        if (recording)
+        {
+            recording->draws = _rng->numCalled() - recording->draws;
+            if (!_arrivalBatch->deterministic) _arrivalBatch->expanded.erase(node);
         }
 
         //--------------------------------------------------------------

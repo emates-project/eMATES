@@ -8,6 +8,7 @@
 #include "RoadMap.hpp"
 #include "Section.hpp"
 #include "VehicleEV.hpp"
+#include "TrialArrivalBatch.hpp"
 #ifdef EMATES_CS_BENCHMARK
 #include "test/cs_benchmark.hpp"
 #endif
@@ -280,7 +281,7 @@ bool VehicleEV::canKeepChargingRoute(
 //======================================================================
 VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
-    const Intersection* front, const Intersection* target)
+    const Intersection* front, const Intersection* target, TrialArrivalBatch* arrivals)
 {
     ChargingRouteTrial result;
     if (!target || !rear || !front || _preferredNetworkRank <= 0
@@ -311,7 +312,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
         ? _location.distanceFromInflowBorder() : 0;
     RouterBase::TrialDraws draws;
     const Route route = router->searchTrial(
-        rear, front, gates, costs, travelled, target, &passes, &passCosts, &draws);
+        rear, front, gates, costs, travelled, target, &passes, &passCosts, &draws, arrivals);
     const auto& path = route.intersections();
     // 探索器が理由を示さない失敗は、規制や電欠と断定しない。
     // No detailed diagnosis is available for a generic search failure.
@@ -471,9 +472,19 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     using Scope = ChargingRouteTrial::Alternatives;
     bool energyOnly = true;
     best.status = Status::Unavailable;
+    // 同一車両・時点・重み・進入単路の候補間でのみ共有する。
+    // Same vehicle, instant, weights and incoming section for this decision only.
+    TrialArrivalBatch arrivals;
+    bool share = stations.size() > 1 && _preferredNetworkRank == 1
+        && callback != &VehicleEV::evalByRandom;
+#ifdef EMATES_CS_BENCHMARK
+    if (cs_benchmark::counters && !cs_benchmark::counters->shareArrivals) share = false;
+#endif
     for (const auto* cs : candidates)
     {
-        const auto trial = _trialChargingRoute(router, samples, rear, front, cs);
+        const auto trial = _trialChargingRoute(
+            router, samples, rear, front, cs,
+            share && cs != _globalRoute.goal() ? &arrivals : nullptr);
         CSCost costs(MAX_COST);
         if (!trial.valid())
         {
