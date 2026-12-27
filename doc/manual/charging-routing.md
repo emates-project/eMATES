@@ -114,9 +114,9 @@ CS選択では、直行・急速CS経由の各案について、現在位置か�
 
 Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` for a 2% reserve. The default is `0` and the allowed range is 0–1. Equality at a positive reserve is feasible. Zero energy means depletion. The search trigger and scoring weights are unchanged.
 
-単路の旅行時間実績（未観測時は制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と80%までの給電時間を見込み、出発後の経路を確認します。
+単路の旅行時間実績（未観測時は進入予定時刻の制限速度）、勾配、車両諸元、補機電力から等速走行時の消費を見積もります。将来の発進・停止や渋滞の変化により、実際の消費は予測と異なります。選択したCSに到達できる場合だけ、待ち時間と80%までの給電時間を見込み、出発後の経路を確認します。
 
-The forecast uses steady motion, observed section travel time or the speed limit, grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
+The forecast uses steady motion, observed section travel time (or the speed limit at projected entry for an unobserved section), grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and charging to 80% before evaluating the onward route.
 
 急速CSの出庫直前に、実際の充電後残量と出庫時刻で残りの経路を再評価します。最初の単路は全長を走るものとし、入庫前の走行距離を差し引きません。元の経路が使えない場合は、出庫方向と残りの必須経由地を保って終点までの代替経路を探します。利用できる経路がない場合は、下記の失敗時の処理を適用します。
 

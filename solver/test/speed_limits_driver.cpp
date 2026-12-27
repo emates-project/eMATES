@@ -33,8 +33,8 @@ namespace
     public:
         bool check(std::istream& input)
         {
-            // Query all entry times before advancing the clock. Off-step times
-            // and times beyond the test horizon only exercise the EV forecast.
+            // Query entry times before advancing the clock. Only off-step
+            // times are exclusive to the EV forecast.
             std::multimap<ulint, Check> live;
             auto& clock = getTimeManager();
             std::string row;
@@ -58,7 +58,7 @@ namespace
                     std::cerr << "Initial speed forecast mismatch: " << row << '\n';
                     return false;
                 }
-                if (at <= getGVManager().getMaxTime() && at % clock.unit() == 0)
+                if (at % clock.unit() == 0)
                 {
                     live.emplace(at, q);
                 }
@@ -67,6 +67,13 @@ namespace
             {
                 const auto at = item.first;
                 const auto& q = item.second;
+                // Beyond the continuous test horizon, skip idle time on
+                // the empty, unsignalized network. Run each boundary step
+                // normally so the scheduler updates lanes and routing costs.
+                if (at > getGVManager().getMaxTime() && at > clock.time())
+                {
+                    clock.setTime(at - clock.unit());
+                }
                 if ((at > clock.time() && !_simulator->run(at)) || clock.time() != at
                     || !matches(q))
                 {

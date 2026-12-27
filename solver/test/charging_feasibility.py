@@ -197,6 +197,11 @@ class ChargingFeasibilityTest(ChargingCase):
         # Both plans feasible and tied. Preserve the original order.
         self.check_trip(goal_x=2100, weights="0,0,0,0,0,0,0,0")
 
+    def test_restriction_expires_before_projected_entry(self):
+        # The onward road is empty. Its current 3 km/h fallback must not
+        # cap the forecast after expiry and wrongly rule out the station.
+        self.check_trip(limits=("0,150000,3,10,3",))
+
     def test_all_plans_infeasible(self):
         # Even an 80% departure from station 19 cannot cover the last 4 km.
         self.check_trip(goal_x=6000, infeasible=True)

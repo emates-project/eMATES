@@ -17,9 +17,13 @@
 #include "../SpeedLimitItem.hpp"
 #include "../TimeManager.hpp"
 #include "../VehicleType.hpp"
+#include <array>
 #include <cassert>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -29,6 +33,63 @@
 using namespace std;
 using namespace amu::converter;
 using namespace amu::string_operator;
+
+namespace
+{
+struct SpeedPeriod
+{
+    ulint begin;
+    ulint end; // 旧3列形式のみ終了なし (0) / 0 only for unbounded legacy rows
+    double kmh;
+};
+
+bool readTimeMs(const string& field, ulint& time)
+{
+    if (field.find_first_not_of("0123456789") != string::npos) return false;
+    istringstream input(field);
+    return (input >> time) && input.eof();
+}
+
+// 方向ごとに実効速度の変化点を求め、実走と経路予測で共有する。
+// Resolve the effective changes once per direction for both driving and forecasts.
+void scheduleLimits(Section* section, bool up, const vector<SpeedPeriod>& periods)
+{
+    map<ulint, vector<const SpeedPeriod*>> boundaries;
+    for (const auto& period : periods)
+    {
+        boundaries[period.begin].push_back(&period);
+        if (period.end) boundaries[period.end]; // 終了のみの境界 / expiry only
+    }
+
+    // 開始順、同時なら入力順に積む。上の規制が終わるまで隠れた失効行も除く。
+    // Push in start order, then file order. Pop expired rows as they resurface.
+    vector<const SpeedPeriod*> active;
+    const double fallback = section->speedLimit(up);
+    double previous = fallback;
+    for (const auto& boundary : boundaries)
+    {
+        const ulint at = boundary.first;
+        active.insert(active.end(), boundary.second.begin(), boundary.second.end());
+        while (!active.empty() && active.back()->end && active.back()->end <= at)
+        {
+            active.pop_back();
+        }
+        const double limit = active.empty() ? fallback : active.back()->kmh;
+        if (limit == previous) continue;
+        previous = limit;
+        if (at == 0)
+        {
+            section->setSpeedLimit(up, limit);
+        }
+        else
+        {
+            auto* item = new SpeedLimitItem(at, section, up, limit);
+            section->addSpeedLimitItem(item);
+            AppMates::getScheduleManager().addEnvironmentItem(at, item);
+        }
+    }
+}
+}
 
 //==============================================================================
 bool SectionPropertyReader::setSpeedLimit()
@@ -51,87 +112,62 @@ bool SectionPropertyReader::setSpeedLimit()
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    map<Section*, array<vector<SpeedPeriod>, 2>> periods;
+    string line;
+    size_t lineNumber = 0;
+    while (getline(fin, line))
     {
-        string         line;
+        ++lineNumber;
+        getAdjustString(&line);
+        if (line.empty()) continue;
+
         vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
+        getTokens(&tokens, line, ',');
+        if (tokens.size() != 3 && tokens.size() != 5)
         {
-            break;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        /*
-         * 後方互換性の確保
-         *   旧フォーマットでは，第1カラム(開始時刻)および第2カラム
-         *   (終了時刻)が不足するので補完する．
-         *
-         * Ensuring backward compatibility
-         *   In the old format, the 1st (start time) and 2nd (end time)
-         *   colums are missing, so they are supplemented.
-         */
-        if (tokens.size() == 3)
-        {
-            tokens.resize(5);
-            for (int i = 4; i >= 2; i--)
-            {
-                tokens[i] = tokens[i - 2];
-            }
-            tokens[0] = "0";
-            tokens[1] = "86400000";
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != 5)
-        {
-            cerr << "WARNING: invalid speed limit file format - " << line
-                 << endl;
+            cerr << "WARNING: " << fname << ":" << lineNumber
+                 << ": invalid speed limit file format - " << line << endl;
             continue;
         }
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        ulint  beginTime    = atoi(tokens[0].c_str());
-        ulint  endTime      = atoi(tokens[1].c_str());
-        string beginInterId = formatId(tokens[2], NUM_FIGURE_FOR_INTERSECTION);
-        string endInterId   = formatId(tokens[3], NUM_FIGURE_FOR_INTERSECTION);
-        double limit        = stod(tokens[4]);
+        SpeedPeriod period = {};
+        const size_t offset = tokens.size() - 3;
+        if (offset && (!readTimeMs(tokens[0], period.begin)
+                       || !readTimeMs(tokens[1], period.end)
+                       || period.end <= period.begin))
+        {
+            cerr << "ERROR: " << fname << ":" << lineNumber
+                 << ": invalid speed limit interval, expected 0 <= begin < end in ms - "
+                 << line << endl;
+            exit(EXIT_FAILURE);
+        }
+        istringstream speed(tokens.back());
+        if (!(speed >> period.kmh) || !speed.eof() || !isfinite(period.kmh)
+            || period.kmh < 0)
+        {
+            cerr << "ERROR: " << fname << ":" << lineNumber
+                 << ": invalid speed limit (km/h) - " << line << endl;
+            exit(EXIT_FAILURE);
+        }
 
-        bool     isUp;
-        Section* section = _roadMap->section(beginInterId, endInterId, isUp);
+        const string from = formatId(tokens[offset], NUM_FIGURE_FOR_INTERSECTION);
+        const string to = formatId(tokens[offset + 1], NUM_FIGURE_FOR_INTERSECTION);
+        bool isUp;
+        Section* section = _roadMap->section(from, to, isUp);
         if (!section)
         {
-            cerr << "WARNING: read speed limit - "
-                 << "section connecting intersection[" << beginInterId
-                 << "]<->intersection[" << endInterId << "] does not exist."
-                 << endl;
+            cerr << "WARNING: " << fname << ":" << lineNumber
+                 << ": read speed limit - section connecting intersection[" << from
+                 << "]<->intersection[" << to << "] does not exist." << endl;
             continue;
         }
+        periods[section][isUp].push_back(period);
+    }
 
-
-        if (beginTime == 0)
-        {
-            /* 
-             * 開始時刻が0の場合は ScheduleManager に登録せず直接設定する
-             *
-             * If the start time is 0, set it directly without registering it
-             * with ScheduleManager.
-             */
-            section->setSpeedLimit(isUp, limit);
-        }
-        else
-        {
-            SpeedLimitItem* item
-                = new SpeedLimitItem(beginTime, section, isUp, limit);
-            AppMates::getScheduleManager().addEnvironmentItem(beginTime, item);
-            section->addSpeedLimitItem(item);
-
-            // 値のセットはSimulation::timeIncrement()内でおこなう
-            // Set value to section in Simulation::timeIncrement()
-        }
+    for (const auto& entry : periods)
+    {
+        scheduleLimits(entry.first, false, entry.second[0]);
+        scheduleLimits(entry.first, true, entry.second[1]);
     }
     fin.close();
 
