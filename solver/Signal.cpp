@@ -63,6 +63,6 @@ void Signal::print(ostream& out) const
 
     for (auto itr : _cycles)
     {
-        itr->print(cout);
+        itr->print(out);
     }
 }

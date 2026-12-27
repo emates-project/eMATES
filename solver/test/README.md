@@ -4,6 +4,12 @@
 
 Run from the repository root. Build the C++ unit tests explicitly. The simulation tests use the Python 3 standard library.
 
+### 出力先の検証 / Output streams
+
+ビルド先で `ctest -L output --output-on-failure` を実行する。`routing-link-output` は初期リンクとランク1の集約リンクについて、指定先と標準出力を個別に検査する。`routing-link-diagnostic` は交差点未設定時の終了値と標準エラーを子プロセスで検査する。`settings-signal-output` は設定一覧と信号の各周期が指定先に届くことを確認する。
+
+Run `ctest -L output --output-on-failure` in the build directory. `routing-link-output` checks the requested stream and stdout separately for a new link and a rank-1 aggregate. `routing-link-diagnostic` checks a child process’s exit status and stderr when its intersection is missing. `settings-signal-output` verifies the destination of the settings list and every signal cycle.
+
 ### バッチの異常終了と道路網の表示 / Batch failure and road inspection
 
 `batch-status` は終了時刻が計算済み時刻の前・同時・後の各場合を確認する。POSIX 環境では毎回の `init.txt` 読込みを名前付きパイプで同期し、3回の反復のうち1回だけ接続不整合の道路網を与える。初回・途中・最終回のどこで失敗しても、後続の計算を開始しないことを検査する。
