@@ -229,16 +229,6 @@ VehicleEV::BatteryChange VehicleEV::applyDrivingEnergy(double workJ)
     // Apply limits once, after balancing regeneration against accessories.
     const auto change = addBatteryRemain(-_lastDrivingEnergy.demandJ());
     _energyKind = StepEnergy::Kind::Road;
-    // 入庫登録は進入ステップの電池更新に先行する。確定残量で同じ訪問を更新する。
-    // Admission precedes the final road energy update. Record the committed SOC
-    // of that step before the first charging step, including auxiliary loads.
-    if (_waiting && !_visits.empty() && _visits.back().entry == AppMates::getTimeManager().time())
-    {
-        _visits.back().entrySOC = SOC();
-        auto& session = _visits.back().quantity;
-        if (session.plan.enabled)
-            session.confirmedJ = std::max(0.0, session.plan.targetJ - batteryRemain());
-    }
     return change;
 }
 
