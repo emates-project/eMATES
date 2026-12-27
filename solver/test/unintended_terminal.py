@@ -127,11 +127,7 @@ class NaturalBranch(DriverCase):
                     with self.subTest(spacing=spacing, seed=seed, kind=kind):
                         row = self.run_vehicle(kind, seed=seed, spacing=spacing)
                         outcome = (row["actual_exit"], row["status"])
-                        allowed = {("000004", "exited")}
-                        # A future lane-selection fix may also recover these short links.
-                        if spacing < 58 and seed == 1:
-                            allowed.add(("000003", "unintended_exit"))
-                        self.assertIn(outcome, allowed, row)
+                        self.assertEqual(outcome, ("000004", "exited"), row)
                         print(spacing, seed, kind, *outcome)
 
 

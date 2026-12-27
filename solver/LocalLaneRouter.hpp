@@ -34,7 +34,6 @@ public:
         _vehicle     = nullptr;
         _globalRoute = nullptr;
         _localRoute  = nullptr;
-        _desiredLocalRoute.clear();
         clear();
     }
     ~LocalLaneRouter() {}
@@ -62,14 +61,26 @@ public:
     void localReroute(
         const Section* section, const Lane* lane, const double length);
 
+    // 目標到達を代替経路より優先する。列の有無と到達可否を区別する。
+    // A path to a goal lane outranks a usable fallback.
+    enum class RouteMatch { NoPath, Fallback, Reached };
+
+    // 現在車線または直隣から車線変更なしで探索した結果。
+    // Result of searching from the current or an immediately adjacent lane.
+    RouteMatch routeMatch(LanePosition::Type position) const
+    {
+        return _routeMatch[position];
+    }
+
     /**
-     * @~japanese 車線変更を伴わない局所経路が見つかっているかどうか
-     * @~english  Whether a local route was found without lane-change
+     * @~japanese 車線変更なしで使える経路（代替を含む）があるか
+     * @~english  Whether the current lane has a usable path, including a fallback
      */
     bool hasFoundLocalRoute() const
     {
-        return _isRouteConsistentLane[LanePosition::Center];
+        return routeMatch(LanePosition::Center) != RouteMatch::NoPath;
     }
+
 
     /**
      * @~japanese @p lane の次のレーン戻す
@@ -111,15 +122,15 @@ public:
      */
     void clear()
     {
+        _desiredLocalRoute.clear();
         for (unsigned int i = 0; i < 3; i++)
         {
-            _targetLanes[i]              = nullptr;
-            _isRouteConsistentLane[i]    = false;
-            _isRouteConsistentFarLane[i] = false;
-            _numLaneChangeRequired[i]    = 0;
-            _routeIncentives[i]          = 0.0;
-            _speedIncentives[i]          = 0.0;
-            _utilities[i]                = 0.0;
+            _targetLanes[i]           = nullptr;
+            _routeMatch[i]            = RouteMatch::NoPath;
+            _numLaneChangeRequired[i] = 0;
+            _routeIncentives[i]       = 0.0;
+            _speedIncentives[i]       = 0.0;
+            _utilities[i]             = 0.0;
         }
     }
 
@@ -192,36 +203,11 @@ private:
      * If the global route cannot be satisfied with 1 or fewer lane-changes,
      * search further adjacent lanes. 
      */
-    void _searchPeripheralLanes(
+    bool _searchPeripheralLanes(
         const Lane* lane, double distance,
         const Intersection* frontIntersection,
         const Intersection* nextIntersection, std::vector<const Section*>& ways,
         std::vector<const Lane*>& goalLanes);
-
-    /**
-     * @~japanese
-     * @p lane に対し @p direction で指定された方向のレーンを探索する
-     *
-     * @note
-     * _searchPeripheralLanes から呼び出される
-     *
-     * @~english
-     * Search lanes in the direction specified by @p direction for @p lane
-     *
-     * @note
-     * Called from _searchPeripheralLanes.
-     */
-    void _searchSideLanes(
-        LanePosition::Type direction, const Lane* lane, double distance,
-        const Intersection* frontIntersection,
-        const Intersection* nextIntersection, std::vector<const Section*>& ways,
-        std::vector<const Lane*>& goalLanes);
-
-    /**
-     * @~japanese 必要な車線変更の回数を求める
-     * @~english  Find the number of lane-changes required
-     */
-    void _calcNumLaneChangeRequired();
 
     /**
      * @~japanese 車線 @p lane の効用を求める
@@ -286,7 +272,7 @@ private:
      * Search for a local route without lane-changes based on lane
      * connection, and store the search result in @p result_lanes
      */
-    bool _getLocalLaneRoute(
+    RouteMatch _getLocalLaneRoute(
         const Lane* startLane, const Intersection* frontIntersection,
         const Intersection* nextIntersection, std::vector<const Section*>& ways,
         std::vector<const Lane*>& goalLanes,
@@ -386,27 +372,10 @@ private:
     const Lane* _targetLanes[3];
 
     /**
-     * @~japanese 1回以下の車線変更で大域的経路を満足するか
-     * @~english  Global route can be satisfied by 1 or less lane-change
+     * @~japanese 現在車線および直隣からの探索結果
+     * @~english  Search results for the current and immediately adjacent lanes
      */
-    bool _isRouteConsistentLane[3];
-
-    /**
-     * @~japanese
-     * その方向への2回以上の車線変更で大域的経路を満足するか
-     *
-     * @note
-     * _isRouteConsistentFarLane[LanePosition::Center] はダミー．
-     * LanePosition::Type をインデックスとして扱うために配列化．
-     * 
-     * @~english
-     *  Global route can be satisfied by 2 or more lane-changes
-     *
-     * @note
-     * _isRouteConsistentFarLane[LanePosition::Center] is dummy. Arrayed
-     * to treat LanePosition::Type as an index.
-     */
-    bool _isRouteConsistentFarLane[3];
+    RouteMatch _routeMatch[3];
 
     /**
      * @~japanese
