@@ -9,6 +9,7 @@
 #include "ChargingVisit.hpp"
 #include "ChargingChoices.hpp"
 #include <random>
+#include "CSWaitInformation.hpp"
 #include "EVDrivetrain.hpp"
 #include "VehicleEVAuxiliary.hpp"
 #include <vector>
@@ -311,7 +312,8 @@ public:
         const Intersection* approach {nullptr};
         double arrivalMs {0}, arrivalJ {0};
         double departureMs {0}, departureJ {0};
-        double serviceSeconds {0}, waitSeconds {0};
+        double serviceSeconds {0};
+        CSWaitInformation wait {CSWaitInformation::Status::NoObservation, 0, 0, 0};
     };
     Visit visit;
     bool roadFound {false};

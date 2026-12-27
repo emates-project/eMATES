@@ -28,6 +28,29 @@ The reader skips old five-field rows and count headers. With no valid rows, each
 
 Both `CS_SEARCH_STRATEGY_RECV_INFO` and `CS_SEARCH_STRATEGY_ORDINAL` in `init.txt` default to `WAITING_SUM_COST`. Waiting therefore counts even with `RECEIVE_WAITING_INFO_RATE=0`. Cost strategies sum weighted components and include passage costs in the road term.
 
+### 待ち時間の観測と配信 / Observing and delivering queue estimates
+
+既定の `FLAG_DELAYED_CS_WAIT_INFO=false` では、受信資格にかかわらず直近の待ち時間を参照します。急速 CS の情報が遅れる実験では、次の例のように `init.txt` に[設定](settings.md)を追加します。
+
+With the default `FLAG_DELAYED_CS_WAIT_INFO=false`, all EVs use the current published wait regardless of eligibility. For delayed information about fast stations, add [settings](settings.md) like these to `init.txt`.
+
+```text
+FLAG_DELAYED_CS_WAIT_INFO=true
+RECEIVE_WAITING_INFO_RATE=0.5
+CS_WAIT_OBSERVATION_INTERVAL_MS=60000
+CS_WAIT_DELIVERY_DELAY_MS=30000
+CS_WAIT_MAX_AGE_MS=120000
+CS_WAIT_FALLBACK_SECONDS=5
+```
+
+観測は時刻 0 を基準に各周期の最初の計算刻みで行います。判断時刻までに配信された最新の値を使います。例えば有効な前回値が 10 秒で、60 秒時点に 120 秒を観測した場合、受信車の評価は 89 秒に 10 秒、90 秒に 120 秒です。観測からの経過時間が有効期間を超えたら期限切れです。観測周期・遅延・有効期間は 0〜4,294,967,295 の整数 [ms]、代替待ち時間は有限の非負値 [秒] です。
+
+Observations use the first simulation step of each period measured from time zero. Each decision uses the most recent report delivered by then. If the previous 10 s report is still valid and the station observes 120 s at time 60 s, an eligible EV uses 10 s at 89 s and 120 s at 90 s. A report expires when its age since observation exceeds the configured limit. Period, delay and maximum age are integer milliseconds from 0 to 4,294,967,295. The fallback is finite and nonnegative in seconds.
+
+受信対象外、未観測、初回配信前、期限切れ、給電休止中に観測した待ち時間には代替値を使います。判断時点で利用できる情報だけを、待ち費用と充電後の走行予測に共通して用います。走行中に届く予定の情報は参照しません。実際の入庫、充電器の割当、休止中の施設の除外には施設の現況を使います。
+
+An ineligible EV uses the fallback. It also applies before the first observation or delivery, after expiry, or when the reported estimate was unavailable. Wait costs and onward forecasts use the same information available at the decision instant. Reports due en route are excluded. Actual admission, port assignment and exclusion of offline sites still use physical station state.
+
 | 戦略 / Strategy | 比較対象 / Comparison |
 | --- | --- |
 | `RANDOM` | 候補から抽選 / Random draw |

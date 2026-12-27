@@ -184,11 +184,15 @@ EVRouteForecast::Status EVRouteForecast::advance(
             const double targetJ = _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
             const double seconds = CSNodeBase::chargingDurationSeconds(
                 capacity, budget.remainingJ, targetJ, _station->batteryPowerKW());
-            const double wait = _station->estimatedWaitingTime();
+            // 到着予測時刻に未配信の情報を先読みしない。
+            // Query at the decision instant, never at the projected arrival.
+            const auto report = _station->waitingInformation(
+                _ev.canReceiveWaitingInfo(), AppMates::getTimeManager().time());
+            const double wait = report.seconds;
             if (visit)
             {
                 visit->serviceSeconds = seconds;
-                visit->waitSeconds = wait;
+                visit->wait = report;
                 visit->departureMs += (seconds + wait) * 1000.0;
                 visit->departureJ = std::max(budget.remainingJ, targetJ);
             }

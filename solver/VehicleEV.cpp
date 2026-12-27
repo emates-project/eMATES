@@ -838,7 +838,9 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
         ? visit->serviceSeconds : cs->chargingTimeForRouting(this);
     if (strategy == CostStrategy::WAITING_SUM_COST)
     {
-        cost.waiting = visit ? visit->waitSeconds : cs->estimatedWaitingTime();
+        const auto report = visit ? visit->wait : cs->waitingInformation(
+            canReceiveWaitingInfo(), AppMates::getTimeManager().time());
+        cost.waiting = report.seconds;
     }
     if (!std::isfinite(cost.chargeSeconds) || !std::isfinite(cost.waiting))
     {

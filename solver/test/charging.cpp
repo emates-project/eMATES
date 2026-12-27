@@ -445,6 +445,86 @@ namespace
         checkWait(check, station, 60, "after promotion");
     }
 
+    void delayedInformation(Checks& check)
+    {
+        using Status = CSWaitInformation::Status;
+        using Strategy = EV::CostStrategy;
+        auto& gv = AppMates::getGVManager();
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.time();
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", true);
+        gv.resetNumeric("CS_WAIT_OBSERVATION_INTERVAL_MS", 60000);
+        gv.resetNumeric("CS_WAIT_DELIVERY_DELAY_MS", 30000);
+        gv.resetNumeric("CS_WAIT_MAX_AGE_MS", 89000);
+        gv.resetNumeric("CS_WAIT_FALLBACK_SECONDS", 5);
+        CSNodeFast station("000019", "1111", nullptr);
+        configure(station, 1, 60);
+        struct Tester : EV
+        {
+            void receive(bool value) { _canReceiveWaitingInfo = value; }
+        };
+        Tester receiver, ordinary;
+        receiver.receive(true);
+        ordinary.receive(false);
+        for (EV* ev : {&receiver, &ordinary})
+        {
+            ev->prepare(station, 50, 39);
+            ev->setRoutingParams({0, 1, 0, 0, 0, 1, 0, 2});
+        }
+        auto verify = [&](ulint time, Status status, double seconds) {
+            clock.setTime(time);
+            const auto report = station.waitingInformation(true, time);
+            check.expect(report.status == status, "delivery state");
+            const auto cost = receiver.cost(20, station, Strategy::WAITING_SUM_COST);
+            check.near(cost.waiting, seconds, "received or fallback wait [s]");
+            check.near(cost.total(), 20 + 60 + 2 * seconds, "weighted waiting cost");
+            const auto other = station.waitingInformation(false, time);
+            check.expect(other.status == Status::Uninformed && other.deliveryMs == 0
+                         && other.observationMs == 0, "no report for uninformed EV");
+            check.near(ordinary.cost(20, station, Strategy::WAITING_SUM_COST).total(), 90,
+                       "uninformed EV uses fallback");
+            check.near(receiver.cost(20, station, Strategy::SUM_COST).total(), 80,
+                       "SUM_COST excludes wait");
+        };
+        verify(0, Status::NoObservation, 5);
+        EV occupant;
+        occupant.prepare(station, 50, 40 - 10.0 / 60);
+        station.addEV(&occupant);
+        station.renewEstimatedWaitingTime();
+        verify(29999, Status::Pending, 5);
+        verify(30000, Status::Delivered, 10);
+        occupant.addBatteryRemain(-110 * 60000.0);
+        clock.setTime(59000);
+        station.renewEstimatedWaitingTime();
+        check.near(station.estimatedWaitingTime(), 120, "physical queue refreshed between samples");
+        clock.setTime(60000);
+        station.renewEstimatedWaitingTime();
+        verify(89000, Status::Delivered, 10);
+        verify(89001, Status::Expired, 5);
+        verify(90000, Status::Delivered, 120);
+        const auto delivered = station.waitingInformation(true, 90000);
+        check.expect(delivered.observationMs == 60000 && delivered.deliveryMs == 90000,
+                     "observation and delivery timestamps");
+        // A valid old report cannot reopen a physically disabled station.
+        clock.setTime(120000);
+        station.setOutPower(0);
+        station.renewEstimatedWaitingTime();
+        check.near(receiver.cost(20, station, Strategy::WAITING_SUM_COST).total(), EV::MAX_COST,
+                   "live admission restriction wins");
+        station.setOutPower(60);
+        verify(150000, Status::Unavailable, 5);
+        clock.setTime(0);
+        station.renewEstimatedWaitingTime();
+        verify(0, Status::Pending, 5);
+        station.removeEV(&occupant);
+        clock.setTime(original);
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
+        gv.resetNumeric("CS_WAIT_OBSERVATION_INTERVAL_MS", 0);
+        gv.resetNumeric("CS_WAIT_DELIVERY_DELAY_MS", 0);
+        gv.resetNumeric("CS_WAIT_MAX_AGE_MS", 0);
+        gv.resetNumeric("CS_WAIT_FALLBACK_SECONDS", 0);
+    }
+
     void routingProfiles(Checks& check)
     {
         std::vector<std::string> row {"0", "1", "0", "0", "0", "0.5", "0"};
@@ -686,6 +766,7 @@ int main()
     fastWaiting(check);
     waitAvailability(check);
     publishedWait(check);
+    delayedInformation(check);
     routingProfiles(check);
     stationCosts(check);
     stationFinalists(check);

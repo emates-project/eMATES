@@ -7,9 +7,11 @@
 #include "AppMates.hpp"
 #include "VehicleEV.hpp"
 #include "GVManager.hpp"
+#include "TimeManager.hpp"
 #include "Charger.hpp"
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <string>
@@ -17,6 +19,55 @@
 
 using std::vector;
 using std::string;
+
+// 未配信の観測値と直近の配信済み観測値だけを保持する。
+// Retain pending observations and only the most recently delivered report.
+class CSWaitFeed
+{
+    using Status = CSWaitInformation::Status;
+    using Millis = std::uint64_t;
+    const Millis _period, _delay, _age;
+    const double _fallback;
+    std::deque<CSWaitInformation> _reports;
+
+public:
+    explicit CSWaitFeed(const GVManager& gv)
+        : _period(gv.getNumeric("CS_WAIT_OBSERVATION_INTERVAL_MS")),
+          _delay(gv.getNumeric("CS_WAIT_DELIVERY_DELAY_MS")),
+          _age(gv.getNumeric("CS_WAIT_MAX_AGE_MS")),
+          _fallback(gv.getNumeric("CS_WAIT_FALLBACK_SECONDS")) {}
+
+    void publish(Millis now, double seconds)
+    {
+        if (!_reports.empty() && now < _reports.back().observationMs) _reports.clear();
+        while (_reports.size() > 1 && _reports[1].deliveryMs <= now) _reports.pop_front();
+        if (!_reports.empty())
+        {
+            const auto last = _reports.back().observationMs;
+            if (now == last) _reports.pop_back();
+            else if (_period && now / _period == last / _period) return;
+        }
+        // 配信時刻の加算はシミュレーション時計より広い型で行う。
+        // Widen before addition so a long delay cannot wrap around the simulation clock.
+        _reports.push_back({Status::Delivered, seconds, now, now + _delay});
+        while (_reports.size() > 1 && _reports[1].deliveryMs <= now) _reports.pop_front();
+    }
+
+    CSWaitInformation read(bool eligible, Millis now) const
+    {
+        if (!eligible) return {Status::Uninformed, _fallback, 0, 0};
+        if (_reports.empty()) return {Status::NoObservation, _fallback, 0, 0};
+        const auto next = std::upper_bound(_reports.begin(), _reports.end(), now,
+            [](Millis t, const CSWaitInformation& report) { return t < report.deliveryMs; });
+        if (next == _reports.begin()) return {Status::Pending, _fallback, 0, 0};
+        auto report = *std::prev(next);
+        if (_age && now - report.observationMs > _age) report.status = Status::Expired;
+        else if (!std::isfinite(report.seconds)) report.status = Status::Unavailable;
+        else return report;
+        report.seconds = _fallback;
+        return report;
+    }
+};
 
 //======================================================================
 CSNodeFast::CSNodeFast(const string& id,
@@ -68,6 +119,19 @@ ChargerBase* CSNodeFast::charger(int cgrId) const
 }
 
 ////======================================================================
+void CSNodeFast::_publishWait(double seconds)
+{
+    _estimatedWaitingTime = seconds;
+    if (_feed) _feed->publish(AppMates::getTimeManager().time(), seconds);
+}
+
+CSWaitInformation CSNodeFast::waitingInformation(bool eligible, ulint nowMs) const
+{
+    if (!_feed) return CSNodeBase::waitingInformation(eligible, nowMs);
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    return _feed->read(eligible, nowMs);
+}
+
 void CSNodeFast::renewEstimatedWaitingTime()
 {
     // 行動完了後、同じ時点の充電口と列から秒数だけを公開する。
@@ -76,12 +140,12 @@ void CSNodeFast::renewEstimatedWaitingTime()
     const auto ports = _chargers.size();
     if (ports == 0 || batteryPowerKW() <= 0)
     {
-        _estimatedWaitingTime = std::numeric_limits<double>::infinity();
+        _publishWait(std::numeric_limits<double>::infinity());
         return;
     }
     if (_waitingLine.size() < ports)
     {
-        _estimatedWaitingTime = 0.0;
+        _publishWait(0.0);
         return;
     }
 
@@ -105,7 +169,7 @@ void CSNodeFast::renewEstimatedWaitingTime()
         release.back() += chargingTimeForRouting(_waitingLine[i]);
         std::push_heap(release.begin(), release.end(), earliest);
     }
-    _estimatedWaitingTime = release.front();
+    _publishWait(release.front());
 }
 
 ////======================================================================
@@ -114,6 +178,8 @@ void CSNodeFast::setCapacity(int capacity)
     _capacity = capacity;
 
     assert(_chargers.empty());
+    auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_DELAYED_CS_WAIT_INFO")) _feed.reset(new CSWaitFeed(gv));
     int timeSlots = AppMates::getGVManager().getNumeric("EV_COMM_PREDICTION_TIME_SLOT");
     for (int i=0; i<capacity; i++)
     {

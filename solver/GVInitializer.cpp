@@ -582,6 +582,12 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewNumeric("CS_LOGIT_K", 3);
     gv.setNewNumeric("CS_LOGIT_TEMPERATURE", 1.0);
     gv.setNewFlag("FLAG_KEEP_CHARGING_TARGET", false);
+    // 待ち情報の観測と配信 / Observation and delivery of waiting information.
+    gv.setNewFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
+    gv.setNewNumeric("CS_WAIT_OBSERVATION_INTERVAL_MS", 0);
+    gv.setNewNumeric("CS_WAIT_DELIVERY_DELAY_MS", 0);
+    gv.setNewNumeric("CS_WAIT_MAX_AGE_MS", 0);
+    gv.setNewNumeric("CS_WAIT_FALLBACK_SECONDS", 0);
 
     // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
     // Check forecast energy for charging plans. Actual battery accounting always runs.

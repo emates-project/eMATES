@@ -211,6 +211,18 @@ class BatchInputTest(unittest.TestCase):
                                         vehicleFamily="\n" + ",".join(fields))
                     self.assertIn("vehicleFamily.txt:2: vehicleType=", log)
 
+    def test_station_wait_information(self):
+        for key, value in (("CS_WAIT_OBSERVATION_INTERVAL_MS", "-1"),
+                           ("CS_WAIT_DELIVERY_DELAY_MS", "0.5"),
+                           ("CS_WAIT_MAX_AGE_MS", "4294967296"),
+                           ("CS_WAIT_FALLBACK_SECONDS", "-0.01"),
+                           ("CS_WAIT_FALLBACK_SECONDS", "nan"),
+                           ("FLAG_DELAYED_CS_WAIT_INFO", "yes")):
+            with self.subTest(key=key, value=value):
+                log = self.simulate(code=1, progress=0, init=f"{key}={value}")
+                self.assertIn(f"{key}={value}", log)
+                self.assertNotIn("read network", log)
+
     def test_station_forecast_slots(self):
         key = "EV_COMM_PREDICTION_TIME_SLOT"
         # A normal destination and a two-way fast station, both with two ports.

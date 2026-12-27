@@ -7,8 +7,10 @@
 
 #include "CSNodeBase.hpp"
 #include <atomic>
+#include <memory>
 
 class ChargerFast;
+class CSWaitFeed;
 
 /// 急速充電用CSノードのクラス [EV]
 
@@ -36,6 +38,7 @@ public:
     {
         return _estimatedWaitingTime.load();
     }
+    CSWaitInformation waitingInformation(bool eligible, ulint nowMs) const override;
 
     // --------------------------------------------------
     // 急速充電特有のメソッド
@@ -65,6 +68,8 @@ protected:
 
     // 当該ステップで共有する予測値 / Published wait for this step [s]
     std::atomic<double> _estimatedWaitingTime {0};
+    std::unique_ptr<CSWaitFeed> _feed;
+    void _publishWait(double seconds);
 
     // --------------------------------------------------
     // 基底クラスのオーバーライド

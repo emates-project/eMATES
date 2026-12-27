@@ -6,6 +6,7 @@
 #define __CS_NODE_BASE_HPP__
 
 #include "Charger.hpp"
+#include "CSWaitInformation.hpp"
 #include "ODNode.hpp"
 #include <cstddef>
 #include <mutex>
@@ -150,6 +151,13 @@ public:
     virtual double estimatedWaitingTime() const
     {
         return 0;
+    }
+
+    // 施設の実際の状態とは独立した、経路選択向けの情報。
+    // Information for routing, independent of physical admission and service.
+    virtual CSWaitInformation waitingInformation(bool, ulint) const
+    {
+        return {CSWaitInformation::Status::Live, estimatedWaitingTime(), 0, 0};
     }
 
     // 推定待ち時間の更新
