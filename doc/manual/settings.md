@@ -68,6 +68,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
+| `FLAG_SCORE_CS_AT_ARRIVAL` | Flag | `false` | 予測が有効なとき到着時の残量で給電時間を採点 | Use forecast arrival energy to score service time when available |
 | `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 充電経路の残量下限。使用可能容量に対する比率 [0, 1] | Minimum charge fraction of usable capacity in charging plans [0, 1] |
 | `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |

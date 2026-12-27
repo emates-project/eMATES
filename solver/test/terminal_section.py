@@ -13,6 +13,41 @@ from station_flow import prepare_station
 
 
 class TerminalSectionTest(unittest.TestCase):
+    def test_direct_and_tied_station_detours(self):
+        # #218. Two symmetric dead-end stations and an ordinary destination.
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            prepare_station(case, 60, deadend=True)
+            for name, changes in (
+                ("network", {9: "9,21,20", 15: "15,212121,20,3,17", 20: "20,1111,15,9"}),
+                ("mapPosition", {9: "9,100,300,0", 20: "20,100,200,0"}),
+            ):
+                path = case / (name + ".txt")
+                rows = {int(r.split(",")[0]): r for r in path.read_text().splitlines()}
+                rows.update(changes)
+                path.write_text("\n".join(rows.values()) + "\n")
+            with (case / "unsignalizedIntersection.txt").open("a") as stream:
+                stream.write("20\n")
+            (case / "init.txt").write_text(
+                "NUM_THREAD=1\nRECEIVE_WAITING_INFO_RATE=0\nFLAG_EV_COMM=false\nFLAG_VERBOSE=false\n")
+            (case / "csList.txt").write_text("19,2,60\n20,2,60\n")
+            (case / "fixedGenerateTable.txt").write_text("1000,0,4,8-1,0\n")
+            (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0,0\n")
+            proc = subprocess.run(
+                [EXE, "-d", tmp + "/", "-r", "105", "-t", "150000", "-s", "-m", "-L",
+                 "--no-generate-random-vehicle", "--gen-ev", "--no-cache-routing-read",
+                 "--no-cache-routing-write"], cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"),
+                timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stdout[-1200:])
+            first, selected = proc.stdout.split("selected CS Veh:", 1)
+            self.assertRegex(selected, r"^ \d+ CS: 000004\b")
+            roads = {int(n): float(c) for n, c in re.findall(
+                r"search CS veh \d+ CS (\d+) .*? Road (\S+) PassCost 0\b", first)}
+            self.assertEqual(set(roads), {4, 19, 20})
+            self.assertAlmostEqual(roads[4], 339.750, delta=0.001)
+            for station in (19, 20):
+                self.assertAlmostEqual(roads[station] - roads[4], 388.748, delta=0.002)
+
     def first_choice(self, x, *, origin=0, time_only=False, cache=False, saved=None,
                      rejected=False):
         with tempfile.TemporaryDirectory() as tmp:

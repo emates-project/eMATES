@@ -553,6 +553,66 @@ namespace
         AppMates::getTimeManager().setUnit(originalUnit);
     }
 
+    void stationFinalists(Checks& check)
+    {
+        using namespace charging_choice;
+        using Strategy = EV::CostStrategy;
+        using Trial = EV::ChargingRouteTrial;
+        using Delta = EV::CSCost::Delta;
+        CSNodeFast a("000019", "1111", nullptr), b("000020", "1111", nullptr);
+        CSNodeNormal destination("000004", "11", nullptr);
+        configure(a, 1, 60);
+        configure(b, 1, 60);
+        configure(destination, 1, 3);
+        EV occupant, car;
+        occupant.prepare(a, 50, 35);
+        a.addEV(&occupant);
+        a.renewEstimatedWaitingTime();
+        b.renewEstimatedWaitingTime();
+        car.prepare(a, 50, 39);
+        car.setRoutingParams({0, 1, 0, 0, 0, 1, 0, 1});
+        const auto first = car.cost(60 + 40, a, Strategy::WAITING_SUM_COST);
+        const auto second = car.cost(120 + 40, b, Strategy::WAITING_SUM_COST);
+        check.near(first.waiting, 300, "A queue [s]");
+        check.near(first.total() - second.total(), 240, "B gains 240 s after waiting");
+        a.removeEV(&occupant);
+
+        const Options quantities {{Kind::Fast, "A", 40, 0}, {Kind::Fast, "A", 10, 1},
+            {Kind::Fast, "A", 20, 2}, {Kind::Fast, "B", 30, 3},
+            {Kind::External, "outside", 50, 4}, {Kind::Fast, "C", 45, 5},
+            {Kind::Fast, "D", maxCost, 6},
+            {Kind::Fast, "E", std::numeric_limits<double>::quiet_NaN(), 7}};
+        const auto two = finalists(quantities, 2);
+        check.expect(two.size() == 3 && two[0].index == 1 && two[1].index == 3
+                     && two[2].index == 4, "two distinct local stations plus external");
+        const auto tied = finalists({{Kind::Fast, "A", 1, 0}, {Kind::Fast, "B", 2, 1},
+            {Kind::Fast, "C", 2, 2}, {Kind::Destination, "D", 0, 3},
+            {Kind::Direct, "D", 0, 4}}, 2);
+        check.expect(tied.size() == 5 && tied[1].index == 1 && tied[2].index == 2,
+                     "retain all cutoff ties and separate terminal actions");
+
+        EV::ChargingCandidates plans;
+        auto add = [&](const Intersection* target, double route, double passage) {
+            Trial plan;
+            plan.status = Trial::Status::Valid;
+            plan.route.addIntersection(target, route);
+            plan.passCostToGoal = passage;
+            plans.add(target, &destination, std::move(plan), EV::CSCost(route));
+        };
+        add(&a, 728.498, 0);
+        add(&b, 728.498, 400);
+        plans.compareRoadCosts(&destination);
+        check.expect(plans.costs.front().delta == Delta::NotTried, "direct skipped");
+        add(&destination, 339.750, 0);
+        plans.compareRoadCosts(&destination);
+        check.expect(plans.options.back().kind == Kind::Destination, "destination outside k");
+        check.near(plans.costs[0].deltaRoad, 388.748, "remaining trip detour");
+        check.near(plans.costs[1].deltaRoad, -11.252, "signed difference without passage");
+        plans.plans.back().status = Trial::Status::NoRoute;
+        plans.compareRoadCosts(&destination);
+        check.expect(plans.costs.front().delta == Delta::NoDirect, "no valid direct trip");
+    }
+
     void zeroWeightAndUnavailable(Checks& check)
     {
         using Strategy = EV::CostStrategy;
@@ -628,6 +688,7 @@ int main()
     publishedWait(check);
     routingProfiles(check);
     stationCosts(check);
+    stationFinalists(check);
     zeroWeightAndUnavailable(check);
     fastPortControl(check);
     evTypeGuard(check);

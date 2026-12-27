@@ -7,6 +7,7 @@
 
 #include "Vehicle.hpp"
 #include "ChargingVisit.hpp"
+#include "ChargingChoices.hpp"
 #include "EVDrivetrain.hpp"
 #include "VehicleEVAuxiliary.hpp"
 #include <vector>
@@ -46,7 +47,7 @@ protected:
 
   // CS候補の評価値の上限。到達不能・給電不能にも使用する。
   // Score ceiling and sentinel for unavailable candidates.
-  constexpr static double MAX_COST = 1e10;
+  constexpr static double MAX_COST = charging_choice::maxCost;
 
   //--------------------------------------------------
   // 状態関連
@@ -246,6 +247,7 @@ public:
     double route;             // 経路・通過費用 / Route [cost], EUCLID [m], RANDOM [0,1]
     double chargeTime {0};    // 給電費用 / ChgTime [cost] = chargeSeconds × CS_TIME
     double yen {0};           // 価格項 / Yen [cost] = priceForRouting() × CS_YEN
+    double tariff {0};        // 料金の原値 / Unweighted price input
     double waitCost {0};      // 待ち費用 / WaitCost [cost] = waiting × CS_WAIT_TIME
     double chargeSeconds {0}; // 自車の給電 / Own service [s]
     double waiting {0};       // 評価対象の待ち / Wait considered by the strategy [s]
@@ -254,6 +256,13 @@ public:
     double passage {0}; // 通過施設ごとの重み付き費用の合計 / Sum over unserved stations [cost]
     double passCost() const { return passage; }
     double roadCost() const { return route - passCost(); }
+
+    // 比較時点での残り全区間を使う。COST の順位には加算しない。
+    // Full remaining trip at this decision. Never add this to the COST score.
+    enum class Delta { NotTried, NoDirect, InvalidPlan, Available };
+    Delta delta {Delta::NotTried};
+    double deltaRoad {0};
+    const char* deltaReason() const;
 
     double total() const;
   };
@@ -269,6 +278,18 @@ public:
   // A proposal is separate from both the active route and the selected target.
   struct ChargingRouteTrial
   {
+    // 指定した訪問の到着・出発予測。進入元なしは予測未取得。
+    // Predicted arrival and departure for the designated visit. Null means unobserved.
+    struct Visit
+    {
+        const Intersection* approach {nullptr};
+        double arrivalMs {0}, arrivalJ {0};
+        double departureMs {0}, departureJ {0};
+        double serviceSeconds {0}, waitSeconds {0};
+    };
+    Visit visit;
+    bool roadFound {false};
+    bool energyChecked {false};
     // 電池制約は別途判定する。経路探索失敗から電欠を推定しない。
     // Reserve battery infeasibility for an explicit energy check.
     enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable, MissingForecast };
@@ -296,10 +317,22 @@ public:
     ChargingRouteTrial() { route.setIsValid(false); }
     bool valid() const { return status == Status::Valid; }
   };
+  // 診断や確率選択が必要なときだけ全経路を保持する。
+  // Keep every trial only for diagnostics or an explicit alternative selection rule.
+  struct ChargingCandidates
+  {
+      charging_choice::Options options; // 実行可能な案のみ / Eligible plans only
+      std::vector<ChargingRouteTrial> plans;
+      std::vector<CSCost> costs;
+      void add(const Intersection* candidate, const Intersection* goal,
+               ChargingRouteTrial&& trial, const CSCost& cost);
+      void compareRoadCosts(const Intersection* goal);
+  };
   ChargingRouteTrial trialChargingRoute(
       const Intersection* rear, const Intersection* front, const Intersection* target);
   ChargingRouteTrial selectChargingRoute(
-      CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front);
+      CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front,
+      ChargingCandidates* evaluated = nullptr);
   // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
   // Commit only a proposal matching the current exit and mandatory gates.
   bool commitChargingRoute(const ChargingRouteTrial& trial);
@@ -341,7 +374,8 @@ protected:
 
   ChargingRouteTrial::Status _checkRouteEnergy(
       const Route& route, std::size_t first, const Intersection* target,
-      const std::vector<const Intersection*>& gates, const Section*& failedSection) const;
+      const std::vector<const Intersection*>& gates, const Section*& failedSection,
+      ChargingRouteTrial* trial = nullptr) const;
   ChargingRouteTrial _trialChargingRoute(
       RouterBase* router, RandomNumberGenerator& samples, const Intersection* rear,
       const Intersection* front, const Intersection* target,
@@ -356,7 +390,8 @@ protected:
                     CostStrategy strategy);
   CSCost _scoreTrial(const ChargingRouteTrial& trial, CostStrategy strategy);
   CSCost _costWithCharging(double routeCost, const Intersection* target,
-                           CostStrategy strategy = CostStrategy::COST);
+                           CostStrategy strategy = CostStrategy::COST,
+                           const ChargingRouteTrial::Visit* visit = nullptr);
 
 public:
   //--------------------------------------------------

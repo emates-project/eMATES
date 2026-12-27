@@ -48,7 +48,8 @@ EVRouteForecast::State EVRouteForecast::initial() const
 
 EVRouteForecast::Status EVRouteForecast::advance(
     State& state, const Intersection* previous, const Intersection* from,
-    const Intersection* to, const Section*& failed) const
+    const Intersection* to, const Section*& failed,
+    VehicleEV::ChargingRouteTrial::Visit* visit) const
 {
     auto& budget = state.budget;
     const double capacity = budget.capacityJ;
@@ -135,19 +136,41 @@ EVRouteForecast::Status EVRouteForecast::advance(
     state.servedHere = false;
     if (state.nextGate < _gates.size() && _gates[state.nextGate] == to)
     {
-        if (state.nextGate == _service)
+        const bool stop = state.nextGate == _service;
+        const bool terminal = visit && _service == _gates.size()
+            && (state.nextGate + 1 == _gates.size()
+                || (_gates.size() == 2 && _gates.front() == _gates.back()));
+        if (visit && (stop || terminal))
+        {
+            visit->approach = from;
+            visit->arrivalMs = visit->departureMs = state.timeMs;
+            visit->arrivalJ = visit->departureJ = budget.remainingJ;
+        }
+        if (stop || (terminal && _station))
         {
             const double targetJ = _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
             const double seconds = CSNodeBase::chargingDurationSeconds(
                 capacity, budget.remainingJ, targetJ, _station->batteryPowerKW());
             const double wait = _station->estimatedWaitingTime();
-            if (!std::isfinite(seconds) || !std::isfinite(wait) || wait < 0)
+            if (visit)
+            {
+                visit->serviceSeconds = seconds;
+                visit->waitSeconds = wait;
+                visit->departureMs += (seconds + wait) * 1000.0;
+                visit->departureJ = std::max(budget.remainingJ, targetJ);
+            }
+            // 目的地での給電は後続走行の制約にしない。
+            // No onward leg depends on service at the destination.
+            if (stop && (!std::isfinite(seconds) || !std::isfinite(wait) || wait < 0))
             {
                 return Status::MissingForecast;
             }
-            state.timeMs += (seconds + wait) * 1000.0;
-            budget.remainingJ = std::max(budget.remainingJ, targetJ);
-            state.servedHere = true;
+            if (stop)
+            {
+                state.timeMs += (seconds + wait) * 1000.0;
+                budget.remainingJ = std::max(budget.remainingJ, targetJ);
+                state.servedHere = true;
+            }
         }
         ++state.nextGate;
     }
@@ -159,7 +182,8 @@ EVRouteForecast::Status EVRouteForecast::advance(
 // Forecast only. Never mutate the EV, route or station.
 VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     const Route& route, std::size_t first, const Intersection* target,
-    const std::vector<const Intersection*>& gates, const Section*& failedSection) const
+    const std::vector<const Intersection*>& gates, const Section*& failedSection,
+    ChargingRouteTrial* trial) const
 {
     // 階層展開後もキャッシュ再利用時も、残量判定は車両・時刻ごとに行う。
     // Replay physical sections for this EV and time, including on cache hits.
@@ -172,13 +196,15 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
         return station && !station->availableForCharging()
             ? ChargingRouteTrial::Status::Unavailable : ChargingRouteTrial::Status::Valid;
     }
+    if (trial) trial->energyChecked = true;
     const EVRouteForecast forecast(*this, target, gates);
     auto state = forecast.initial();
     const auto& path = route.intersections();
     for (std::size_t i = first; i + 1 < path.size(); ++i)
     {
         const auto status = forecast.advance(
-            state, i == first ? nullptr : path[i - 1], path[i], path[i + 1], failedSection);
+            state, i == first ? nullptr : path[i - 1], path[i], path[i + 1], failedSection,
+            trial ? &trial->visit : nullptr);
         if (status != ChargingRouteTrial::Status::Valid)
         {
             return status;

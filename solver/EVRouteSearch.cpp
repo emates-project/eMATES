@@ -7,6 +7,7 @@
 #include "RoutingLink.hpp"
 #include "Section.hpp"
 #include <algorithm>
+#include <map>
 
 using namespace std;
 
@@ -44,7 +45,9 @@ void EVRouteForecast::findAlternative(
     const auto* start = router._startNode;
     State initialState = initial();
     const Section* failed = nullptr;
-    if (advance(initialState, nullptr, rear, front, failed) != Status::Valid)
+    using Visit = VehicleEV::ChargingRouteTrial::Visit;
+    Visit initialVisit;
+    if (advance(initialState, nullptr, rear, front, failed, &initialVisit) != Status::Valid)
     {
         // 流出単路の未走行分はどの経路でも共通。
         // No alternative can bypass the remaining part of the current section.
@@ -75,7 +78,10 @@ void EVRouteForecast::findAlternative(
     }
     Labels labels;
     const auto none = Labels::none();
-    auto enqueue = [&](const Arrival& a) {
+    // 到着したラベルにだけ予測値を保持し、最終経路の訪問を復元する。
+    // Only service labels need a visit record. Restore the winning path's visit.
+    std::map<size_t, Visit> visits;
+    auto enqueue = [&](const Arrival& a, const Visit& visit) {
         double priority = a.cost;
         if (a.state.nextGate != _gates.size())
         {
@@ -85,10 +91,11 @@ void EVRouteForecast::findAlternative(
             priority = bounded ? a.cost - router._sectionCost(road, a.node->isUp()) - discount
                                : -numeric_limits<double>::infinity();
         }
-        labels.offer(a, priority);
+        const auto index = labels.offer(a, priority);
+        if (index != none && visit.approach) visits.emplace(index, visit);
     };
     enqueue({start, initialState, fraction * router._sectionCost(start->section(), start->isUp()),
-             0, 0, none});
+             0, 0, none}, initialVisit);
     const Section* unknown = nullptr;
     for (size_t index = labels.pop(); index != none; index = labels.pop())
     {
@@ -106,6 +113,7 @@ void EVRouteForecast::findAlternative(
                 path.push_back(downstream(step.node));
                 if (step.state.servedHere || (direct && i == index))
                 {
+                    result.visit = visits.at(i);
                     result.costToTarget = step.cost;
                     result.passesToTarget = step.passes;
                     result.passCostToTarget = step.passage;
@@ -170,7 +178,8 @@ void EVRouteForecast::findAlternative(
                 }
             }
             Arrival child = current;
-            const auto status = advance(child.state, previous, via, to, failed);
+            Visit visit;
+            const auto status = advance(child.state, previous, via, to, failed, &visit);
             if (status != Status::Valid)
             {
                 if (status == Status::MissingForecast && !unknown)
@@ -193,7 +202,7 @@ void EVRouteForecast::findAlternative(
                 ++child.passes;
                 child.passage += router._passageCost(station);
             }
-            enqueue(child);
+            enqueue(child, visit);
         }
     }
     if (!result.valid() && labels.truncated())

@@ -32,7 +32,8 @@ public:
     // 指定の訪問での充電を含めて次の停止線まで進める。初回だけ進入元なし。
     // Advance to the next stop line, including designated service. No approach on step one.
     Status advance(State& state, const Intersection* previous, const Intersection* from,
-                   const Intersection* to, const Section*& failed) const;
+                   const Intersection* to, const Section*& failed,
+                   VehicleEV::ChargingRouteTrial::Visit* visit = nullptr) const;
 
     // 当初経路での予測不足を受け、同じ重みで到達可能な経路を探す。
     // Retry a rejected trial with its original road weights and approach draws.
