@@ -14,6 +14,7 @@
 #include <deque>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 #ifdef _OPENMP
@@ -52,6 +53,7 @@ public:
      * @p key，@p routeからなる1つのキャッシュを格納する
      *
      * @note
+     * @p key の所有権を受け取る。
      * キャッシュファイルのインポート時のように処理順が確定している
      * 場合に用いる．
      *
@@ -59,6 +61,7 @@ public:
      * Store one cache consisting of @p key, @p route
      *
      * @note
+     * Takes ownership of @p key.
      * Used when the processing order is fixed, such as when importing
      * a cache file.
      */
@@ -70,6 +73,7 @@ public:
      * @p key, @p route からなる1つのキャッシュをあらたに格納する
      *
      * @note
+     * 既存の経路と重複する場合も @p key の所有権を受け取る。
      * マルチスレッドで動作する．処理順を固定するため，@p userId を
      * キーとして_componentsAddedに登録し，あとでまとめて更新する．
      * 
@@ -77,6 +81,7 @@ public:
      * Store a new cache consisting of @p key, @p route
      *
      * @note
+     * Takes ownership of @p key even when the route already exists.
      * Work in multithread. So as to fix the processing order, register
      * to _componentsAdded using @p userId as a key, and update them
      * together later.
@@ -143,13 +148,14 @@ private:
      * @~japanese 経路のキャッシュ
      *
      * @note
-     * キャッシュはデストラクタ内でdeleteされる．
+     * 各要素を一意に所有し、失効・追い出し時に解放する。
      *
      * @~english  Route caches
      *
-     * Caches are Deleted in the destructor.
+     * Each cache has one owner and is released on expiry or eviction.
      */
-    std::deque<RouteCache*> _components;
+    using CachePtr = std::unique_ptr<RouteCache>;
+    std::deque<CachePtr> _components;
 
     /**
      * @~japanese
@@ -158,18 +164,19 @@ private:
      * @~english
      * Container that temporarily stores caches to be added
      */
-    std::map<std::string, RouteCache*, std::less<std::string> >
-        _componentsAdded;
+    std::map<std::string, CachePtr> _componentsAdded;
 
     /**
      * @~japanese
-     * 再ソートすべきキャッシュを一時的に格納するコンテナ
+     * 並べ替えを待つ _components の要素への非所有参照
      *
      * @~english
-     * Container that temporarily stores caches to be re-sorted
+     * Non-owning references into _components, pending reordering
      */
     std::map<std::string, RouteCache*, std::less<std::string> >
         _componentsReordered;
+
+    void _trimToCapacity();
 
     /**
      * @~japanese 乱数生成器
