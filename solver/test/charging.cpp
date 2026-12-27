@@ -99,6 +99,52 @@ namespace
                      "cancellation preserves mandatory A and repeated W");
     }
 
+    void repeatedVisits(Checks& check)
+    {
+        auto& clock = AppMates::getTimeManager();
+        const auto old = clock.time();
+        CSNodeNormal station("000003", "11", nullptr);
+        configure(station, 1, 5);
+        EV car, ahead;
+        car.prepare(station, 50, 39.5);
+        const auto& visits = car.chargingVisits();
+        check.expect(visits.empty(), "no visit before admission");
+        clock.setTime(0);
+        station.addEV(&car);
+        station.addEV(&car);
+        for (int step = 1; step <= 3600; ++step)
+        {
+            clock.setTime(step * 100);
+            car.chargeStepJ();
+        }
+        using Stage = ChargingVisit::Stage;
+        check.expect(visits.size() == 1 && visits.front().stage == Stage::Charged
+                     && visits.front().finish == 360000
+                     && visits.front().durations(360100).service == 360000
+                     && visits.front().durations(360100).dwell == 360100,
+                     "5 kW, 50 kWh, 79 to 80 percent then removal");
+        // Reuse the same station ID. A second admission must not reuse any clocks.
+        car.setRestartTime(360100);
+        clock.setTime(400000);
+        ahead.prepare(station, 50, 35);
+        station.addEV(&ahead);
+        car.prepare(station, 50, 39);
+        station.addEV(&car);
+        check.expect(visits.size() == 2 && visits[0].station == visits[1].station
+                     && visits[1].stage == Stage::Waiting
+                     && visits[1].durations(400300).wait == 300
+                     && visits[1].durations(400300).service == 0,
+                     "revisit censored during second wait");
+        clock.setTime(400500);
+        station.removeEV(&ahead);
+        check.expect(visits.size() == 2 && visits[1].stage == Stage::Charging
+                     && visits[1].durations(400600).wait == 500
+                     && visits[1].durations(400600).service == 100
+                     && visits[0].durations(400600).dwell == 360100,
+                     "first visit preserved while second charges");
+        clock.setTime(old);
+    }
+
     void perVehiclePower(Checks& check)
     {
         for (int places : {1, 100, 200})
@@ -555,6 +601,7 @@ int main()
     charging_test::initialize(app);
     charging_test::Checks check;
     chargingWaypoints(check);
+    repeatedVisits(check);
     perVehiclePower(check);
     commands(check);
     occupancy(check);

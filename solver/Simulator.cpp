@@ -245,6 +245,10 @@ bool Simulator::getReadyVehicles()
     _vehicleGenerator->setSimulator(this);
 
     const auto& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_OUTPUT_EV_VISITS"))
+    {
+        VehicleTripWriter::prepareEVVisits();
+    }
     if (gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
     {
         VehicleTripWriter::prepareEVAuxiliary();
@@ -758,7 +762,8 @@ void Simulator::writeResultAtExit() const
         cerr << "WARNING: isolated charging plan failures: "
              << _roadMap->isolatedTripCount() << endl;
     }
-    if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS") || gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
+    if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS") || gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY")
+        || gv.getFlag("FLAG_OUTPUT_EV_VISITS"))
     {
         for (auto* vehicle : AppMates::getObjectManager().vehicles())
         {

@@ -1,0 +1,195 @@
+"""Station visits across one trip, including censored and destination charging."""
+
+import csv
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+ANALYZER = ROOT / "doc" / "manual" / "analyze_trips.py"
+
+
+def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, alias=False):
+    """Keep the short, deliberately tiny battery fixtures independent of route choice."""
+    case.mkdir()
+
+    def write(name, *rows):
+        (case / (name + ".txt")).write_text("\n".join(rows) + "\n")
+
+    settings = ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0",
+                "CS_SEARCH_STRATEGY_ORDINAL=COST", f"RESULT_RUN_INFO_FILE={os.devnull}"]
+    if trips:
+        settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
+    if alias:
+        settings.append("RESULT_EV_VISITS_FILE=./network.txt")
+    if record:
+        settings.append("FLAG_OUTPUT_EV_VISITS=true")
+    if scenario in ("normal", "none"):
+        source = ROOT / "examples" / "Data1"
+        for name in ("network.txt", "mapPosition.txt"):
+            shutil.copyfile(source / name, case / name)
+        shutil.copytree(source / "signals", case / "signals")
+        write("vehicleFamily", "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8")
+        write("fixedGenerateTable", "1000,1,3,8-1,0")
+        write("csList", "3,200,500" if scenario == "normal" else "3,1,0")
+        seed, duration = 131, 260000
+    else:
+        nodes = [0, 1, 19, 20, 10]
+        positions = [0, 1950, 2050, 4450, 4550]
+        stations = [f"19,2,{power}"]
+        if scenario == "two":
+            nodes[-1:] = [21, 22, 10]
+            positions += [4650, 4750]
+            settings.append("CS_SEARCH_STRATEGY_RECV_INFO=COST")
+            stations.append("21,2,15")
+        elif scenario == "mixed":
+            stations.append("10,1,15")
+        write("network", "0,11,1",
+              *(f"{b},1111,{a},{c}" for a, b, c in zip(nodes, nodes[1:], nodes[2:])),
+              f"10,11,{nodes[-2]}")
+        write("mapPosition", *(f"{n},{x},0,0" for n, x in zip(nodes, positions)))
+        write("unsignalizedIntersection", *map(str, nodes[1:-1]))
+        write("vehicleFamily", "2-1,4.4,1.83,1.315,0,3,-5,1,0.5,0",
+              "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,0.45,2.2,0.3,0.01,0.9,8")
+        write("fixedGenerateTable", "1000,0,10,8-1,0")
+        write("vehicleRoutingParam", "1,0,0,0,0,0,0")
+        write("csList", *stations)
+        seed, duration = 1, 700000
+    write("init", *settings)
+    run = subprocess.run(
+        [EXE, "-d", str(case) + "/", "-r", str(seed), "-t", str(end or duration),
+         "-s", "-m", "-L" if trips else "-l", "--gen-ev", "--no-generate-random-vehicle",
+         "--no-cache-routing-read", "--no-cache-routing-write"],
+        cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=150,
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if alias:
+        if run.returncode != 1 or "RESULT_EV_VISITS_FILE requires a distinct file" not in run.stdout:
+            raise AssertionError(run.stdout[-2000:])
+        return
+    if run.returncode:
+        raise RuntimeError(run.stdout[-2000:])
+    return case / "result"
+
+
+class VisitTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+
+    def run_trip(self, scenario, **settings):
+        case = self.root / (scenario + str(settings.get("power", "")))
+        folder = simulate(case, scenario, **settings)
+        with (folder / "vehicleTrip.txt").open() as stream:
+            trip, = csv.reader(stream)
+        with (folder / "evVisits.csv").open() as stream:
+            visits = list(csv.DictReader(stream))
+        for i, row in enumerate(visits, 1):
+            self.assertEqual((row["vehicle_id"], row["trip_start_ms"], row["visit_index"]),
+                             (trip[0], trip[2], str(i)))
+            self.assertEqual(int(row["recorded_ms"]), int(trip[2]) + int(trip[4]))
+        if len(trip) == 19:
+            self.assertEqual(int(trip[8]) + int(trip[12]), int(trip[4]))
+            self.assertEqual(trip[9], trip[4])
+            for col, name in enumerate(("wait_ms", "service_ms", "dwell_ms"), 10):
+                self.assertEqual(sum(int(v[name]) for v in visits), int(trip[col]))
+            if visits:
+                self.assertEqual(trip[16], visits[-1]["cs_id"])
+                self.assertEqual(trip[5:8], [visits[-1][k] for k in
+                                              ("entry_ms", "charge_start_ms", "charge_end_ms")])
+        return folder, trip, visits
+
+    def analyze(self, folder, charged, service):
+        run = subprocess.run([sys.executable, "-B", ANALYZER, folder],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        counts = json.loads(run.stdout)
+        self.assertEqual((counts["charged"], counts["service_ms"], counts["missing_cs_end"]),
+                         (charged, service, 0))
+
+    def test_two_fast_stations(self):
+        # The target cap introduced in #257 prevents overshoot at station 19.
+        # The second visit therefore needs 678 steps, one more than before #257.
+        for power, first, total in ((10, 111400, 179200), (5, 222600, 290400)):
+            with self.subTest(power=power):
+                folder, trip, visits = self.run_trip("two", power=power)
+                self.assertEqual([v["cs_id"] for v in visits], ["000019", "000021"])
+                self.assertEqual([int(v["dwell_ms"]) for v in visits], [first, 67800])
+                self.assertEqual(int(trip[12]), total)
+                self.assertEqual(int(trip[8]), 289700)
+                self.assertEqual(int(trip[4]), 289700 + total)
+                for v in visits:
+                    self.assertEqual(v["state"], "restarted")
+                    self.assertEqual(v["restart_ms"], v["charge_end_ms"])
+                    self.assertEqual(v["removal_ms"], "")
+                self.analyze(folder, 1, total)
+
+    def test_normal_and_mixed(self):
+        normal, trip, (visit,) = self.run_trip("normal")
+        self.assertEqual(trip[5:9], ["23900", "23900", "240800", "22900"])
+        self.assertEqual(trip[10:13], ["0", "216900", "217000"])
+        self.assertEqual(visit["removal_ms"], "240900")
+        self.assertEqual(visit["restart_ms"], "")
+        self.analyze(normal, 1, 216900)
+        fast, trip, (visit,) = self.run_trip("fast")
+        self.assertEqual(trip[8], "277900")
+        self.assertEqual(visit["service_ms"], "119500")
+        self.analyze(fast, 1, 119500)
+        mixed, trip, (first, last) = self.run_trip("mixed")
+        self.assertEqual((first["cs_id"], last["cs_id"]), ("000019", "000010"))
+        self.assertEqual(first["dwell_ms"], "119500")
+        self.assertEqual(last["state"], "removed")
+        self.assertEqual((last["charge_end_ms"], last["removal_ms"], last["restart_ms"]),
+                         ("466100", "466200", ""))
+        self.assertEqual((last["service_ms"], last["dwell_ms"]), ("67800", "67900"))
+        self.assertEqual((trip[8], trip[12]), ("277800", "187400"))
+        self.analyze(mixed, 1, 187300)
+
+        # Two different vehicles, sharing only their type and insertion time.
+        combined = self.root / "combined"
+        combined.mkdir()
+        for name in ("vehicleTrip.txt", "routeObservations.csv"):
+            other = (mixed / name).read_text().splitlines()[-1]
+            (combined / name).write_text((fast / name).read_text()
+                                         + other.replace("000000,", "000001,", 1) + "\n")
+        self.analyze(combined, 2, 306800)
+
+    def test_second_visit_cutoff(self):
+        _, trip, (first, last) = self.run_trip("mixed", end=399300)
+        self.assertEqual((len(trip), trip[3]), (8, "******"))
+        self.assertEqual((first["restart_ms"], first["dwell_ms"]), ("248500", "119500"))
+        self.assertEqual((last["state"], last["service_ms"]), ("charging", "1000"))
+        for key in ("charge_end_ms", "restart_ms", "removal_ms"):
+            self.assertEqual(last[key], "")
+
+    def test_no_visit(self):
+        folder, trip, visits = self.run_trip("none")
+        self.assertEqual(trip[5:8] + trip[10:13], ["0"] * 6)
+        self.assertEqual(trip[8], trip[4])
+        self.assertEqual(visits, [])
+        self.analyze(folder, 0, 0)
+
+    def test_output_switches(self):
+        collision = self.root / "collision"
+        simulate(collision, "normal", alias=True)
+        self.assertEqual((collision / "network.txt").read_bytes(),
+                         (ROOT / "examples" / "Data1" / "network.txt").read_bytes())
+        folder = simulate(self.root / "off", "normal", record=False, end=30000)
+        self.assertFalse((folder / "evVisits.csv").exists())
+        folder = simulate(self.root / "on", "normal", trips=False, end=30000)
+        self.assertFalse((folder / "vehicleTrip.txt").exists())
+        self.assertFalse((folder / "routeObservations.csv").exists())
+        with (folder / "evVisits.csv").open() as stream:
+            visit, = csv.DictReader(stream)
+        self.assertEqual(visit["state"], "charging")
+
+
+if __name__ == "__main__":
+    EXE = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

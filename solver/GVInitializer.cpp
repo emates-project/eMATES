@@ -111,6 +111,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // EVの補機消費内訳を車両ごとに出力する。
     // Report EV auxiliary energy separately from trips and route observations.
     gv.setNewFlag("FLAG_OUTPUT_EV_AUXILIARY", false);
+    gv.setNewFlag("FLAG_OUTPUT_EV_VISITS", false);
 
     // 探索失敗時に目的地変更・規制緩和をせず計算を中断する．
     // Stop the run instead of changing goals or relaxing restrictions.
@@ -307,6 +308,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
         "RESULT_ROUTE_OBSERVATIONS_FILE", resultPath + "routeObservations.csv");
     gv.setNewString("RESULT_ROUTE_EVENTS_FILE", resultPath + "routeEvents.csv");
     gv.setNewString("RESULT_EV_AUXILIARY_FILE", resultPath + "evAuxiliary.csv");
+    gv.setNewString("RESULT_EV_VISITS_FILE", resultPath + "evVisits.csv");
     gv.setNewString(
         "RESULT_VEHICLE_COUNT_FILE", resultPath + "vehicleCount.txt");
     gv.setNewString("RESULT_PEDESTRIAN_INFLOW_MONITOR_PREFIX", "piflw");

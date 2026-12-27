@@ -348,6 +348,7 @@ void VehicleEVActor::charge()
     // Release the station lock before route and lane processing at the target SOC.
     if (csNode->applyChargingStep(ev))
     {
+        ev->finishCharging(AppMates::getTimeManager().time());
         const bool fast = typeid(*intersection) == typeid(CSNodeFast);
         const bool depart = fast && intersection != _globalRoute->goal();
         // 出庫不可でも給電は完了。次の待機車に充電口を渡す。
@@ -365,11 +366,6 @@ void VehicleEVActor::charge()
             _location->setOldDistance(0);
             _location->setDistanceFromInflowBorder(0);
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
-        }
-        if (fast)
-        {
-            // 終点でも充電が終わった時刻を記録する。
-            // Record the end of service even at the destination.
             ev->setRestartTime(AppMates::getTimeManager().time());
         }
     }
@@ -672,11 +668,7 @@ void VehicleEVActor::_runSection2CS()
     _location->setSection(nullptr);
     _requiresLocalReroute = true;
 
-    ev->setVisitedCS(cs);
     ev->setTargetCS(nullptr);
-
-    // CSのwaitingLineに入庫した時刻の登録
-    ev->setWaitingLineEntryTime(AppMates::getTimeManager().time());
 
     // 充電EVの登録
     const_cast<CSNodeBase*>(cs)->addEV(ev);

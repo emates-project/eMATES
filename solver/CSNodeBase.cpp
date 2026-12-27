@@ -102,6 +102,7 @@ void CSNodeBase::addEV(VehicleEV* vehicle)
         return;
     }
     _waitingLine.push_back(vehicle);
+    vehicle->enterCS(this, AppMates::getTimeManager().time());
     vehicle->setWaiting(true);
     if (connect)
     {

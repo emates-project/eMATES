@@ -21,7 +21,6 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
-#include <sys/stat.h>
 #include <vector>
 
 using namespace std;
@@ -38,38 +37,53 @@ namespace
     {
         return node ? node->id() : "";
     }
+}
 
-    bool sameFile(const string& a, const string& b)
+//======================================================================
+void VehicleTripWriter::prepareEVVisits()
+{
+    AppMates::getGVManager().requireDistinctFile("RESULT_EV_VISITS_FILE");
+    observationFile("RESULT_EV_VISITS_FILE")
+        << "vehicle_id,trip_start_ms,visit_index,cs_id,entry_ms,charge_start_ms,"
+           "charge_end_ms,restart_ms,removal_ms,recorded_ms,state,wait_ms,service_ms,dwell_ms\n";
+}
+
+namespace
+{
+    void writeVisits(const VehicleEV& ev, const Intersection* exitNode)
     {
-        if (a == b) return true;
-#ifndef _WIN32
-        // Protect existing inputs reached through alternate paths or links.
-        struct stat x, y;
-        return stat(a.c_str(), &x) == 0 && stat(b.c_str(), &y) == 0
-            && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
-#else
-        return false;
-#endif
+        using Stage = ChargingVisit::Stage;
+        const auto now = AppMates::getTimeManager().time();
+        auto& out = observationFile("RESULT_EV_VISITS_FILE");
+        const auto& visits = ev.chargingVisits();
+        size_t index = 0;
+        for (const auto& visit : visits)
+        {
+            const auto times = visit.durations(now);
+            const bool removed = exitNode == visit.station && visit.stage == Stage::Charged;
+            const char* state = visit.stage == Stage::Waiting ? "waiting"
+                : visit.stage == Stage::Charging ? "charging"
+                : visit.stage == Stage::Restarted ? "restarted"
+                : removed ? "removed" : "charged";
+            out << ev.id() << ',' << ev.location()->startingTime() << ',' << ++index
+                << ',' << visit.station->id() << ',' << visit.entry << ',';
+            if (visit.stage >= Stage::Charging) out << visit.start;
+            out << ',';
+            if (visit.stage >= Stage::Charged) out << visit.finish;
+            out << ',';
+            if (visit.stage == Stage::Restarted) out << visit.restart;
+            out << ',';
+            if (removed) out << now;
+            out << ',' << now << ',' << state << ',' << times.wait << ','
+                << times.service << ',' << times.dwell << '\n';
+        }
     }
 }
 
 //======================================================================
 void VehicleTripWriter::prepareEVAuxiliary()
 {
-    const auto& gv = AppMates::getGVManager();
-    const auto path = gv.getString("RESULT_EV_AUXILIARY_FILE");
-    for (const auto* key : {"EV_AUXILIARY_FILE", "EV_BATTERY_FILE", "EV_DRIVETRAIN_FILE",
-                            "VEHICLE_FAMILY_FILE", "GV_INIT_FILE",
-                            "RESULT_VEHICLE_TRIP_FILE", "RESULT_ROUTE_OBSERVATIONS_FILE",
-                            "RESULT_ROUTE_EVENTS_FILE"})
-    {
-        if (sameFile(path, gv.getString(key)))
-        {
-            cerr << "ERROR: RESULT_EV_AUXILIARY_FILE requires a distinct file from "
-                 << key << " - " << path << endl;
-            exit(EXIT_FAILURE);
-        }
-    }
+    AppMates::getGVManager().requireDistinctFile("RESULT_EV_AUXILIARY_FILE");
     observationFile("RESULT_EV_AUXILIARY_FILE")
         << setprecision(numeric_limits<double>::max_digits10)
         << "vehicle_id,vehicle_type,recorded_ms,mode,base_J,hvac_J,total_J,"
@@ -103,6 +117,13 @@ void VehicleTripWriter::writeRouteObservation(
 {
     // 退出時または計算終了時に1回だけ、経路観測の設定と独立に記録する。
     // Record once on removal or at shutdown, independently of route observations.
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_VISITS"))
+    {
+        if (const auto* ev = dynamic_cast<const VehicleEV*>(vehicle))
+        {
+            writeVisits(*ev, exitNode);
+        }
+    }
     if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
     {
         if (const auto* ev = dynamic_cast<const VehicleEV*>(vehicle))
@@ -204,40 +225,42 @@ void VehicleTripWriter::writeVehicleTripEV(VehicleEV* vehicle)
         exit(EXIT_FAILURE);
     }
 
-    *fout << vehicle->id() << ","
-          << *(vehicle->body()->type()) << ","
-          << vehicle->location()->startingTime() << ","
-          << AppMates::getTimeManager().time() << ","
-          << (AppMates::getTimeManager().time()
-              - vehicle->location()->startingTime()) << ","
-
-          // CSでの充電時間を記録
-          // まずCSの待ち行列に追加された時刻
-          << vehicle->waitingLineEntryTime() << "," //5
-          // 充電開始時刻(上下の２つは同じ値になることもある)
-          << vehicle->startChargingTime() << "," //6
-          // CSの出庫時刻
-          << vehicle->restartTime() << "," //7
-          // それにあわせて全旅行時間から割り引く
-          << (AppMates::getTimeManager().time() - vehicle->location()->startingTime())
-             - (vehicle->restartTime() - vehicle->waitingLineEntryTime()) << "," //8 充電除く移動時間
-          << AppMates::getTimeManager().time() - vehicle->location()->startingTime() << "," //9 総移動時間
-          << vehicle->startChargingTime() - vehicle->waitingLineEntryTime() << "," //10 充電待ち時間
-          << vehicle->restartTime() - vehicle->startChargingTime() << "," //11 充電時間
-          << vehicle->restartTime() - vehicle->waitingLineEntryTime() << "," //12 CS滞在時間
+    // 6～8列は最終訪問の時刻。9～13列はトリップ全体の時間。
+    // Columns 6–8 refer to the last visit. Durations in 9–13 span the trip.
+    const auto now = AppMates::getTimeManager().time();
+    const auto start = vehicle->location()->startingTime();
+    const auto elapsed = now - start;
+    const auto& visits = vehicle->chargingVisits();
+    ChargingVisit::Durations total;
+    for (const auto& visit : visits)
+    {
+        const auto times = visit.durations(now);
+        if (times.dwell > elapsed - total.dwell)
+        {
+            cerr << "ERROR: CS dwell exceeds trip duration for EV "
+                 << vehicle->id() << endl;
+            exit(EXIT_FAILURE);
+        }
+        total.wait += times.wait;
+        total.service += times.service;
+        total.dwell += times.dwell;
+    }
+    *fout << vehicle->id() << "," << *(vehicle->body()->type()) << ","
+          << start << "," << now << "," << elapsed << ","
+          << vehicle->waitingLineEntryTime() << ","
+          << vehicle->startChargingTime() << ","
+          << (visits.empty() ? 0 : visits.back().finish) << ","
+          << (elapsed - total.dwell) << "," << elapsed << ","
+          << total.wait << "," << total.service << "," << total.dwell << ","
           << vehicle->globalRoute()->start()->id() << "," //13
           << vehicle->globalRoute()->goal()->id() << "," //14
           << vehicle->location()->tripLength() << "," //15 移動距離
           // 充電が行われたCSのID
           << (vehicle->visitedCS() ? vehicle->visitedCS()->id() : "") << "," //16
-          //CS到着時のSoC
-          << vehicle->SOC() << ","; //17
-          // EVが実際に消えた地点を記録(初期設定（GoalID）とは別)
-          // 待ち時間情報を受け取れるかどうか.
-          // 受け取れる場合は1,受け取れない場合は0
-          *fout << (vehicle->canReceiveWaitingInfo() ? "1" : "0");
-
-          *fout << endl;
+          // 出力時のSoC / SOC at trip recording.
+          << vehicle->SOC() << "," //17
+          // 待ち時間情報を受信できるか / Can receive waiting information.
+          << (vehicle->canReceiveWaitingInfo() ? "1" : "0") << endl;
 
     // fout->close()はFileManagerで行われる
     // fout->close() will be done in FileManager
