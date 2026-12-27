@@ -37,8 +37,10 @@ namespace
                     return false;
                 }
             }
-            auto* station = dynamic_cast<CSNodeFast*>(
-                _simulator->roadMap()->intersection("000012"));
+            std::string target;
+            const bool testEnergy = static_cast<bool>(scenario >> target);
+            auto* station = dynamic_cast<CSNodeBase*>(
+                _simulator->roadMap()->intersection(testEnergy ? target : "000012"));
             auto& clock = getTimeManager();
             clock.setUnit(stepMs);
             std::set<std::string> seen;
@@ -77,6 +79,10 @@ namespace
                                   << ' ' << station->chargingTimeForRouting(ev) << '\n';
                     }
                 }
+                if (testEnergy && station->waitingVehicles().size() == 2)
+                {
+                    return energySteps(*station);
+                }
                 // 2口に接続済みで、3台が待機した時点を使う。
                 // Both ports must still be busy when the third waiter arrives.
                 if (station->waitingVehicles().size() == neededKWh.size())
@@ -88,7 +94,49 @@ namespace
         }
 
     private:
-        bool pauseAndResume(CSNodeFast& station, unsigned pauseMs)
+        bool energySteps(CSNodeBase& station)
+        {
+            auto& clock = getTimeManager();
+            // The first EV already received energy while the second approached.
+            // Start the comparison at the current total and allow one step for hookup.
+            const double initial = station.integratedCharge();
+            if (initial <= 0)
+            {
+                std::cerr << "No integrated energy before the second EV arrived\n";
+                return false;
+            }
+            int step = 0;
+            for (double kw : {0., 5., 3., 0., 5., 5., 5.})
+            {
+                const auto line = station.waitingVehicles();
+                if (step++ == 4)
+                {
+                    // Stagger the departures and require a partial final step for both.
+                    if (line.size() != 2) return false;
+                    double deficitJ = 100;
+                    for (auto* ev : line)
+                    {
+                        const auto* body = static_cast<const VehicleEVBodyProperty*>(ev->body());
+                        const double target = body->energyAtSOC(station.chargingTargetSOC());
+                        ev->addBatteryRemain(target - deficitJ - ev->batteryRemain());
+                        deficitJ += 500;
+                    }
+                }
+                station.setOutPower(kw);
+                double gain = 0;
+                for (auto* ev : line) gain -= ev->batteryRemain();
+                if (!_simulator->run(clock.time() + clock.unit())) return false;
+                // EVs that completed charging in this step are still alive here.
+                for (auto* ev : line) gain += ev->batteryRemain();
+                std::cerr << "CS_ENERGY " << std::setprecision(16) << gain
+                          << ' ' << station.instantaneousCharge()
+                          << ' ' << station.integratedCharge() - initial << ' '
+                          << station.waitingVehicles().size() << '\n';
+            }
+            return true;
+        }
+
+        bool pauseAndResume(CSNodeBase& station, unsigned pauseMs)
         {
             const auto line = station.waitingVehicles();
             std::vector<double> energies;

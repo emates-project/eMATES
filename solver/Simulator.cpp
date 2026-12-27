@@ -7,6 +7,7 @@
  */
 #include "Simulator.hpp"
 #include "AppMates.hpp"
+#include "CSNodeBase.hpp"
 #include "ClockerManager.hpp"
 #include "Config.hpp"
 #include "CustomMessage.hpp"
@@ -412,6 +413,12 @@ bool Simulator::incrementStep()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // エージェントの認知・判断・行動
     // Recognition, decision-making, action of agents
+    // 車両のいない施設も含め、当該ステップの電池側受入量 [J] を初期化する。
+    // Reset battery gains [J] before parallel charging, including empty sites.
+    for (auto* station : _roadMap->csNodes())
+    {
+        station->initCharge();
+    }
     auto bundles    = _roadMap->usedLaneBundles();
     int  bundleSize = bundles.size();
 #ifdef INCLUDE_PEDESTRIANS
@@ -552,6 +559,13 @@ bool Simulator::incrementStep()
     if (AppMates::getRouterManager().routingFailed())
     {
         return false;
+    }
+
+    // 全車両の処理後に、各施設の実受入量 [J] を一度だけ積算する。
+    // Commit accepted battery energy [J] once per station after all EVs finish.
+    for (auto* station : _roadMap->csNodes())
+    {
+        station->integrated(station->instantaneousCharge());
     }
 
     // モニタリング

@@ -35,6 +35,10 @@ Each step offers battery kW × milliseconds in joules. Delivery stops at 80% of 
 
 Read `VehicleEV::lastChargingEnergy()` once per applied charging step. The last record persists between calls. `chargingValue()` and station `instantaneousCharge()` retain battery joules. Site allocation and time-series output are separate concerns.
 
+普通・急速CSの `instantaneousCharge()` は、当該ステップに全車の電池が受け入れた電力量の合計 [J] です。無車両時や給電停止時は 0 J です。シミュレータは各ステップの完了時にこの値を `integratedCharge()` [J] に一度だけ加算します。交流側の変換損失や未使用の出力枠はどちらにも含みません。
+
+At normal and fast stations, `instantaneousCharge()` sums the energy accepted by all batteries in this step [J]. It is zero when no EV is present or power is off. The simulator adds this value once to `integratedCharge()` [J] at the end of each completed step. Neither counter includes conversion losses or unused power capacity.
+
 | 対象 / Quantity | J | Wh |
 | --- | --- | --- |
 | 交流入力 / AC input | `inputJ` | `inputWh()` |
