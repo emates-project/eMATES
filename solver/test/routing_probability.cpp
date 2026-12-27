@@ -1,5 +1,7 @@
 #include "../RoutingProbability.hpp"
+#include "../io/VehicleTypeInput.hpp"
 #include <iostream>
+#include <sstream>
 
 int main()
 {
@@ -17,6 +19,22 @@ int main()
             ++failures;
         }
     };
+
+    // Check exact file values independently of the random draw used for routing.
+    std::istringstream input(
+        "11,12,0,2-1,20\n11,12, 0.5 ,2-1,20 # both models\n11,12,1,2-1,20\n");
+    VehicleRuleInput row("vehicleRoutingProbability.txt");
+    for (double expected : {0.0, 0.5, 1.0})
+    {
+        double value = -1;
+        if (!row.next(input) || !row.readRoutingProbability(value)
+            || row.types.size() != 2 || row.types[0] != car || row.types[1] != other)
+        {
+            std::cerr << "failed to read routing probability " << expected << std::endl;
+            ++failures;
+        }
+        check("parsed probability", value, expected);
+    }
 
     auto merge = [](RoutingProbability left, const RoutingProbability& right) {
         left.addProbability(right);
