@@ -178,7 +178,7 @@ class OutputReference(unittest.TestCase):
         text = (MANUAL / "outputs.md").read_text(encoding="utf-8")
         source = (SOLVER / "io" / "VehicleTripWriter.cpp").read_text(encoding="utf-8")
         headers = re.findall(r'<<\s*("vehicle_id,[^;]+?\\n")\s*;', source)
-        self.assertEqual(len(headers), 4)
+        self.assertEqual(len(headers), 5)
         for parts in headers:
             header = "".join(re.findall(r'"([^"]+)"', parts))[:-2]
             self.assertIn(header, text.splitlines())

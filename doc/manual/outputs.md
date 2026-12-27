@@ -69,6 +69,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_EV_AUXILIARY_FILE` | `evAuxiliary.csv` | `FLAG_OUTPUT_EV_AUXILIARY=false` |
 | `RESULT_EV_VISITS_FILE` | `evVisits.csv` | `FLAG_OUTPUT_EV_VISITS=false` |
 | `RESULT_EV_LINK_ENERGY_FILE` | `evLinkEnergy.csv` | `FLAG_OUTPUT_EV_LINK_ENERGY=false` |
+| `RESULT_EV_EXTERNAL_CS_FILE` | `evExternalCS.csv` | `FLAG_USE_EV_EXTERNAL_CS=false` |
 | `RESULT_VEHICLE_COUNT_FILE` | `vehicleCount.txt` | `FLAG_OUTPUT_TIMELINE_S=true` |
 | `RESULT_PEDESTRIAN_COUNT_FILE` | `pedestrianCount.txt` | 同上、歩行者対応時 / Same flag with pedestrian support |
 | `RESULT_TIMELINE_DIRECTORY` | `timeline/` | 時刻別の詳細 / Detailed snapshots |
@@ -131,6 +132,15 @@ Column 17 identifies the last station, 18 gives SOC at recording and 19 indicate
 
 `FLAG_OUTPUT_EV_LINK_ENERGY=true` で、車種・単路方向・下流の進行方向別に完走時の電力量を出力します。`to_id` が空なら単路、値があれば交差点です。時刻は ms、電力量は Wh、母分散は Wh² です。`closed=0` は計算終了時にまだ開いている窓です。給電を含まず、標本のない組合せは出力しません。<br>
 Enable `FLAG_OUTPUT_EV_LINK_ENERGY=true` for energy by vehicle type, directed section and downstream turn. An empty `to_id` denotes a section. A populated value denotes an intersection movement. Times are in ms, energy in Wh, and population variance in Wh². A final open window has `closed=0`. Samples exclude charging. Unobserved combinations have no row.
+
+### evExternalCS.csv
+
+域外行程を有効にしたとき、実際の退出時刻と残量から評価した予測を記録します。予測の充電量は域内での給電に加算しません。時刻は ms、所要時間は s、電力量は J、料金は円です。<br>
+With external profiles enabled, evaluate continuations at the actual exit time and battery state. Exclude predicted charging from physical station totals. Timestamps are in ms, durations in s, energy in J and prices in JPY.
+
+```csv
+vehicle_id,exit_id,approach_id,actual_exit_ms,actual_exit_soc,actual_exit_j,options_reason,station_id,plan_reason,forecast_arrival_j,forecast_final_j,forecast_charge_j,forecast_distance_m,forecast_travel_s,forecast_wait_s,forecast_service_s,forecast_cost_yen,terminal_target_j,forecast_shortfall_j
+```
 
 ### evVisits.csv
 
