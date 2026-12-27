@@ -43,6 +43,7 @@ public:
 private:
     const bool _recordsEnergy;
     EVLinkEnergy::Totals _leg;
+    void _finishCSArrival(VehicleEV* ev);
     bool _checkDeparture(VehicleEV* ev);
     void _failChargingPlan(VehicleEV* ev, const Section* outgoing,
                            const VehicleEV::ChargingRouteTrial& trial);

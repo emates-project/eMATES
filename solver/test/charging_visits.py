@@ -17,7 +17,7 @@ ANALYZER = ROOT / "doc" / "manual" / "analyze_trips.py"
 
 
 def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, alias=False,
-             energy=False):
+             energy=False, target=None):
     """Keep the short, deliberately tiny battery fixtures independent of route choice."""
     case.mkdir()
 
@@ -51,7 +51,18 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
         nodes = [0, 1, 19, 20, 10]
         positions = [0, 1950, 2050, 4450, 4550]
         stations = [f"19,2,{power}"]
-        if scenario == "two":
+        capacity, seed, duration = 0.45, 1, 700000
+        if scenario == "quantity":
+            positions = [0, 200, 400, 600, 800]
+            stations = ["19,2,500,ALLOW,0,0"]
+            capacity, seed, duration = 50, 132, 90000
+            settings += ["FLAG_SELECT_CS_QUANTITY=true", f"CS_QUANTITY_TARGET_SOC={target}",
+                         "FLAG_COMPARE_CHARGING_ACTIONS=true", "EV_ACTION_TERMINAL_SOC=0.21",
+                         "EV_ACTION_SHORTFALL_YEN_PER_KWH=1000"]
+            # Forecast at 60 km/h consumes more than the accelerating approach.
+            write("evDrivetrain", "8-1,DRIVE,0,0,0,0.9,synthetic",
+                  "8-1,DRIVE,59,0,0,0.9,synthetic", "8-1,DRIVE,60,0,0,0.05,synthetic")
+        elif scenario == "two":
             nodes[-1:] = [21, 22, 10]
             positions += [4650, 4750]
             settings.append("CS_SEARCH_STRATEGY_RECV_INFO=COST")
@@ -64,11 +75,10 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
         write("mapPosition", *(f"{n},{x},0,0" for n, x in zip(nodes, positions)))
         write("unsignalizedIntersection", *map(str, nodes[1:-1]))
         write("vehicleFamily", "2-1,4.4,1.83,1.315,0,3,-5,1,0.5,0",
-              "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,0.45,2.2,0.3,0.01,0.9,8")
+              f"8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,{capacity},2.2,0.3,0.01,0.9,8")
         write("fixedGenerateTable", "1000,0,10,8-1,0")
         write("vehicleRoutingParam", "1,0,0,0,0,0,0")
         write("csList", *stations)
-        seed, duration = 1, 700000
     write("init", *settings)
     run = subprocess.run(
         [EXE, "-d", str(case) + "/", "-r", str(seed), "-t", str(end or duration),
@@ -82,6 +92,10 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
         return
     if run.returncode:
         raise RuntimeError(run.stdout[-2000:])
+    if scenario == "quantity" and not any(
+            "charging action committed" in line and "kind=local_fast station=000019" in line
+            for line in run.stdout.splitlines()):
+        raise AssertionError(run.stdout[-2000:])
     return case / "result"
 
 
@@ -302,6 +316,37 @@ class VisitTest(unittest.TestCase):
                 if scenario == "signal":
                     self.assertGreater(int(trip[4]), 70000)
                     self.assertGreater(sum(float(r["auxiliary_wh"]) for r in rows), 35)
+
+    def test_quantity_at_boundary(self):
+        # The arrival step takes SOC just below 0.1974, but still above 0.196.
+        for target, admitted in ((0.196, False), (0.1974, True)):
+            with self.subTest(target=target):
+                folder = simulate(self.root / str(target), "quantity", energy=True, target=target)
+                with (folder / "vehicleTrip.txt").open() as stream:
+                    trip, = csv.reader(stream)
+                with (folder / "evVisits.csv").open() as stream:
+                    visit, = csv.DictReader(stream)
+                with (folder / "evLinkEnergy.csv").open() as stream:
+                    legs = list(csv.DictReader(stream))
+                self.assertNotEqual(trip[3], "******")
+                self.assertEqual(trip[16], "000019" if admitted else "")
+                if admitted:
+                    self.assertEqual(visit["state"], "restarted")
+                    self.assertLess(float(visit["entry_soc"]), target)
+                    self.assertAlmostEqual(float(visit["charge_end_soc"]), target)
+                    supplied = target - float(visit["entry_soc"])
+                else:
+                    self.assertEqual(visit["state"], "unvisited")
+                    self.assertEqual(trip[10:13], ["0", "0", "0"])
+                    supplied = 0
+                # Immediate departure must not merge the approach into the next leg.
+                self.assertCountEqual([(r["from_id"], r["via_id"]) for r in legs if not r["to_id"]],
+                                      [("000000", "000001"), ("000001", "000019"),
+                                       ("000019", "000020"), ("000020", "000010")])
+                self.assertTrue(all(r["count"] == "1" for r in legs))
+                self.assertFalse(any(r["via_id"] == "000019" and r["to_id"] for r in legs))
+                self.assertAlmostEqual(sum(float(r["net_wh"]) for r in legs),
+                                       (0.2 + supplied - float(trip[17])) * 50000, delta=0.05)
 
     def test_no_visit(self):
         folder, trip, visits = self.run_trip("none")
