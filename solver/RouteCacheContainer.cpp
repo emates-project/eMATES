@@ -19,6 +19,8 @@
 #include <cassert>
 #include <cstdlib>
 #include <climits>
+#include <iterator>
+#include <utility>
 
 using namespace std;
 
@@ -48,9 +50,6 @@ namespace
 RouteCacheContainer::RouteCacheContainer()
 {
     _intersection = nullptr;
-    _components.clear();
-    _componentsAdded.clear();
-    _componentsReordered.clear();
     _rng.reset();
     _isUsed = false;
 #ifdef _OPENMP
@@ -68,15 +67,6 @@ RouteCacheContainer::RouteCacheContainer(Intersection* inter)
 //======================================================================
 RouteCacheContainer::~RouteCacheContainer()
 {
-    for (auto itr : _components)
-    {
-        if (itr)
-        {
-            delete itr;
-        }
-    }
-    _components.clear();
-
 #ifdef _OPENMP
     omp_destroy_lock(&_lock);
 #endif //_OPENMP
@@ -86,36 +76,22 @@ RouteCacheContainer::~RouteCacheContainer()
 void RouteCacheContainer::addRouteCacheDirectly(
     const RouteKeyBase* key, const Route& route, int count)
 {
-    RouteCache* component = new RouteCache();
-    component->makeCache(key, route);
+    unique_ptr<const RouteKeyBase> ownedKey(key);
+    CachePtr component(new RouteCache());
+    component->makeCache(ownedKey.release(), route);
     component->setCount(count);
-
-    /*
-     * コンテナサイズを固定とするため，新たな要素をpushする前にリストの
-     * 先頭の要素をpopする．
-     *
-     * To fix the container size, pop the head component of the list
-     * before pushing a new component.
-     */
-    if (_components.size() > static_cast<unsigned int>(
-            AppMates::getGVManager().getNumeric("VEHICLE_CACHE_ROUTING_SIZE")))
-    {
-        delete _components[0];
-        _components.pop_front();
-    }
-
-    // 新たな要素を末尾にpushする
-    // Push a new component to the end
-    _components.emplace_back(component);
+    _components.push_back(std::move(component));
+    _trimToCapacity();
 }
 
 //======================================================================
 void RouteCacheContainer::addRouteCache(
     const std::string& userId, const RouteKeyBase* key, const Route& route)
 {
+    unique_ptr<const RouteKeyBase> ownedKey(key);
     // 同じ内容が既に格納されていないかチェックする．
     // Check if the same cache is already stored.
-    for (auto itr : _components)
+    for (const auto& itr : _components)
     {
         if (itr->equals(const_cast<RouteKeyBase*>(key), route) && itr->count() > 0)
         {
@@ -128,8 +104,8 @@ void RouteCacheContainer::addRouteCache(
 
     // 見つからなかった場合，新たに登録する
     // If not found, register new cache.
-    RouteCache* component = new RouteCache();
-    component->makeCache(key, route);
+    CachePtr component(new RouteCache());
+    component->makeCache(ownedKey.release(), route);
     component->setCount(1);
 
 #ifdef _OPENMP
@@ -143,7 +119,7 @@ void RouteCacheContainer::addRouteCache(
      * Stored in _componentsAdded and sorted first.
      *   Update all at once with renewRouteCache in the next step.
      */
-    _componentsAdded.insert(make_pair(userId, component));
+    _componentsAdded.emplace(userId, std::move(component));
     if (!_isUsed)
     {
         _isUsed = true;
@@ -168,7 +144,7 @@ bool RouteCacheContainer::searchRouteCache(
     long long           sumCounts = 0;
     const bool strict = AppMates::getGVManager().getFlag("FLAG_STRICT_ROUTING");
 
-    for (auto itr : _components)
+    for (const auto& itr : _components)
     {
         if (!itr->hasEqualKey(key))
         {
@@ -191,7 +167,7 @@ bool RouteCacheContainer::searchRouteCache(
         {
             continue;
         }
-        candidates.push_back(itr);
+        candidates.push_back(itr.get());
         candCounts.push_back(count);
         sumCounts += count;
     }
@@ -297,91 +273,81 @@ void RouteCacheContainer::renewRouteCache()
     // componentsReordered，_componentsAddedの順で処理する
     // Process _componentsReordered and _componentsAdded in order.
 
-    deque<RouteCache*> renewComponents;
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * _componentsReorderedの処理
-     *   重複を避けつつ新しいコンテナへコピーする．
-     *
-     * Process _componentsReordered
-     *   Copy to new container while avoiding duplication.
-     */
-    for (auto itr : _components)
+    // 利用者ID順に所有権を末尾へ移し、それ以外の順序を維持する。
+    // Move hits to the back in user ID order, preserving the other entries.
+    if (!_componentsReordered.empty())
     {
-        bool isComponentFound = false;
-        for (auto itr_r : _componentsReordered)
+        for (const auto& request : _componentsReordered)
         {
-            if (itr == itr_r.second)
+            const auto pos = find_if(
+                _components.begin(), _components.end(),
+                [&](const CachePtr& entry) {
+                    return entry.get() == request.second;
+                });
+            assert(pos != _components.end());
+            CachePtr hit = std::move(*pos);
+            _components.push_back(std::move(hit));
+        }
+        _componentsReordered.clear();
+        _components.erase(
+            remove(_components.begin(), _components.end(), nullptr), _components.end());
+    }
+
+    for (auto& item : _componentsAdded)
+    {
+        _components.push_back(std::move(item.second));
+    }
+    _componentsAdded.clear();
+    _trimToCapacity();
+    _isUsed = false;
+}
+
+//======================================================================
+void RouteCacheContainer::_trimToCapacity()
+{
+    const auto capacity = static_cast<unsigned int>(
+        AppMates::getGVManager().getNumeric("VEHICLE_CACHE_ROUTING_SIZE"));
+    while (_components.size() > capacity)
+    {
+        // 直接追加により並べ替え前に追い出される場合もある。
+        // A direct insertion may evict an entry before its queued reorder.
+        for (auto it = _componentsReordered.begin();
+             it != _componentsReordered.end(); ++it)
+        {
+            if (it->second == _components.front().get())
             {
-                isComponentFound = true;
+                _componentsReordered.erase(it);
                 break;
             }
         }
-
-        // _componentReorderedに見つかった場合は後で登録される．
-        // Registered later if found in _componentsReordered.
-        if (isComponentFound)
-        {
-        }
-        // 見つからなかった場合はこの時点で登録する．
-        // Register now if it is not found in _componentsReordered.
-        else
-        {
-            renewComponents.push_back(itr);
-        }
+        _components.pop_front();
     }
-
-    // 続いて_componentsReorderedを追加する
-    // Then add _componentsReordered
-    for (auto itr_r : _componentsReordered)
-    {
-        renewComponents.push_back(itr_r.second);
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // _componentsAddedの処理
-    // Process _componentsAdded
-    for (auto itr_a : _componentsAdded)
-    {
-        renewComponents.push_back(itr_a.second);
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // _componentsのサイズが大きくなりすぎたら先頭から削除
-    // Delete from the head if the size of _components becomes too large
-    while (
-        renewComponents.size() > static_cast<unsigned int>(
-            AppMates::getGVManager().getNumeric("VEHICLE_CACHE_ROUTING_SIZE")))
-    {
-        delete renewComponents[0];
-        renewComponents.pop_front();
-    }
-
-    // 結果をswapして一時的な格納をクリアする．
-    // Swap the result and clear the temporary storage.
-    _components.swap(renewComponents);
-    _componentsAdded.clear();
-    _componentsReordered.clear();
-    _isUsed = false;
 }
 
 //======================================================================
 void RouteCacheContainer::removeDynamicComponent()
 {
+    // 所有者より先に並べ替え待ちの参照を除き、追加待ちからの復活も防ぐ。
+    // Drop borrowed references first and prevent pending additions from
+    // reintroducing expired routes on the next renewal.
+    for (auto it = _componentsReordered.begin(); it != _componentsReordered.end();)
+    {
+        it = it->second->isStatic() ? next(it) : _componentsReordered.erase(it);
+    }
+    for (auto it = _componentsAdded.begin(); it != _componentsAdded.end();)
+    {
+        it = it->second->isStatic() ? next(it) : _componentsAdded.erase(it);
+    }
     auto itr = remove_if(
         _components.begin(), _components.end(),
-        [](const RouteCache* c)
-        {
-            return !(c->isStatic());
-        });
+        [](const CachePtr& entry) { return !entry->isStatic(); });
     _components.erase(itr, _components.end());
 }
 
 //======================================================================
 void RouteCacheContainer::print(ostream& out) const
 {
-    for (auto itr : _components)
+    for (const auto& itr : _components)
     {
         itr->print(out);
     }
@@ -390,7 +356,7 @@ void RouteCacheContainer::print(ostream& out) const
 //======================================================================
 void RouteCacheContainer::printStatic(ostream& out) const
 {
-    for (auto itr : _components)
+    for (const auto& itr : _components)
     {
         if (itr->isStatic())
         {
