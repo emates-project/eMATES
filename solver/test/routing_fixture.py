@@ -60,7 +60,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
              drivetrain=(), init=(),
              cache_input=None, write_cache=False, expected_exit=0, threads=1,
              loops=1, injection="", stations=(), routing_params=(), preferred_ranks=(),
-             branch=("21,200,200,0", "22,600,200,0")):
+             branch=("21,200,200,0", "22,600,200,0"), counter_positions=None):
     """Accept input rows as strings and keep legacy and optional outputs separate."""
     exe = Path(exe).resolve()
     with tempfile.TemporaryDirectory() as tmp:
@@ -114,8 +114,10 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
                 cache_path.write_bytes(cache_input)
         write("vehicleRoutingParam.txt", routing_params)
         write("vehicleRoutingPrefRank.txt", preferred_ranks)
+        positions = counter_positions or {}
         write("trafficCounter.txt", [
-            f"{i},{a},{b},50,30000" for i, (a, b) in enumerate(DIRECTIONS, 1)
+            f"{i},{a},{b},{positions.get((a, b), 50)},30000"
+            for i, (a, b) in enumerate(DIRECTIONS, 1)
         ])
 
         process = subprocess.run(

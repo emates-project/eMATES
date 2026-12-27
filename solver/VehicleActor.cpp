@@ -62,9 +62,22 @@ void VehicleActor::setVehicle(
 }
 
 //======================================================================
+void VehicleActor::_beginMotionStep()
+{
+    _crossedLane = nullptr;
+    _location->setOldDistance(_location->distance());
+}
+
+void VehicleActor::_crossLaneEnd()
+{
+    _crossedLane = _location->lane();
+    _location->addDistance(-_crossedLane->length());
+}
+
+//======================================================================
 void VehicleActor::act()
 {
-    _movesToNextLane = false;
+    _beginMotionStep();
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 加速度および速度の更新
@@ -109,7 +122,6 @@ void VehicleActor::act()
     {
         return;
     }
-    _location->setOldDistance(_vehicle->distance());
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
     _location->addTripLength(gain);
@@ -179,12 +191,7 @@ void VehicleActor::act()
         //--------------------------------------------------------------
         // 次の車線に移る
         // Move to next lane
-        _movesToNextLane = true;
-
-        // 次の車線を基準にするので，oldDistanceはマイナス
-        // oldDistance is negative because it is based on the next lane
-        _location->addOldDistance(-(_location->lane()->length()));
-        _location->addDistance(-(_location->lane()->length()));
+        _crossLaneEnd();
 
         // VehicleLocationの_lane, _intersection, _sectionの更新
         // Update _lane, _intersection, _section of VehicleLocation
@@ -686,30 +693,15 @@ void VehicleActor::postact()
 void VehicleActor::_notifyTrafficCounter()
 {
     vector<TrafficCounterComponent*> counters;
-    counters.clear();
-
-    if (_movesToNextLane)
+    // 各車線の座標で (始点, 終点] を調べ、停止・再発進時の重複を防ぐ。
+    // Use (start, end] in each lane's own coordinates, including on restart.
+    double start = _location->oldDistance();
+    if (_crossedLane)
     {
-        /*
-         * 次のレーンに移った直後は前レーンの感知器もチェックする．
-         * このとき，_location::_oldDistanceは負になっているので注意．
-         *
-         * Check the traffic counter in the previous lane as well,
-         * immediately after moving to the next lane. At this time,
-         * note that _location::_oldDistance is negative.
-         */
-        _location->prevLane()->counters(
-            &counters,
-            _location->oldDistance() + _location->prevLane()->length(),
-            _location->distance() + _location->prevLane()->length());
+        _crossedLane->counters(&counters, start, _crossedLane->length());
+        start = 0;
     }
-    _location->lane()->counters(
-        &counters, _location->oldDistance(), _location->distance());
-
-    if (counters.empty())
-    {
-        return;
-    }
+    _location->lane()->counters(&counters, start, _location->distance());
 
     for (auto itr : counters)
     {

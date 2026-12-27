@@ -15,21 +15,26 @@ NO_DETAIL = "--no-output-monitor-d"
 NO_SUMMARY = "--no-output-monitor-s"
 
 
+def simulate(case, vehicles, counters, *options, exe=None, duration=100000, settings=""):
+    for name in ("network.txt", "mapPosition.txt"):
+        shutil.copy(DATA / name, case)
+    shutil.copytree(DATA / "signals", case / "signals")
+    (case / "init.txt").write_text("NUM_THREAD=1\n" + settings)
+    (case / "fixedGenerateTable.txt").write_text(vehicles)
+    (case / "trafficCounter.txt").write_text(counters)
+    return subprocess.run(
+        [exe or EXE, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-L",
+         "--no-generate-random-vehicle", *options],
+        env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
+    )
+
+
 def run(vehicles, interval, *options, exe=None, invalid=False, duration=100000):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
-        for name in ("network.txt", "mapPosition.txt"):
-            shutil.copy(DATA / name, case)
-        shutil.copytree(DATA / "signals", case / "signals")
-        (case / "init.txt").write_text("NUM_THREAD=1\n")
-        (case / "fixedGenerateTable.txt").write_text(vehicles)
-        (case / "trafficCounter.txt").write_text(f"# detector\n\n1,1,0,50,{interval}\n")
-        process = subprocess.run(
-            [exe or EXE, "-d", tmp + "/", "-r", "1", "-t", str(duration), "-s", "-L",
-             "--no-generate-random-vehicle", *options],
-            env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
-        )
+        process = simulate(case, vehicles, f"# detector\n\n1,1,0,50,{interval}\n",
+                           *options, exe=exe, duration=duration)
         if invalid:
             return process
         process.check_returncode()
@@ -45,6 +50,38 @@ def rows(text):
 
 
 class TrafficCounterTest(unittest.TestCase):
+    def test_cross_lane_end(self):
+        # The last three positions lie in the last movement step on 1 -> 0.
+        # The reverse direction is never traversed.
+        for kind, arrival, metres in (("2-1", 24000, 293.802), ("8-1", 24100, 295.443)):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                (case / "vehicleFamily.txt").write_text(
+                    "2-1,4.4,1.83,1.315,0,3,-5,1,0.5,0\n"
+                    "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n")
+                (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0,0\n")
+                (case / "csList.txt").write_text("")
+                counters = ("1,1,0,-10,1000\n2,1,0,-0.5,1000\n3,1,0,-0.1,1000\n"
+                            "4,1,0,-0.01,1000\n5,0,1,-0.01,1000\n")
+                proc = simulate(case, f"1000,1,3,{kind},0\n", counters, "--gen-ev",
+                                "--no-cache-routing-read", "--no-cache-routing-write",
+                                duration=30000, settings="RECEIVE_WAITING_INFO_RATE=0\n")
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+                result = case / "result"
+                trip, = rows((result / "vehicleTrip.txt").read_text())
+                self.assertEqual(int(trip[3]), arrival)
+                self.assertAlmostEqual(float(trip[15 if kind == "8-1" else 7]), metres, places=3)
+                for i in range(1, 6):
+                    with self.subTest(counter=i):
+                        detail = rows((result / "inst" / f"trcd{i:06d}.txt").read_text())
+                        summary = rows((result / "inst" / f"trcs{i:06d}.txt").read_text())
+                        expected = [(trip[0], kind)] if i != 5 else []
+                        self.assertEqual([(p[2], p[3]) for p in detail], expected)
+                        if expected:
+                            self.assertEqual(int(detail[0][0]), 13300 if i == 1 else 13900)
+                        self.assertEqual(sum(int(row[6]) for row in summary), len(expected))
+                        self.assertEqual(int(summary[-1][3]), len(expected))
+
     def test_invalid_interval(self):
         for value in ("0", "25050", "-100", "", "100.0", "100ms", "4294967300"):
             for flags in ((), (NO_DETAIL, NO_SUMMARY)):
