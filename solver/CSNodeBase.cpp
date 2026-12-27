@@ -172,8 +172,8 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
     const double targetJ = body.energyAtSOC(chargingTargetSOC());
     const double neededJ = std::max(0.0, targetJ - vehicle->batteryRemain());
     const double availableJ = batteryPowerKW() * unitMs; // kW × ms = J
-    const double deliveredJ = vehicle->addBatteryRemain(std::min(neededJ, availableJ)).deltaJ;
-    vehicle->setChargingEnergy(deliveredJ / _chargingEfficiency, deliveredJ);
+    const double deliveredJ
+        = vehicle->applyStationEnergy(std::min(neededJ, availableJ), _chargingEfficiency);
     _instantaneousCharge += deliveredJ;
     _occupancy += unitMs;
     return vehicle->batteryRemain() >= targetJ;

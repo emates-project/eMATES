@@ -45,6 +45,7 @@ void VehicleEVActor::act()
     // Start a fresh interval even on waiting and charging steps.
     _beginMotionStep();
     VehicleEV*                   ev   = static_cast<VehicleEV*>(_vehicle);
+    ev->beginEnergyStep();
     const VehicleEVBodyProperty* body = static_cast<const VehicleEVBodyProperty*>(_body);
     // 充電中の処理
     /**

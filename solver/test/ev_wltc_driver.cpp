@@ -54,11 +54,13 @@ namespace
             act();
             track.renewAgentOrder();
             check.near(batteryRemain(), initial, "queue");
+            check.expect(stepEnergy().kind == StepEnergy::Kind::None, "queue clears road step");
             setWaiting(false);
             setChargingInCS(true);
             act();
             track.renewAgentOrder();
             check.near(batteryRemain(), initial, "connection");
+            check.expect(stepEnergy().kind == StepEnergy::Kind::None, "no sample on connection");
             const double forecast = station.chargingTimeForRouting(this);
             auto& clock = AppMates::getTimeManager();
             const int ms = clock.unit();
@@ -70,7 +72,15 @@ namespace
 
             // Use the same charging step through the final partial tick. Calling
             // act() at completion would require a road network for departure.
-            auto total = lastChargingEnergy();
+            const auto delivery = [&]() {
+                const auto step = stepEnergy();
+                check.expect(step.kind == StepEnergy::Kind::Station, "station sample");
+                check.near(step.netRoadJ(), 0, "charging is not driving");
+                check.near(step.acceptedRegenJ(), 0, "charging is not recovery");
+                check.near(step.change.deltaJ, step.station.batteryJ, "station battery gain");
+                return step.station;
+            };
+            auto total = delivery();
             int elapsedMs = ms;
             bool complete = false;
             while (!complete && elapsedMs < 3600000)
@@ -78,7 +88,7 @@ namespace
                 clock.increment();
                 complete = station.applyChargingStep(this);
                 elapsedMs += ms;
-                const auto step = lastChargingEnergy();
+                const auto step = delivery();
                 total.inputJ += step.inputJ;
                 total.batteryJ += step.batteryJ;
                 total.lossJ += step.lossJ;
@@ -146,12 +156,15 @@ int main(int argc, char** argv)
             clock.increment();
             car.follow(previous + (next - previous) * elapsed / 1000.0, ms);
             track.renewAgentOrder();
-            const auto change = car.lastBatteryChange();
+            const auto step = car.stepEnergy();
+            if (!step.hasRoadSample() || step.station.batteryJ != 0) return 1;
+            const auto change = step.change;
             log << clock.time() << ' ' << car.velocity() * 3600 << ' '
                 << car.location()->tripLength() << ' ' << car.accessory() << ' '
                 << change.deltaJ << ' ' << change.rejectedJ << ' ' << change.unmetJ
-                << ' ' << car.batteryRemain() << '\n';
-            const auto drive = car.lastDrivingEnergy();
+                << ' ' << car.batteryRemain() << ' ' << step.netRoadJ()
+                << ' ' << step.acceptedRegenJ() << ' ' << step.batteryRegenJ() << '\n';
+            const auto drive = step.drive;
             drivetrain << drive.wheelJ << ' ' << drive.propulsionJ << ' ' << drive.convertedJ
                        << ' ' << drive.recoveredJ << ' ' << drive.auxiliaryJ << ' '
                        << drive.limitedJ() << ' ' << drive.auxiliaryFromRegenJ() << '\n';
