@@ -1,0 +1,218 @@
+"""Reproducible per-candidate CS search benchmark and comparison for routing changes."""
+
+import argparse
+import csv
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+import tempfile
+
+
+STRATEGIES = ("COST", "SUM_COST", "WAITING_SUM_COST")
+
+
+def scenario(folder, count, inactive=False):
+    folder.mkdir()
+
+    def write(name, lines):
+        (folder / (name + ".txt")).write_text("\n".join(lines) + "\n")
+
+    stations = list(range(100, 100 + count))
+    nodes = [1, 10, *stations, 2000, 2]
+    write("network", ["1,11,10",
+                      *(f"{b},1111,{a},{c}" for a, b, c in zip(nodes, nodes[1:], nodes[2:])),
+                      "2,11,2000"])
+    write("mapPosition", [f"{n},{100*i},0,0" for i, n in enumerate(nodes)])
+    write("unsignalizedIntersection", map(str, nodes[1:-1]))
+    write("init", ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0",
+                   f"RESULT_RUN_INFO_FILE={os.devnull}", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true",
+                   "FLAG_OUTPUT_EV_VISITS=true"])
+    write("vehicleFamily", ["8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8"])
+    write("fixedGenerateTable", ["1000,1,2,8-1,1,2000"])
+    write("vehicleRoutingParam", ["1,0,0,0,0,1,1,2"])
+    write("vehicleRoutingPrefRank", ["1,1"])
+    write("csList", [f"{n},1,{0 if inactive and n == stations[-1] else 500},ALLOW,2,0"
+                     for n in stations])
+    (folder / "cache").mkdir()
+
+
+def read_rows(file):
+    with file.open(newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def execute(driver, folder, strategy, mode, repeats, cache=None, end=2000):
+    path = folder / "cache" / "route.txt"
+    if cache is not None:
+        path.write_bytes(cache)
+    env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE",
+               EMATES_CS_TRACE=mode, EMATES_STRATEGY=strategy, EMATES_REPEATS=str(repeats))
+    run = subprocess.run(
+        [driver, "-d", str(folder) + "/", "-t", str(end), "-r", "1", "-c", "1",
+         "-s", "-m", "-L", "--gen-ev", "--no-generate-random-vehicle",
+         "--cache-routing-write", "--cache-routing-read" if cache else "--no-cache-routing-read",
+         "--cache-routing-probability", "1" if cache else "0"],
+        cwd=folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=120)
+    if run.returncode:
+        raise RuntimeError(str(folder) + "\n" + run.stdout[-1600:])
+    result = folder / "result"
+    evidence = [p.read_bytes() for p in (result / "vehicleTrip.txt", result / "evVisits.csv",
+                                         result / "routeObservations.csv", path)]
+    evidence.append([line for line in run.stdout.splitlines()
+                     if line.startswith(("CHECK ", "search CS ", "selected CS ", "rejected CS "))])
+    (folder / "selection.log").write_text("\n".join(evidence[-1]) + "\n")
+    assert sum(line.startswith("CHECK ") for line in evidence[-1]) == repeats
+    return evidence
+
+
+def check_rows(folder, count, repeats, strategy, cache, inactive):
+    decisions = read_rows(folder / "decisions.csv")
+    candidates = read_rows(folder / "candidates.csv")
+    assert len(decisions) == repeats and len(candidates) == repeats * (count + 1)
+    for i, d in enumerate(decisions, 1):
+        assert d["strategy"] == strategy and int(d["decision"]) == i
+        assert d["time_ms"] == d["info_ms"] == "1200" and d["remaining_via"] == "002000", d
+        assert d["committed"] == "1" and d["vehicle_draws"] == "0", d
+        assert int(d["generation_searches"]) > 0 and (int(d["generation_hits"]) > 0) == cache, d
+        # Counters may decrease as trials share work. The OD and trial caches are distinct.
+        assert 0 < int(d["trials"]) <= count + 1 - int(inactive) and int(d["cache_hits"]) == 0, d
+        assert int(d["legs"]) > 0 and int(d["expansions"]) > 0, d
+        assert int(d["link_costs"]) > 0, d
+        rows = candidates[(i-1)*(count+1):i*(count+1)]
+        assert all(int(row["decision"]) == i for row in rows)
+        assert sum(row["kind"] == "direct" for row in rows) == 1
+        assert [(r["id"], r["rank"], r["committed"]) for r in rows if r["selected"] == "1"] == [
+            (d["selected"], "1", "1")]
+        feasible = [row for row in rows if row["status"] == "feasible"]
+        assert len(feasible) == count + 1 - int(inactive), rows[-1]
+        totals = [float(r["total"]) for r in feasible]
+        assert totals == sorted(totals)
+        for rank, row in enumerate(feasible, 1):
+            assert int(row["rank"]) == rank and row["vehicle_id"] == d["vehicle_id"]
+            scope = "target" if strategy == "COST" else "goal"
+            assert row["route_term"] == row[scope + "_cost"]
+            assert float(row["wait_term"]) == 2 * float(row["wait_s"])
+            assert float(row["service_term"]) == float(row["service_s"])
+            assert float(row["service_s"]) == (108 if row["kind"] == "station" else 0)
+            queued = row["id"] == "000100" and strategy == "WAITING_SUM_COST"
+            assert math.isclose(float(row["wait_s"]), 7.2 if queued else 0)
+            assert float(row["price_term"]) == float(row["tariff"] or 0)
+            assert float(row["goal_pass_cost"]) == 2 * int(row["goal_passes"])
+            assert float(row["target_pass_cost"]) == 2 * int(row["target_passes"])
+            assert math.isclose(float(row["total"]), sum(float(row[k + "_term"])
+                                for k in ("route", "service", "wait", "price")))
+            if "path" in row:
+                nodes = row["path"].split("|")
+                assert nodes == [d["from"], d["to"], *(f"{100+j:06d}" for j in range(count)),
+                                 d["remaining_via"], "000002"]
+        if inactive:
+            assert rows[-1]["status"] == "unavailable"
+            assert all(not rows[-1][key] for key in ("rank", "total", "service_s", "tariff"))
+    return decisions, candidates
+
+
+def project(rows, excluded):
+    return [{k: v for k, v in row.items() if k not in excluded} for row in rows]
+
+
+def benchmark(args, output):
+    summary = []
+    for count in (1, 10, 100):
+        for strategy in STRATEGIES:
+            cache = None
+            for warm in (False, True):
+                label = f"{count}-{strategy}-{'warm' if warm else 'cold'}"
+                off, recorded = None, {}
+                for mode in ("off", "costs", "paths"):
+                    folder = output / f"{label}-{mode}"
+                    scenario(folder, count)
+                    proof = execute(args.driver, folder, strategy, mode, args.repeats, cache)
+                    if mode == "off":
+                        off = proof
+                        assert not (folder / "candidates.csv").exists()
+                        continue
+                    assert proof == off, (label, mode, "trip, cache, RNG or stdout changed")
+                    decisions, candidates = check_rows(folder, count, args.repeats,
+                                                        strategy, warm, False)
+                    assert ("path" in candidates[0]) == (mode == "paths")
+                    recorded[mode] = (project(decisions, {"generation_ns", "selection_ns", "logging_ns",
+                                                          "peak_rss_kib"}),
+                                      project(candidates, {"path"}))
+                    if args.compare:
+                        old = args.compare / folder.name
+                        assert candidates == read_rows(old / "candidates.csv"), (label, mode)
+                        # Work and timing may change, decisions and samples may not.
+                        previous = read_rows(old / "decisions.csv")
+                        assert len(previous) == len(decisions)
+                        for d, prev in zip(decisions, previous):
+                            for key in ("selected", "committed", "road_draws", "vehicle_draws"):
+                                assert d[key] == prev[key], (label, key)
+                        assert (folder / "selection.log").read_bytes() == (old / "selection.log").read_bytes()
+                    samples = sorted(int(d["selection_ns"]) for d in decisions)
+                    summary.append([count, strategy, int(warm), mode, args.repeats,
+                                    *(decisions[0][k] for k in ("generation_hits", "searches", "trials",
+                                                                "legs", "cache_hits", "expansions",
+                                                                "link_costs", "generation_ns")),
+                                    min(samples), statistics.median(samples),
+                                    samples[math.ceil(.95 * len(samples))-1], max(samples),
+                                    statistics.median(int(d["logging_ns"]) for d in decisions),
+                                    decisions[-1]["peak_rss_kib"]])
+                assert recorded["costs"] == recorded["paths"], label
+                cache = off[3]
+                assert cache, label
+                print(label, "costs/paths match", flush=True)
+
+    with (output / "summary.csv").open("w", newline="") as stream:
+        table = csv.writer(stream)
+        table.writerow(("stations", "strategy", "warm", "mode", "repeats", "generation_hits",
+                        "searches", "trials", "legs", "cache_hits", "expansions", "link_costs",
+                        "generation_ns", "min_ns", "median_ns", "p95_ns", "max_ns", "median_logging_ns",
+                        "peak_rss_kib"))
+        table.writerows(summary)
+
+    unavailable = output / "unavailable"
+    scenario(unavailable, 2, inactive=True)
+    execute(args.driver, unavailable, "COST", "costs", 1)
+    check_rows(unavailable, 2, 1, "COST", False, True)
+
+    # The selected target and a real charging admission are different observations.
+    for strategy, charged in (("COST", True), ("SUM_COST", False)):
+        folder = output / ("complete-" + strategy)
+        scenario(folder, 1)
+        execute(args.driver, folder, strategy, "paths", 1, end=300000)
+        result = folder / "result"
+        visit, = read_rows(result / "evVisits.csv")
+        assert (visit["state"] == "restarted") == charged, visit
+        obs, = read_rows(result / "routeObservations.csv")
+        assert obs["status"] == "exited" and obs["actual_exit"] == "000002", obs
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("driver", type=Path)
+    parser.add_argument("--repeats", type=int, default=2)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--compare", type=Path, help="Previous output with the same repetition count")
+    args = parser.parse_args()
+    if args.repeats < 1 or not __debug__:
+        parser.error("use positive repeats and enable Python assertions")
+    args.driver = args.driver.resolve()
+    with tempfile.TemporaryDirectory() as temporary:
+        root = (args.output or Path(temporary) / "run").resolve()
+        root.mkdir()
+        flags = args.driver.parent / "CMakeFiles" / "cs-benchmark-driver.dir" / "flags.make"
+        build = [s for s in flags.read_text().splitlines()
+                 if s.startswith(("CXX_DEFINES =", "CXX_FLAGS ="))] if flags.exists() else []
+        for compiler in args.driver.parent.parent.glob("CMakeFiles/*/CMakeCXXCompiler.cmake"):
+            build.extend(line for line in compiler.read_text().splitlines() if line.startswith(
+                ("set(CMAKE_CXX_COMPILER_ID ", "set(CMAKE_CXX_COMPILER_VERSION ")))
+        (root / "build.json").write_text(json.dumps({
+            "platform": platform.platform(), "build": build, "repeats": args.repeats,
+            "threads": 1, "seed": 1, "time_ms": 1200,
+        }, indent=2) + "\n")
+        benchmark(args, root)
