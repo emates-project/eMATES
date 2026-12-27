@@ -1,4 +1,4 @@
-"""Check charging feasibility and per-vehicle handling of failed plans (#250, #296)."""
+"""Check charging feasibility, alternative routes and failed plans (#250, #56, #296)."""
 
 import csv
 import os
@@ -28,7 +28,24 @@ def station_geometry(write, goal_x):
     write("unsignalizedIntersection", "1", "2", "21", "19", "22", "3")
 
 
-class ChargingFeasibilityTest(unittest.TestCase):
+def two_roads(write, weights, *, station=False):
+    # 2-3 is 600 m at 10 km/h. Via 4 and 5 it is 2,200 m at 60 km/h.
+    tail = (("3,111111,2,19,5", "19,1111,3,20", "20,1111,19,10", "10,11,20")
+            if station else ("3,111111,2,10,5", "10,11,3"))
+    positions = (("19,5200,0,0", "20,5300,0,0", "10,5500,0,0")
+                 if station else ("10,5300,0,0",))
+    write("network", "0,11,1", "1,1111,0,2", "2,111111,1,3,4", "4,1111,2,5",
+          "5,1111,4,3", *tail)
+    write("mapPosition", "0,0,0,0", "1,4300,0,0", "2,4500,0,0", "4,4500,800,0",
+          "5,5100,800,0", "3,5100,0,0", *positions)
+    write("unsignalizedIntersection", "1", "2", "3", "4", "5", *(("19", "20") if station else ()))
+    write("speedLimit", "2,3,10")
+    write("evAuxiliary", "8-1,200")
+    write("csList", "19,2,60" if station else "")
+    write("vehicleRoutingParam", weights)
+
+
+class ChargingCase(unittest.TestCase):
     def check_run(self, case, duration, *, strict=False, cache=False, read=False):
         cache_options = ["--cache-routing-probability", "1"] if cache else []
         proc = subprocess.run(
@@ -76,6 +93,8 @@ class ChargingFeasibilityTest(unittest.TestCase):
                 self.assertLess(int(obs["recorded_ms"]), duration)
         return observations, proc.stdout
 
+
+class ChargingFeasibilityTest(ChargingCase):
     def check_trip(self, *settings, goal_x=2600, on_route=False, weights=None,
                    charge=True, cache=False, saved=None, infeasible=False,
                    limits=(), station="19,2,60"):
@@ -211,36 +230,6 @@ class ChargingFeasibilityTest(unittest.TestCase):
         self.assertEqual(stopped, first)
         self.assertTrue(any(o["status"] == "interrupted" for o in strict))
 
-    def test_two_roads(self):
-        # With no stations, only the slower 600 m road fits the EV budget.
-        # A conventional vehicle follows through the same fork in both cases.
-        for weights, expected in (("0,1,0,0,0,0,0", "routing_failed"),
-                                  ("1,0,0,0,0,0,0", "exited")):
-            with self.subTest(weights=weights), tempfile.TemporaryDirectory() as tmp:
-                case = Path(tmp)
-                write = prepare_case(case, 0.72)
-                write("network", "0,11,1", "1,1111,0,2", "2,111111,1,3,4", "4,1111,2,5",
-                      "5,1111,4,3", "3,111111,2,10,5", "10,11,3")
-                write("mapPosition", "0,0,0,0", "1,4300,0,0", "2,4500,0,0", "4,4500,800,0",
-                      "5,5100,800,0", "3,5100,0,0", "10,5300,0,0")
-                write("unsignalizedIntersection", "1", "2", "3", "4", "5")
-                write("speedLimit", "2,3,10")
-                write("evAuxiliary", "8-1,200")
-                write("csList", "")
-                write("vehicleRoutingParam", weights)
-                write("fixedGenerateTable", "1000,0,10,8-1,0", "100000,0,10,2-1,0")
-                observations, log = self.check_run(case, 620000)
-                ev, = [o for o in observations if o["vehicle_type"] == "8-1"]
-                car, = [o for o in observations if o["vehicle_type"] != "8-1"]
-                self.assertEqual(ev["status"], expected)
-                self.assertEqual(ev["final_goal"], "000010")
-                self.assertEqual((car["status"], car["actual_exit"]), ("exited", "000010"))
-                if expected == "routing_failed":
-                    self.assertIn("section=000004000005", log)
-                    self.assertGreater(int(car["recorded_ms"]), int(ev["recorded_ms"]))
-                else:
-                    self.assertEqual(ev["actual_exit"], "000010")
-
     def test_power_basis_changes_onward_arrival(self):
         # A synthetic low efficiency moves only the AC-limited service into
         # the restrictive time window on the final section.
@@ -261,6 +250,66 @@ class ChargingFeasibilityTest(unittest.TestCase):
         warm = self.check_trip(saved=cold, **options)
         self.assertEqual(count(cold, (1, 2, 3, 10)), 1)
         self.assertEqual(count(warm, (1, 2, 3, 10)), 2)
+
+
+class ChargingAlternativesTest(ChargingCase):
+    def test_two_roads(self):
+        # With no stations, only the slower 600 m road fits the EV budget.
+        # A conventional vehicle follows through the same fork in both cases.
+        for weights, expected in (("0,1,0,0,0,0,0", "routing_failed"),
+                                  ("1,0,0,0,0,0,0", "exited")):
+            with self.subTest(weights=weights), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 0.72)
+                two_roads(write, weights)
+                write("fixedGenerateTable", "1000,0,10,8-1,0", "100000,0,10,2-1,0")
+                observations, log = self.check_run(case, 620000)
+                ev, = [o for o in observations if o["vehicle_type"] == "8-1"]
+                car, = [o for o in observations if o["vehicle_type"] != "8-1"]
+                self.assertEqual(ev["status"], expected)
+                self.assertEqual(ev["final_goal"], "000010")
+                self.assertEqual((car["status"], car["actual_exit"]), ("exited", "000010"))
+                if expected == "routing_failed":
+                    self.assertIn("section=000004000005", log)
+                    self.assertGreater(int(car["recorded_ms"]), int(ev["recorded_ms"]))
+                else:
+                    self.assertEqual(ev["actual_exit"], "000010")
+
+    def test_two_roads_to_station(self):
+        # With 1 kWh the slower approach reaches CS 19 even under time weights.
+        # With 0.8 kWh the common section fails before either branch is reached.
+        for capacity in (1.0, 0.8):
+            for weights in ("0,1,0,0,0,0,0", "1,0,0,0,0,0,0"):
+                with self.subTest(kWh=capacity, w=weights), tempfile.TemporaryDirectory() as tmp:
+                    case = Path(tmp)
+                    write = prepare_case(case, capacity)
+                    two_roads(write, weights, station=True)
+                    write("fixedGenerateTable", "1000,0,10,8-1,0")
+                    observations, log = self.check_run(case, 600000)
+                    ev, = observations
+                    self.assertEqual(ev["final_goal"], "000010")
+                    self.assertEqual(ev["goal_changes"], "0")
+                    self.assertEqual(ev["prohibited_entries"], "0")
+                    if capacity == 0.8:
+                        self.assertEqual(ev["status"], "routing_failed")
+                        self.assertIn("first_path=battery_infeasible section=000001000002 "
+                                      "alternatives=exhausted", log)
+                        self.assertRegex(log, r"WARNING: no feasible charging plan: vehicle=\d+ "
+                                         r"reason=battery_infeasible remaining_j=[\d.e+-]+ "
+                                         r"section=000001000002")
+                        self.assertNotIn("entered CS Veh:", log)
+                        continue
+                    self.assertEqual((ev["status"], ev["actual_exit"]), ("exited", "000010"))
+                    if weights.startswith("0,1,"):
+                        self.assertRegex(log, r"CS 000019 first_path=battery_infeasible "
+                                         r"section=000004000005 alternatives=found")
+                    else:
+                        self.assertNotIn("CS 000019 first_path=", log)
+                    trip, = rows(case / "result" / "vehicleTrip.txt")
+                    self.assertEqual(len(trip), 19)
+                    self.assertEqual(trip[16], "000019")
+                    self.assertGreater(int(trip[11]), 0)
+                    self.assertLess(float(trip[15]), 6000)  # 5.5 km via 2-3, 7.1 km via 4-5.
 
 
 if __name__ == "__main__":

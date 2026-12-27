@@ -203,8 +203,10 @@ Route RouterBase::search(
 Route RouterBase::searchTrial(
     const Intersection* from, const Intersection* next,
     const vector<const Intersection*>& gates, vector<double>& costs, double travelledMetres,
-    const Intersection* chargingStop, vector<unsigned int>* passes, vector<double>* passCosts)
+    const Intersection* chargingStop, vector<unsigned int>* passes, vector<double>* passCosts,
+    TrialDraws* draws)
 {
+    _trialDraws = draws;
     costs.clear();
     if (passes)
     {
@@ -532,7 +534,7 @@ bool RouterBase::_canAcceptGoal(const RoutingNode* node)
         return true;
     }
     const bool sample = allowed && probability > 0.0;
-    const double draw = sample ? _rng->uniform() : 0.0;
+    const double draw = sample ? _approachDraw(approach) : 0.0;
     const bool accepted = sample && draw <= probability;
     _approaches.push_back({approach, draw, accepted});
     return accepted;
@@ -571,6 +573,21 @@ vector<const Intersection*> RouterBase::_cacheableApproaches() const
         origins.push_back(node->section()->intersection(!node->isUp()));
     }
     return origins;
+}
+
+//======================================================================
+double RouterBase::_approachDraw(const RoutingNode* node) const
+{
+    if (!_trialDraws || node->networkRank() != 0)
+    {
+        return _rng->uniform();
+    }
+    const auto entry = _trialDraws->emplace(node, 0.0);
+    if (entry.second)
+    {
+        entry.first->second = _rng->uniform();
+    }
+    return entry.first->second;
 }
 
 //======================================================================
@@ -614,7 +631,7 @@ bool RouterBase::_passesTraversalChecks(
 
     // 上位層の抽選回数は維持する．乱数が0でも確率0のリンクは棄却する．
     // Preserve the higher-rank draw count. A draw of zero cannot admit p = 0.
-    const double draw = _rng->uniform();
+    const double draw = _approachDraw(node);
     return probability > 0.0 && draw <= probability;
 }
 
@@ -750,6 +767,7 @@ void RouterBase::_saveCache(
 //======================================================================
 void RouterBase::_resetStatus()
 {
+    _trialDraws = nullptr;
     _leavingChargingStop = false;
     _approaches.clear();
     _weights[0] = 1;

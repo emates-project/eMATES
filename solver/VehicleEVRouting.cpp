@@ -3,7 +3,7 @@
  * All Rights Reserved
  * ****************************************************************** */
 #include "VehicleEV.hpp"
-#include "VehicleEVEnergy.hpp"
+#include "EVRouteForecast.hpp"
 #include "AppMates.hpp"
 #include "CSNodeBase.hpp"
 #include "GVManager.hpp"
@@ -27,119 +27,146 @@ const char* VehicleEV::ChargingRouteTrial::reason() const
     return "invalid_input";
 }
 
-// 試算中は車両・経路・施設の状態を変更しない。キャッシュにも判定結果を保存しない。
-// Forecast only. Never mutate the EV, route or station, or cache a battery verdict.
+EVRouteForecast::EVRouteForecast(
+    const VehicleEV& ev, const Intersection* target,
+    const std::vector<const Intersection*>& gates)
+    : _ev(ev), _body(*static_cast<const VehicleEVBodyProperty*>(ev.body())),
+      _station(dynamic_cast<const CSNodeBase*>(target)), _gates(gates),
+      _service(_station && target != gates.back()
+          ? std::find(gates.begin(), gates.end(), target) - gates.begin() : gates.size())
+{
+}
+
+EVRouteForecast::State EVRouteForecast::initial() const
+{
+    const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
+    return {{_ev.batteryRemain(), _body.batteryCapacityWs(), _body.energyAtSOC(reserve)},
+            static_cast<double>(AppMates::getTimeManager().time()), 0, 0, false};
+}
+
+EVRouteForecast::Status EVRouteForecast::advance(
+    State& state, const Intersection* previous, const Intersection* from,
+    const Intersection* to, const Section*& failed) const
+{
+    auto& budget = state.budget;
+    const double capacity = budget.capacityJ;
+    const auto* section = from->nextSection(to);
+    failed = section;
+    if (!section)
+    {
+        return Status::NoRoute;
+    }
+    if (!previous)
+    {
+        if (!std::isfinite(capacity) || capacity <= 0 || !std::isfinite(budget.remainingJ)
+            || !std::isfinite(_body.mechanicalLoss()) || _body.mechanicalLoss() <= 0)
+        {
+            return Status::MissingForecast;
+        }
+        if (_station && !_station->availableForCharging())
+        {
+            failed = nullptr;
+            return Status::Unavailable;
+        }
+    }
+    else
+    {
+        // 交差点内は直前の単路に帰属する。終点には流出がない。
+        // Charge the junction once to the incoming section. No crossing at the goal.
+        failed = previous->nextSection(from);
+        const int in = from->direction(previous);
+        const int out = from->direction(to);
+        if (in < 0 || out < 0)
+        {
+            return Status::NoRoute;
+        }
+        const double crossingMs = from->length(in, out) / state.speed;
+        const double crossingJ = ev_energy::cruiseDemandJ(
+            _body, state.speed, 0, crossingMs, _ev.accessoryPowerW(),
+            _body.socForEnergy(budget.remainingJ));
+        if (!std::isfinite(crossingJ))
+        {
+            return Status::MissingForecast;
+        }
+        if (!budget.consume(crossingJ))
+        {
+            return Status::BatteryInfeasible;
+        }
+        state.timeMs += crossingMs;
+        failed = section;
+    }
+    const bool up = section->isUp(from, to);
+    const double limit = section->speedLimitAt(up, state.timeMs) / 3600.0; // m/ms
+    const double length = section->length();
+    const double travelled = !previous && section == _ev.location()->section()
+        ? _ev.location()->distanceFromInflowBorder() : 0;
+    const double metres = std::max(0.0, length - std::max(0.0, travelled));
+    const auto* record = section->linkFlowRecord(up);
+    const double observedMs = record ? record->estimatedTravelTimeInSection() : 0;
+    if (!std::isfinite(limit) || limit <= 0 || !std::isfinite(length) || length <= 0
+        || !std::isfinite(travelled) || !std::isfinite(observedMs) || observedMs < 0)
+    {
+        return Status::MissingForecast;
+    }
+
+    // 未観測なら制限速度を使い、直前の予測残量で電費を求める。
+    // Use observed travel time or free flow and the projected entry SoC.
+    state.speed = observedMs > 0 ? std::min(limit, length / observedMs) : limit;
+    const double grade = amu::geometry::AmuLineSegment(from->center(), to->center()).gradient();
+    const double travelMs = metres / state.speed;
+    const double useJ = ev_energy::cruiseDemandJ(
+        _body, state.speed, grade, travelMs, _ev.accessoryPowerW(),
+        _body.socForEnergy(budget.remainingJ));
+    if (!std::isfinite(useJ))
+    {
+        return Status::MissingForecast;
+    }
+    if (!budget.consume(useJ))
+    {
+        return Status::BatteryInfeasible;
+    }
+    state.timeMs += travelMs;
+
+    state.servedHere = false;
+    if (state.nextGate < _gates.size() && _gates[state.nextGate] == to)
+    {
+        if (state.nextGate == _service)
+        {
+            const double targetJ = _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
+            const double seconds = CSNodeBase::chargingDurationSeconds(
+                capacity, budget.remainingJ, targetJ, _station->batteryPowerKW());
+            const double wait = _station->estimatedWaitingTime();
+            if (!std::isfinite(seconds) || !std::isfinite(wait) || wait < 0)
+            {
+                return Status::MissingForecast;
+            }
+            state.timeMs += (seconds + wait) * 1000.0;
+            budget.remainingJ = std::max(budget.remainingJ, targetJ);
+            state.servedHere = true;
+        }
+        ++state.nextGate;
+    }
+    failed = nullptr;
+    return Status::Valid;
+}
+
+// 試算中は車両・経路・施設の状態を変更しない。
+// Forecast only. Never mutate the EV, route or station.
 VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     const Route& route, std::size_t first, const Intersection* target,
     const std::vector<const Intersection*>& gates, const Section*& failedSection) const
 {
-    using Status = ChargingRouteTrial::Status;
+    const EVRouteForecast forecast(*this, target, gates);
+    auto state = forecast.initial();
     const auto& path = route.intersections();
-    const auto& body = *static_cast<const VehicleEVBodyProperty*>(_body.get());
-    const double capacity = body.batteryCapacityWs();
-    const double reserve = AppMates::getGVManager().getNumeric("EV_ROUTING_RESERVE_SOC");
-    failedSection = path[first]->nextSection(path[first + 1]);
-    if (!std::isfinite(capacity) || capacity <= 0 || !std::isfinite(_batteryRemain)
-        || !std::isfinite(body.mechanicalLoss()) || body.mechanicalLoss() <= 0)
+    for (std::size_t i = first; i + 1 < path.size(); ++i)
     {
-        return Status::MissingForecast;
-    }
-    ev_energy::RouteBudget budget {_batteryRemain, capacity, body.energyAtSOC(reserve)};
-    double timeMs = AppMates::getTimeManager().time();
-    const auto* station = dynamic_cast<const CSNodeBase*>(target);
-    if (station && !station->availableForCharging())
-    {
-        failedSection = nullptr;
-        return Status::Unavailable;
-    }
-    const auto service = station && target != path.back()
-        ? std::find(gates.begin(), gates.end(), target) : gates.end();
-    auto next = gates.begin();
-    for (std::size_t i = first + 1; i < path.size(); ++i)
-    {
-        const auto* from = path[i - 1];
-        const auto* to = path[i];
-        const auto* section = from->nextSection(to);
-        failedSection = section;
-        if (!section)
+        const auto status = forecast.advance(
+            state, i == first ? nullptr : path[i - 1], path[i], path[i + 1], failedSection);
+        if (status != ChargingRouteTrial::Status::Valid)
         {
-            return Status::NoRoute;
-        }
-        const bool up = section->isUp(from, to);
-        const double limit = section->speedLimitAt(up, timeMs) / 3600.0; // m/ms
-        const double length = section->length();
-        const double travelled = i == first + 1 && section == _location.section()
-            ? _location.distanceFromInflowBorder() : 0;
-        const double metres = std::max(0.0, length - std::max(0.0, travelled));
-        const auto* record = section->linkFlowRecord(up);
-        const double observedMs = record ? record->estimatedTravelTimeInSection() : 0;
-        if (!std::isfinite(limit) || limit <= 0 || !std::isfinite(length) || length <= 0
-            || !std::isfinite(travelled) || !std::isfinite(observedMs) || observedMs < 0)
-        {
-            return Status::MissingForecast;
-        }
-
-        // 単路実績がなければ制限速度を使う。SoCは直前までの予測残量から求める。
-        // Use completed observations or free flow and the projected entry SoC.
-        const double speed = observedMs > 0 ? std::min(limit, length / observedMs) : limit;
-        const double grade = amu::geometry::AmuLineSegment(from->center(), to->center()).gradient();
-        const double travelMs = metres / speed;
-        const double useJ = ev_energy::cruiseDemandJ(
-            body, speed, grade, travelMs, accessoryPowerW(), body.socForEnergy(budget.remainingJ));
-        if (!std::isfinite(useJ))
-        {
-            return Status::MissingForecast;
-        }
-        if (!budget.consume(useJ))
-        {
-            return Status::BatteryInfeasible;
-        }
-        timeMs += travelMs;
-
-        // 指定の訪問まで到達できて初めて充電する。通過と終点で後続の電力を足さない。
-        // Only the designated visit supplies onward energy, after reaching it.
-        if (next != gates.end() && *next == to)
-        {
-            if (next == service)
-            {
-                const double targetJ = body.energyAtSOC(CSNodeBase::chargingTargetSOC());
-                const double seconds = CSNodeBase::chargingDurationSeconds(
-                    capacity, budget.remainingJ, targetJ, station->batteryPowerKW());
-                const double wait = station->estimatedWaitingTime();
-                if (!std::isfinite(seconds) || !std::isfinite(wait) || wait < 0)
-                {
-                    return Status::MissingForecast;
-                }
-                timeMs += (seconds + wait) * 1000.0;
-                budget.remainingJ = std::max(budget.remainingJ, targetJ);
-            }
-            ++next;
-        }
-
-        // 単路長に含まれない交差点内を一度だけ加える。終点には流出がない。
-        // Cross the junction once, separately from the graded section. No exit at the goal.
-        if (i + 1 < path.size())
-        {
-            const int in = to->direction(from);
-            const int out = to->direction(path[i + 1]);
-            if (in < 0 || out < 0)
-            {
-                return Status::NoRoute;
-            }
-            const double crossingMs = to->length(in, out) / speed;
-            const double crossingJ = ev_energy::cruiseDemandJ(
-                body, speed, 0, crossingMs, accessoryPowerW(), body.socForEnergy(budget.remainingJ));
-            if (!std::isfinite(crossingJ))
-            {
-                return Status::MissingForecast;
-            }
-            if (!budget.consume(crossingJ))
-            {
-                return Status::BatteryInfeasible;
-            }
-            timeMs += crossingMs;
+            return status;
         }
     }
-    failedSection = nullptr;
-    return Status::Valid;
+    return ChargingRouteTrial::Status::Valid;
 }

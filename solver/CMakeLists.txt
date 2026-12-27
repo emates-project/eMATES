@@ -337,6 +337,7 @@ set(MATES_COMMON_SRCS
   EVDrivetrain.cpp
   VehicleEV.cpp
   VehicleEVRouting.cpp
+  EVRouteSearch.cpp
   VehicleEVActor.cpp
   Charger.cpp
   CSNodeBase.cpp
@@ -543,8 +544,12 @@ if(BUILD_MATES_CALC)
     set_tests_properties(ev-downhill PROPERTIES LABELS "short;energy" TIMEOUT 120)
     add_test(NAME charging-feasibility
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
-              $<TARGET_FILE:advmates-calc>)
-    set_tests_properties(charging-feasibility PROPERTIES LABELS "short;charging;energy" TIMEOUT 240)
+              $<TARGET_FILE:advmates-calc> ChargingFeasibilityTest)
+    add_test(NAME charging-feasibility-alternatives
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
+              $<TARGET_FILE:advmates-calc> ChargingAlternativesTest)
+    set_tests_properties(charging-feasibility charging-feasibility-alternatives
+      PROPERTIES LABELS "short;charging;energy" TIMEOUT 240)
     add_charging_scenario(routing-ranks)
     add_test(NAME station-access
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/station_access.py"

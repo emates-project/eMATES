@@ -17,6 +17,7 @@
 #include <cassert>
 #include <cfloat>
 #include <string>
+#include <unordered_map>
 
 class Intersection;
 class CSNodeFast;
@@ -36,6 +37,7 @@ class VehicleGlobalRoute;
  */
 class RouterBase
 {
+    friend class EVRouteForecast;
 public:
     //==================================================================
     /**
@@ -257,13 +259,16 @@ public:
     // Trials bypass the shared cache and report cumulative cost at each gate.
     // 充電訪問を除く急速CS通過回数と追加費用も各ゲートまで累積できる。
     // Optional cumulative counts and weighted costs exclude the charging visit.
+    // 試算した進入単路の抽選を、その候補の代替探索でも共有する。
+    // Reuse sampled physical approaches within the same station trial.
+    using TrialDraws = std::unordered_map<const RoutingNode*, double>;
     Route searchTrial(
         const Intersection* from, const Intersection* next,
         const std::vector<const Intersection*>& gates,
         std::vector<double>& costs, double travelledMetres = 0,
         const Intersection* chargingStop = nullptr,
         std::vector<unsigned int>* passes = nullptr,
-        std::vector<double>* passCosts = nullptr);
+        std::vector<double>* passCosts = nullptr, TrialDraws* draws = nullptr);
 
     //==================================================================
 protected:
@@ -442,6 +447,8 @@ private:
         bool               accepted;
     };
     std::vector<Approach> _approaches;
+    TrialDraws* _trialDraws = nullptr;
+    double _approachDraw(const RoutingNode* node) const;
     // この区間の最初の物理移動だけが充電後の出発。
     // Only the first physical movement of this leg leaves a service visit.
     bool _leavingChargingStop {false};
