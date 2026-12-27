@@ -6,6 +6,7 @@
  * @file SectionPropertyReader.cpp
  */
 #include "SectionPropertyReader.hpp"
+#include "VehicleTypeInput.hpp"
 #include "../AppMates.hpp"
 #include "../Config.hpp"
 #include "../CustomMessage.hpp"
@@ -16,7 +17,6 @@
 #include "../Section.hpp"
 #include "../SpeedLimitItem.hpp"
 #include "../TimeManager.hpp"
-#include "../VehicleType.hpp"
 #include <array>
 #include <cassert>
 #include <cmath>
@@ -196,52 +196,15 @@ bool SectionPropertyReader::setTrafficControl()
     }
     amu::msg::status(cout, ss.str());
 
-    while (fin.good())
+    VehicleRuleInput row(fname);
+    while (row.next(fin))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
+        if (!row.readTrafficControl(2)) continue;
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() < 4)
-        {
-            cerr << "WARNING: invalid traffic control file format - " << line
-                 << endl;
-            continue;
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        bool   allowListMode = true;
-        string beginInterId  = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
-        string endInterId    = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
-        /*
-         * tokens[2]が'+'なら許可リスト， '-'なら禁止リストに登録
-         *
-         * If tokens[2] is '+', add vehicle types to allow list,
-         * and if '-', add vehicle types to deny list. 
-         */
-        if (tokens[2] == "+")
-        {
-            allowListMode = true;
-        }
-        else if (tokens[2] == "-")
-        {
-            allowListMode = false;
-        }
-        else
-        {
-            cerr << "WARNING: read traffic control - "
-                 << "The 3rd column must be \"+\" or \"-\" in line:" << endl
-                 << line << endl;
-            continue;
-        }
+        const auto& tokens = row.fields;
+        const bool allowListMode = tokens[2] == "+";
+        const string beginInterId = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
+        const string endInterId = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
 
         bool     isUp;
         Section* section = _roadMap->section(beginInterId, endInterId, isUp);
@@ -255,22 +218,15 @@ bool SectionPropertyReader::setTrafficControl()
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        if (allowListMode)
+        for (const auto& type : row.types)
         {
-            // 車種を単路部の許可リストに登録
-            // Add vehicle types to the allow list of the section
-            for (unsigned int i = 3; i < tokens.size(); i++)
+            if (allowListMode)
             {
-                section->addAllowedVehicleType(isUp, VehicleType(tokens[i]));
+                section->addAllowedVehicleType(isUp, type);
             }
-        }
-        else
-        {
-            // 車種を単路部を禁止リストに登録
-            // Add vehicle types to the deny list of the section
-            for (unsigned int i = 3; i < tokens.size(); i++)
+            else
             {
-                section->addDeniedVehicleType(isUp, VehicleType(tokens[i]));
+                section->addDeniedVehicleType(isUp, type);
             }
         }
     }

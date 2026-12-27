@@ -61,6 +61,10 @@ On 1→0 the limit is 30 km/h for the first 30 s, then 20 km/h for 30 s. It retu
 
 For each access rule, a `+` list admits only listed types and takes precedence over `-`. Otherwise `-` denies listed types. Unspecified movements have no type restriction. Both the section and turn must permit a movement.
 
+単路の3列目、交差点の4列目には `+` または `-` を記載し、その後に車種を1つ以上指定します。符号や車種の欠落・誤記があると、ファイル名と行番号を警告し、同じ行の他の車種も含めて読み飛ばします。
+
+Use `+` or `-` in column 3 for a section or column 4 for a turn, followed by one or more vehicle types. A missing or invalid sign or type produces a warning with the file and line number. The entire row is skipped.
+
 ## 信号 / Traffic signals
 
 | 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
