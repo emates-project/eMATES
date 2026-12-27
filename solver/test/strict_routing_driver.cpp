@@ -27,6 +27,10 @@ namespace
     public:
         bool prepareScenario(const std::string& mode)
         {
+            if (mode == "advance_one_step")
+            {
+                return _simulator->run(getTimeManager().unit());
+            }
             if (mode == "charge_wait" || mode == "charge_wait_200ms")
             {
                 getTimeManager().setUnit(mode == "charge_wait" ? 100 : 200);

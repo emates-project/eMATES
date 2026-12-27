@@ -10,6 +10,22 @@ Run from the repository root. Build the C++ unit tests explicitly. The simulatio
 
 Run `ctest -L output --output-on-failure` in the build directory. `routing-link-output` checks the requested stream and stdout separately for a new link and a rank-1 aggregate. `routing-link-diagnostic` checks a child process’s exit status and stderr when its intersection is missing. `settings-signal-output` verifies the destination of the settings list and every signal cycle.
 
+### バッチの異常終了と道路網の表示 / Batch failure and road inspection
+
+`batch-status` は終了時刻が計算済み時刻の前・同時・後の各場合を確認する。POSIX 環境では毎回の `init.txt` 読込みを名前付きパイプで同期し、3回の反復のうち1回だけ接続不整合の道路網を与える。初回・途中・最終回のどこで失敗しても、後続の計算を開始しないことを検査する。
+
+`batch-status` checks deadlines before, at and after the current simulation time. On POSIX systems a FIFO synchronizes each read of `init.txt` so that exactly one of three runs receives the disconnected map. A failure in the first, middle or last run must stop the batch.
+
+`lane-inspection` は `software` 構成専用で、同じ不整合のある道路網を AutoGL で描画し、計算を進めずに道路の画像が得られることを確認する。Linux での例では背景画像描画のリンクに OpenGL 開発ライブラリを使う。
+
+The optional `lane-inspection` test uses the `software` backend to render the same inconsistent map with AutoGL and check the image without advancing the clock. This Linux example links the background renderer with the OpenGL development library.
+
+```sh
+cmake -S . -B build-software -DPLATFORM=software -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_CXX_STANDARD_LIBRARIES=-lGL
+cmake --build build-software --target lane-inspection-driver -j4
+(cd build-software && ctest -R '^lane-inspection$' --output-on-failure)
+```
+
 ### A* の優先度更新 / A* priority changes
 
 `ctest -R '^(astar-queue|routing-ranks|charging-routes)$' --output-on-failure` をビルド先で実行する。`astar-queue` は通常版と階層版の実際のキュー更新で、10・20・30・40の20を5に下げた直後に5を取り出す。連続改善・同順位の登録順・古い要素の破棄・階層間の引継ぎも検査する。道路網上の比較には `routing-ranks` と `charging-routes` で物理経路から独立に計算した期待費用を使う。
