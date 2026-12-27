@@ -750,6 +750,35 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
 }
 
 //======================================================================
+void VehicleEV::recordFastStationArrival(const Intersection* station)
+{
+    if (strictRouting()) return;
+    if (!_reachedFastStations) _reachedFastStations.reset(new StationHistory);
+    auto& reached = *_reachedFastStations;
+    if (std::find(reached.begin(), reached.end(), station) == reached.end())
+        reached.push_back(station);
+}
+
+// 現経路の接続・規制を確認した後だけ呼ぶ。選択済みの流出単路から先は、
+// 分岐も折返しもない場合だけ、通過済みCSに戻れないと確定できる。
+// Called after validating the active path. Require a single continuation to a
+// terminal OD with no branch, service opportunity or U-turn beyond the chosen exit.
+bool VehicleEV::_onFinalCorridor() const
+{
+    const auto& path = _globalRoute.route().intersections();
+    if (typeid(*path.back()) != typeid(ODNode) || path.back()->numNexts() != 1
+        || _globalRoute.lastPassedGateIndex() + 2 != static_cast<int>(_globalRoute.gates().size()))
+        return false;
+    for (size_t i = _globalRoute.lastPassedIntersectionIndex() + 1; i + 1 < path.size(); ++i)
+    {
+        if (path[i]->numNexts() != 2 || dynamic_cast<const ODNode*>(path[i])
+            || path[i]->hasValidPath(path[i - 1], path[i - 1]))
+            return false;
+    }
+    return true;
+}
+
+//======================================================================
 Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
 {
     const auto* rear = _location.intersection();
@@ -805,6 +834,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     using Status = ChargingRouteTrial::Status;
     using Scope = ChargingRouteTrial::Alternatives;
     bool energyOnly = true;
+    bool directShortfall = false;
+    bool onlyPastStops = _reachedFastStations && !strictRouting() && !_deferred
+        && (!targetCS() || targetCS() == _globalRoute.goal());
     best.status = Status::Unavailable;
     // 同一車両・時点・重み・進入単路の候補間でのみ共有する。
     // Same vehicle, instant, weights and incoming section for this decision only.
@@ -884,8 +916,19 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             bestCost = cost;
             best = trial;
         }
-        energyOnly = energyOnly && trial.status == Status::BatteryInfeasible
-                     && trial.failedSection;
+        const bool shortfall = trial.status == Status::BatteryInfeasible && trial.failedSection;
+        energyOnly = energyOnly && shortfall;
+        if (cs == _globalRoute.goal())
+        {
+            directShortfall = shortfall && trial.roadFound && trial.energyChecked
+                && trial.alternatives == Scope::Exhausted;
+        }
+        else if (onlyPastStops)
+        {
+            const auto& reached = *_reachedFastStations;
+            onlyPastStops = trial.status == Status::NoRoute && !trial.roadFound
+                && std::find(reached.begin(), reached.end(), cs) != reached.end();
+        }
         if (evaluated) evaluated->add(cs, _globalRoute.goal(), std::move(trial), costs);
     }
     manager.releaseRouter(router);
@@ -894,7 +937,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     {
         priceChargingActions(*evaluated);
         bestCost = MAX_COST;
-        if (evaluated->options.empty())
+        // 物理的に全案が不足なら下で現経路も検査する。料金・域外の棄却は区別する。
+        // Check the live route below on energy failures, never on pricing or external rejection.
+        if (evaluated->options.empty() && !energyOnly && !(onlyPastStops && directShortfall))
         {
             if (best.valid()) best.status = Status::Unavailable;
             logAction(*this, "selected", {});
@@ -932,7 +977,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             pick = current;
         }
         charging_choice::Options choices;
-        if (!pick && logit)
+        if (!pick && logit && !evaluated->options.empty())
         {
             const auto k = static_cast<std::size_t>(gv.getNumeric("CS_LOGIT_K"));
             choices = charging_choice::finalists(evaluated->options, k);
@@ -961,6 +1006,14 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         best.canKeepCurrent = canKeepChargingRoute(rear, front, &current);
         if (!best.canKeepCurrent)
         {
+            // 直行と現経路の不足を別々に確認し、経路なしだけで電力量不足としない。
+            // NoRoute on its own is never evidence of insufficient energy.
+            if (!energyOnly && onlyPastStops && directShortfall
+                && current.status == Status::BatteryInfeasible && current.failedSection
+                && _onFinalCorridor())
+            {
+                energyOnly = true;
+            }
             if (energyOnly || (current.status != Status::InvalidInput
                                && current.status != Status::BatteryInfeasible))
             {

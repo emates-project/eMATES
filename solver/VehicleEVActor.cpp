@@ -266,6 +266,12 @@ void VehicleEVActor::act()
                         enterCS = typeid(*frontIntersection) == typeid(CSNodeFast);
                     }
                 }
+                // 経路の差し替え前に、実際に到達した施設だけを記録する。
+                // Record physical arrivals before any route replacement, including CS departures.
+                if (frontIntersection && typeid(*frontIntersection) == typeid(CSNodeFast))
+                {
+                    ev->recordFastStationArrival(frontIntersection);
+                }
                 if (enterCS)
                 {
                     // 単路からCSへ
