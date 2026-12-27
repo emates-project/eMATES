@@ -465,6 +465,79 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
 }
 
 //======================================================================
+void VehicleEV::requestChargingDecision(ChargingDecisionSchedule::Reason reason)
+{
+    if (isRunningToCharge() && !isWaiting() && !isChargingInCS()
+        && targetCS() && targetCS() != _globalRoute.goal())
+    {
+        _chargingSchedule.request(reason, AppMates::getTimeManager().time());
+    }
+}
+
+//======================================================================
+bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection* front)
+{
+    if (!isRunningToCharge() || isWaiting() || isChargingInCS()) return false;
+    auto& gv = AppMates::getGVManager();
+    using Schedule = ChargingDecisionSchedule;
+    const auto period = static_cast<ulint>(gv.getNumeric("CS_RESELECT_PERIOD_MS"));
+    const auto minimum = static_cast<ulint>(gv.getNumeric("CS_RESELECT_MIN_INTERVAL_MS"));
+    const bool updates = gv.getFlag("FLAG_CS_RESELECT_ON_INFO");
+    if (!period && !minimum && !updates && !_chargingSchedule.pending())
+    {
+        // 既定では情報受信車の通常判断も直行後の挙動も変更しない。
+        // Preserve legacy receiver decisions, including those after direct choices.
+        return canReceiveWaitingInfo() || !targetCS() || !canKeepChargingRoute(rear, front);
+    }
+    if (targetCS() && targetCS() == _globalRoute.goal())
+    {
+        _chargingSchedule = {};
+        return false;
+    }
+
+    const auto now = AppMates::getTimeManager().time();
+    const auto* station = dynamic_cast<const CSNodeFast*>(targetCS());
+    if (!targetCS())
+    {
+        _chargingSchedule.request(Schedule::Initial, now);
+    }
+    else
+    {
+        _chargingSchedule.periodic(now, period, gv.getFlag("FLAG_STAGGER_CS_RESELECTION"), id());
+        // 配信済みかつ有効な現目標の更新だけを要求とする。
+        // Only a fresh delivered report for this target is a new request.
+        if (updates && station && _chargingSchedule.decided() && canReceiveWaitingInfo())
+        {
+            const auto info = station->waitingInformation(true, now);
+            if (info.status == CSWaitInformation::Status::Delivered
+                && info.deliveryMs > _chargingSchedule.last())
+            {
+                _chargingSchedule.request(Schedule::Information, info.deliveryMs);
+            }
+        }
+        if (canReceiveWaitingInfo() && (!period || !gv.getFlag("FLAG_GATE_CS_RESELECTION")))
+        {
+            _chargingSchedule.request(Schedule::Ordinary, now);
+        }
+        if (station && !station->availableForCharging())
+        {
+            _chargingSchedule.request(Schedule::Closed, now);
+        }
+        else if (!canKeepChargingRoute(rear, front))
+        {
+            _chargingSchedule.request(Schedule::Infeasible, now);
+        }
+    }
+    const auto due = _chargingSchedule.take(now, minimum);
+    if (due.reasons && gv.getFlag("FLAG_VERBOSE"))
+    {
+        cout << "CS decision veh " << id() << " requested_ms=" << due.requested
+             << " executed_ms=" << now << " reasons=" << due.reasons << endl;
+    }
+    return due.reasons != 0;
+}
+
+//======================================================================
 bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
 {
     if (!trial.valid() || !trial.target || !trial.route.isValid()
@@ -515,6 +588,7 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // 経路の再探索や確率の再抽選は行わない。車線選択は postact で1回行う。
     // Install the tested path without another search or draw. postact updates lanes.
     _globalRoute.replaceRemainingRoute(trial.route);
+    if (trial.target == _globalRoute.goal()) _chargingSchedule = {};
     setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
     return true;
 }

@@ -535,9 +535,7 @@ void VehicleEVActor::_runIntersection2Section()
     // Commit the chosen route before the local lane update.
     const auto* rear = _location->intersection();
     const auto* front = _location->section()->anotherIntersection(rear);
-    if (ev->isRunningToCharge()
-        && (ev->canReceiveWaitingInfo() || !ev->targetCS()
-            || !ev->canKeepChargingRoute(rear, front)))
+    if (ev->chargingDecisionDue(rear, front))
     {
         const auto strategy = ev->canReceiveWaitingInfo() ? _receiver : _ordinary;
         // 逸脱だけで充電先を捨てず、実際の流出先から到達可能か試算する。

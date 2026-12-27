@@ -1,0 +1,52 @@
+"""Cross a 30-minute deadline with a delivery and a deferred decision."""
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+from cs_benchmark import scenario
+
+
+def run(driver, extra=(), invalid=False, gated=True):
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "charging"
+        scenario(folder, 2)
+        with (folder / "init.txt").open("a") as stream:
+            stream.write("\n".join(("CS_RESELECT_PERIOD_MS=1800000",
+                                    "CS_RESELECT_MIN_INTERVAL_MS=120000",
+                                    f"FLAG_GATE_CS_RESELECTION={str(gated).lower()}",
+                                    "FLAG_CS_RESELECT_ON_INFO=true",
+                                    "FLAG_DELAYED_CS_WAIT_INFO=true",
+                                    "CS_WAIT_DELIVERY_DELAY_MS=1000",
+                                    "CS_WAIT_MAX_AGE_MS=30000",
+                                    "RECEIVE_WAITING_INFO_RATE=1", *extra)) + "\n")
+        result = subprocess.run(
+            [driver, "-d", str(folder) + "/", "-t", "7200000", "-r", "1", "-c", "1",
+             "-s", "-m", "-L", "--gen-ev", "--no-generate-random-vehicle",
+             "--no-cache-routing-write", "--no-cache-routing-read"],
+            cwd=folder, env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"),
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+        if invalid:
+            assert result.returncode and extra[-1].split("=")[0] in result.stdout
+            return
+        assert result.returncode == 0, result.stdout[-1800:]
+        decisions = re.findall(
+            r"CS decision veh \d+ requested_ms=(\d+) executed_ms=(\d+) reasons=(\d+)", result.stdout)
+        if not gated:
+            assert decisions == [("1200", "1200", "1"), ("1799900", "1799900", "2")], decisions
+            return
+        assert decisions == [("1200", "1200", "1"), ("1800000", "1812000", "28"),
+                             ("1813000", "1813000", "40")], decisions
+        assert re.findall(r"selected CS Veh: \d+ CS: (\d+)", result.stdout) == [
+            "000100", "000100", "000101"]
+
+
+if __name__ == "__main__":
+    exe = Path(sys.argv[1]).resolve()
+    run(exe)
+    run(exe, gated=False)
+    for bad in ("CS_RESELECT_PERIOD_MS=-1", "CS_RESELECT_MIN_INTERVAL_MS=1.5",
+                "CS_RESELECT_PERIOD_MS=4294967296"):
+        run(exe, (bad,), invalid=True)

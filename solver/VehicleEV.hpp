@@ -7,6 +7,7 @@
 
 #include "Vehicle.hpp"
 #include "ChargingVisit.hpp"
+#include "ChargingDecisionSchedule.hpp"
 #include "ChargingChoices.hpp"
 #include <random>
 #include "CSWaitInformation.hpp"
@@ -76,6 +77,7 @@ protected:
   /// 目的CS
   /// 目的地直行の場合もあるため、Intersection* とした
   Intersection* _targetCS {nullptr};
+  ChargingDecisionSchedule _chargingSchedule;
 
   // 充電走行フラグ
   bool _isRunningToCharge {false};
@@ -158,6 +160,7 @@ public:
   }
   void setTargetCS(Intersection* cs)
   {
+    if (!cs) _chargingSchedule = {};
     _targetCS = cs;
   }
 
@@ -169,8 +172,14 @@ public:
 
   void setRunningToCharge(bool state)
   {
+    if (!state) _chargingSchedule = {};
     _isRunningToCharge = state;
   }
+
+  // 要求を登録するだけで、交差点流出までは経路を変えない。
+  // Register requests without changing the route until an intersection exit.
+  void requestChargingDecision(ChargingDecisionSchedule::Reason reason);
+  bool chargingDecisionDue(const Intersection* rear, const Intersection* front);
 
   /// 充電フラグが立っているか返す
   bool isRunningToCharge() const
@@ -430,6 +439,7 @@ public:
 
   void enterCS(const Intersection* station, ulint now)
   {
+      _chargingSchedule = {};
       _visits.emplace_back(station, now, SOC());
   }
 

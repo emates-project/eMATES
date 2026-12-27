@@ -593,6 +593,8 @@ if(BUILD_MATES_CALC)
     set_tests_properties(lane-boundary PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(station-flow)
     add_solver_scenario(charging-routes)
+    add_solver_scenario(charging-schedule)
+    set_tests_properties(charging-schedule PROPERTIES LABELS "short;charging" TIMEOUT 120)
     # Only the benchmark recompiles the three measured files with counters.
     # ベンチマークだけカウンタ付きの探索処理を使う。
     add_solver_scenario(cs-benchmark)

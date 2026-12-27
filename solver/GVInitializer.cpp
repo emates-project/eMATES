@@ -589,6 +589,14 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewNumeric("CS_WAIT_MAX_AGE_MS", 0);
     gv.setNewNumeric("CS_WAIT_FALLBACK_SECONDS", 0);
 
+    // 交差点流出時にまとめて処理するCS再探索要求 [ms]。
+    // Coalesce charging decisions at the next intersection exit [ms].
+    gv.setNewNumeric("CS_RESELECT_PERIOD_MS", 0);
+    gv.setNewNumeric("CS_RESELECT_MIN_INTERVAL_MS", 0);
+    gv.setNewFlag("FLAG_GATE_CS_RESELECTION", false);
+    gv.setNewFlag("FLAG_STAGGER_CS_RESELECTION", false);
+    gv.setNewFlag("FLAG_CS_RESELECT_ON_INFO", false);
+
     // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
     // Check forecast energy for charging plans. Actual battery accounting always runs.
     gv.setNewFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
