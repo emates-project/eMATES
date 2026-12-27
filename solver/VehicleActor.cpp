@@ -274,6 +274,16 @@ void VehicleActor::_renewVelocity()
 {
     double velocity = _behavior->velocity()
         + _behavior->accel() * AppMates::getTimeManager().unit();
+    // 変更開始時の認知は元の車線で行われた。新しい進路を認知する前に
+    // 境界を越えない。通常車とEVで同じ速度を距離・電力量に使う。
+    // A change starts after perception. Do not cross the boundary before
+    // the new turn has been perceived. Use the same speed for motion and work.
+    if (_location->section() && _requiresLocalReroute && !_location->nextLane()
+        && _location->distance() + velocity * AppMates::getTimeManager().unit()
+               >= _location->lane()->length())
+    {
+        velocity = 0.0;
+    }
     if (velocity < 1.0e-6)
     {
         velocity = 0.0;
@@ -328,7 +338,8 @@ void VehicleActor::_runIntersection2Intersection()
 
     _location->setPrevLane(_location->lane());
     _location->setLane(_location->nextLane());
-    _location->setNextLane(_location->lane()->nextStraightLane());
+    const auto* next = _localRoute->next(_location->lane());
+    _location->setNextLane(next ? next : _location->lane()->nextStraightLane());
 }
 
 //======================================================================

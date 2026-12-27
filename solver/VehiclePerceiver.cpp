@@ -559,8 +559,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
     // Traffic light at the next intersection
     int fromDir = nextInter->direction(prevInter);
 
-    const RelativeDirection& rd = _localRoute->turning();
-    double                   distanceToSignal;
+    double distanceToSignal;
     if (_location->section())
     {
         distanceToSignal = _location->section()->distanceToNext(
@@ -580,6 +579,17 @@ bool VehiclePerceiver::_shouldStopBySignal(
         const Signal* signal = lookupTo->signal();
         if (signal)
         {
+            // 局所経路の転回方向は、現在の単路から入る交差点だけに有効。
+            // A downstream arrow governs the turn at that junction, not
+            // the turn on the current connector or at an earlier junction.
+            RelativeDirection rd = _localRoute->turning();
+            if (lookupTo != nextInter || _location->intersection())
+            {
+                const auto* out = _globalRoute->next(lookupFrom, lookupTo);
+                const int toDir = out ? lookupTo->direction(out) : -1;
+                rd = toDir >= 0 ? lookupTo->relativeDirection(fromDir, toDir)
+                                : RelativeDirection(RD::NONE);
+            }
             switch (lookupTo->permission(fromDir, rd, _vehicle))
             {
 
@@ -700,8 +710,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
 
         if (fromDir == -1)
         {
-            cout << "vehicle: " << _vehicle->id();
-            _globalRoute->print(cout);
+            break;
         }
     }
 
