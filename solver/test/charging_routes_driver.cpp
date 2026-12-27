@@ -493,7 +493,21 @@ namespace
             {
                 const auto selection = ev.selectChargingRoute(
                     badRank ? nullptr : &VehicleEV::evalByRandom, rear, front);
-                if (selection.valid() || selection.canKeepCurrent != !blocked || !unchanged())
+                if (selection.valid() || selection.canKeepCurrent != !blocked
+                    || selection.energyOnlyFailure || !unchanged())
+                {
+                    return false;
+                }
+            }
+            if (noB)
+            {
+                // The active path and A lack energy, but B has no legal route.
+                // Do not hide the latter behind a vehicle-local battery verdict.
+                ev.addBatteryRemain(1 - battery);
+                const auto mixed = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
+                ev.addBatteryRemain(battery - ev.batteryRemain());
+                if (mixed.status != Status::NoRoute || mixed.canKeepCurrent
+                    || mixed.energyOnlyFailure || !unchanged())
                 {
                     return false;
                 }
@@ -515,6 +529,7 @@ namespace
                 const auto rejected = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
                 if (!plan.valid() || ev.commitChargingRoute(plan)
                     || rejected.status != Status::BatteryInfeasible
+                    || !rejected.energyOnlyFailure
                     || rejected.failedSection != rear->nextSection(front)
                     || rejected.target || rejected.canKeepCurrent || rejected.route.isValid()
                     || ev.randomNumberGenerator()->numCalled() != draws)
@@ -532,8 +547,10 @@ namespace
                 const double speed = first->speedLimit(up);
                 first->setSpeedLimit(up, 0);
                 const auto missing = ev.trialChargingRoute(rear, front, a);
+                const auto selection = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
                 first->setSpeedLimit(up, speed);
                 if (missing.status != Status::MissingForecast || missing.canKeepCurrent
+                    || selection.status != Status::MissingForecast || selection.energyOnlyFailure
                     || missing.failedSection != first || !unchanged())
                 {
                     return false;

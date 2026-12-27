@@ -94,13 +94,13 @@ Set `CS_TIME` (service, column 6), `CS_YEN` (price, column 7) and `CS_WAIT_TIME`
 
 ## 経路探索とキャッシュ / Routing and cache
 
-充電先を選べず現在の経路も維持できない場合は、`FLAG_STRICT_ROUTING=false` でも経路探索失敗となります。施設の配置や電池残量、到達可能な経路を確認してください。
+現在の経路と試算した全候補が予測電力量の不足だけで棄却された場合、既定の `FLAG_STRICT_ROUTING=false` では当該EVだけを除去し、他車の計算を続けます。`true` では計算全体を停止します。利用できる案がなく、通行禁止、予測欠損、経路異常などを伴う場合はどちらの設定でも停止します。[充電計画の判定](charging-routing.md)と[出力の読み方](outputs.md)を参照してください。
 
-If no charging plan is feasible and the current route cannot be retained, routing fails even with `FLAG_STRICT_ROUTING=false`. Check station placement, remaining energy and route availability.
+If the current route and all tested candidates fail solely for insufficient predicted energy, the default `FLAG_STRICT_ROUTING=false` removes only the affected EV. Setting it to `true` stops the entire run. Both modes stop if no usable plan remains and a restriction, missing forecast or invalid route is involved. See [charging decisions](charging-routing.md) and [output interpretation](outputs.md).
 
 | キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
 |---|---|---|---|---|
-| `FLAG_STRICT_ROUTING` | Flag | `false` | 通常の経路探索失敗時に目的地変更や規制緩和を行わず停止 | Stop on routing failure before changing goals or relaxing restrictions |
+| `FLAG_STRICT_ROUTING` | Flag | `false` | 目的地変更や規制緩和の前に計算を停止。予測電力量不足による充電計画の不成立でも停止 | Stop before changing goals or relaxing restrictions, and on charging plan failure due to predicted energy shortfall |
 | `FLAG_CACHE_ROUTING_READ` | Flag | `true` | 保存済み経路キャッシュを読み込む | Read the persisted route cache |
 | `FLAG_CACHE_ROUTING_WRITE` | Flag | `false` | 経路キャッシュを保存する | Write the route cache |
 | `VEHICLE_CACHE_ROUTING_SIZE` | Numeric | `10000` | 経路キャッシュの保持件数 | Route cache capacity in entries |

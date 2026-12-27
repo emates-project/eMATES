@@ -4,6 +4,7 @@
  * ****************************************************************** */
 #include "CSNodeBase.hpp"
 #include "CSNodeFast.hpp"
+#include "RoadMap.hpp"
 #include "Section.hpp"
 #include "VehicleEV.hpp"
 #include "VehicleEVActor.hpp"
@@ -418,17 +419,18 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     auto& manager = AppMates::getRouterManager();
     RouterBase* router = manager.assignRouter();
     double bestCost = MAX_COST;
-    best.status = ChargingRouteTrial::Status::Unavailable;
+    using Status = ChargingRouteTrial::Status;
+    bool energyOnly = true;
+    best.status = Status::Unavailable;
     for (const auto* cs : candidates)
     {
         const auto trial = _trialChargingRoute(router, samples, rear, front, cs);
         CSCost costs(MAX_COST);
         if (!trial.valid())
         {
-            // 後の経路なしで、先に確認した電池不足の区間を消さない。
-            // Keep a concrete energy failure even if later searches find no path.
-            if (!best.valid() && (!best.failedSection
-                    || trial.status == ChargingRouteTrial::Status::BatteryInfeasible))
+            // 他の候補の電力量不足で予測欠損や経路異常を上書きしない。
+            // Preserve the first non-energy rejection if no candidate succeeds.
+            if (!best.valid() && energyOnly)
             {
                 best.status = trial.status;
                 best.failedSection = trial.failedSection;
@@ -466,16 +468,42 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             bestCost = cost;
             best = trial;
         }
+        energyOnly = energyOnly && trial.status == Status::BatteryInfeasible
+                     && trial.failedSection;
     }
     manager.releaseRouter(router);
     if (!best.valid())
     {
-        best.canKeepCurrent = canKeepChargingRoute(rear, front, &best);
+        // 現経路の接続・規制による棄却を電力量不足と混同しない。
+        // Start fresh so an invalid or prohibited path cannot inherit a
+        // candidate's battery verdict. RANDOM can have no station candidates.
+        ChargingRouteTrial current;
+        best.canKeepCurrent = canKeepChargingRoute(rear, front, &current);
+        if (!best.canKeepCurrent)
+        {
+            if (energyOnly || (current.status != Status::InvalidInput
+                               && current.status != Status::BatteryInfeasible))
+            {
+                best.status = current.status;
+                best.failedSection = current.failedSection;
+            }
+            best.energyOnlyFailure = energyOnly && current.status == Status::BatteryInfeasible
+                                     && current.failedSection;
+        }
     }
     cout << "selected CS Veh: " << id()
         << " CS: " << (best.target ? best.target->id() : "nullpt")
         << " Cost: " << bestCost << endl;
     return best;
+}
+
+//======================================================================
+void VehicleEV::retireInfeasibleTrip(
+    const Intersection* rear, const Intersection* front, const ChargingRouteTrial& trial)
+{
+    assert(!strictRouting() && trial.energyOnlyFailure && !trial.canKeepCurrent);
+    _recordRoutingFailure(rear, nullptr, front, trial.reason());
+    const_cast<RoadMap*>(_location.roadMap())->queueInfeasibleTrip(this);
 }
 
 //======================================================================

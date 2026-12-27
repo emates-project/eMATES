@@ -1,4 +1,4 @@
-"""Verify that a low-SoC EV actually reaches its requested goal (#250)."""
+"""Check charging feasibility and per-vehicle handling of failed plans (#250, #296)."""
 
 import csv
 import os
@@ -13,27 +13,82 @@ from cache_approach import count
 from routing_fixture import rows, simulate
 
 
+def prepare_case(case, capacity, *settings):
+    def write(name, *lines):
+        (case / (name + ".txt")).write_text("\n".join(lines) + "\n")
+
+    write("init", "NUM_THREAD=1", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true", *settings)
+    write("vehicleFamily", f"8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,{capacity},2.2,0.3,0.01,0.9,8")
+    return write
+
+
+def station_geometry(write, goal_x):
+    write("mapPosition", "0,0,0,0", "1,1700,0,0", "2,1800,0,0", "21,1800,100,0",
+          "19,1900,100,0", "22,2000,100,0", "3,2000,0,0", f"10,{goal_x},0,0")
+    write("unsignalizedIntersection", "1", "2", "21", "19", "22", "3")
+
+
 class ChargingFeasibilityTest(unittest.TestCase):
+    def check_run(self, case, duration, *, strict=False, cache=False, read=False):
+        cache_options = ["--cache-routing-probability", "1"] if cache else []
+        proc = subprocess.run(
+            [EXE, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-m", "-L",
+             "--gen-ev", "--no-generate-random-vehicle", *cache_options,
+             "--cache-routing-read" if read else "--no-cache-routing-read",
+             "--cache-routing-write" if cache else "--no-cache-routing-write"],
+            env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=90,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(proc.returncode, 1 if strict else 0, proc.stdout[-2000:])
+        result = case / "result"
+        with (result / "routeObservations.csv").open(newline="") as stream:
+            observations = list(csv.DictReader(stream))
+        with (result / "routeEvents.csv").open(newline="") as stream:
+            stops = [e for e in csv.DictReader(stream) if e["event"] == "routing_stopped"]
+        failed = [o for o in observations if o["status"] == "routing_failed"]
+        diagnostics = re.findall(
+            r"(WARNING|ERROR): no feasible charging plan: vehicle=(\d+) "
+            r"reason=battery_infeasible remaining_j=[\d.e+-]+ section=\d+ time_ms=(\d+)",
+            proc.stdout)
+        self.assertCountEqual(
+            diagnostics, [("ERROR" if strict else "WARNING", o["vehicle_id"], o["recorded_ms"])
+                          for o in failed])
+        self.assertCountEqual(
+            [(e["vehicle_id"], e["time_ms"], e["reason"]) for e in stops],
+            [(o["vehicle_id"], o["recorded_ms"], "battery_infeasible") for o in failed])
+        summary = re.findall(r"WARNING: isolated charging plan failures: (\d+)", proc.stdout)
+        self.assertEqual(summary, [str(len(failed))] if failed and not strict else [])
+        if strict:
+            self.assertIn("ERROR: strict routing stopped:", proc.stdout)
+        else:
+            step, unit = map(int, (result / "runInfo.txt").read_text().split())
+            self.assertEqual(step * unit, duration)
+            self.assertNotIn("ERROR: routing stopped:", proc.stdout)
+            trips = list(rows(result / "vehicleTrip.txt"))
+            by_id = {trip[0]: trip for trip in trips}
+            self.assertEqual(len(trips), len(by_id))
+            self.assertCountEqual([o["vehicle_id"] for o in observations], by_id.keys())
+            for obs in failed:
+                trip = by_id[obs["vehicle_id"]]
+                self.assertEqual(obs["actual_exit"], "")
+                self.assertEqual(len(trip), 8)
+                self.assertEqual(trip[3], "******")
+                self.assertEqual(int(trip[2]) + int(trip[4]), int(obs["recorded_ms"]))
+                self.assertLess(int(obs["recorded_ms"]), duration)
+        return observations, proc.stdout
+
     def check_trip(self, *settings, goal_x=2600, on_route=False, weights=None,
                    charge=True, cache=False, saved=None, infeasible=False,
                    limits=(), station="19,2,60"):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
-
-            def write(name, *lines):
-                (case / (name + ".txt")).write_text("\n".join(lines) + "\n")
-
+            write = prepare_case(case, 0.4, *settings)
             # Low SoC at 1, then either 2-3 or a 200 m detour via 2-21-19-22-3.
             # Removing 2-3 makes service and pass-through share the same road.
             junctions = (("2,1111,1,21", "3,1111,22,10") if on_route else
                          ("2,111111,1,3,21", "3,111111,2,10,22"))
             write("network", *junctions, "0,11,1", "1,1111,0,2", "21,1111,2,19",
                   "19,1111,21,22", "22,1111,19,3", "10,11,3")
-            write("mapPosition", "0,0,0,0", "1,1700,0,0", "2,1800,0,0", "21,1800,100,0",
-                  "19,1900,100,0", "22,2000,100,0", "3,2000,0,0", f"10,{goal_x},0,0")
-            write("unsignalizedIntersection", "1", "2", "21", "19", "22", "3")
-            write("init", "NUM_THREAD=1", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true", *settings)
-            write("vehicleFamily", "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,0.4,2.2,0.3,0.01,0.9,8")
+            station_geometry(write, goal_x)
             write("fixedGenerateTable", "1000,0,10,8-1,0")
             write("csList", station)
             if limits:
@@ -46,17 +101,9 @@ class ChargingFeasibilityTest(unittest.TestCase):
                 write("vehicleRoutingPrefRank", "1,1")
                 if saved is not None:
                     path.write_bytes(saved)
-            proc = subprocess.run(
-                [EXE, "-d", tmp + "/", "-r", "1", "-t", "250000", "-s", "-m", "-L",
-                 "--gen-ev", "--no-generate-random-vehicle", "--cache-routing-probability", "1",
-                 "--cache-routing-read" if saved is not None else "--no-cache-routing-read",
-                 "--cache-routing-write" if cache else "--no-cache-routing-write"],
-                env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=60,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            self.assertEqual(proc.returncode, 1 if infeasible else 0, proc.stdout[-2000:])
+            observations, log = self.check_run(case, 250000, cache=cache, read=saved is not None)
             result = case / "result"
-            with (result / "routeObservations.csv").open(newline="") as stream:
-                obs, = csv.DictReader(stream)
+            obs, = observations
             for key in ("requested_goal", "final_goal"):
                 self.assertEqual(obs[key], "000010", obs)
             self.assertEqual(obs["goal_changes"], "0")
@@ -65,13 +112,13 @@ class ChargingFeasibilityTest(unittest.TestCase):
                 self.assertEqual(obs["actual_exit"], "")
                 # Removing the station also changes the seeded initial SoC.
                 first_failure = "000003000010" if station else "000002000003"
-                self.assertRegex(proc.stdout, r"no feasible charging plan: vehicle=\d+ "
+                self.assertRegex(log, r"no feasible charging plan: vehicle=\d+ "
                                  r"reason=battery_infeasible remaining_j=[\d.e+-]+ section="
                                  + first_failure)
                 if station:
-                    self.assertRegex(proc.stdout, r"CS 000019 reason=battery_infeasible "
+                    self.assertRegex(log, r"CS 000019 reason=battery_infeasible "
                                      r"remaining_j=[\d.e+-]+ section=000003000010")
-                self.assertNotIn("entered CS Veh:", proc.stdout)
+                self.assertNotIn("entered CS Veh:", log)
                 return
             self.assertEqual(obs["status"], "exited", obs)
             self.assertEqual(obs["actual_exit"], obs["requested_goal"])
@@ -82,13 +129,13 @@ class ChargingFeasibilityTest(unittest.TestCase):
             self.assertEqual(trip[16], "000019" if charge else "")
             self.assertEqual(int(trip[11]) > 0, charge)
             if weights == "0,0,0,0,0,0,0,0":
-                scores = re.findall(r"search CS veh \d+ CS (\d+) cost (\S+)", proc.stdout)
+                scores = re.findall(r"search CS veh \d+ CS (\d+) cost (\S+)", log)
                 self.assertEqual(scores, [("000019", "0"), ("000010", "0")])
             if not charge:
                 self.assertTrue(0 < float(trip[17]) < 0.02)
             if "RECEIVE_WAITING_INFO_RATE=1" in settings:
-                choices = re.findall(rf"selected CS Veh: {trip[0]} CS: (\S+)", proc.stdout)
-                self.assertGreater(len(choices), 1, proc.stdout[-2000:])
+                choices = re.findall(rf"selected CS Veh: {trip[0]} CS: (\S+)", log)
+                self.assertGreater(len(choices), 1, log[-2000:])
                 self.assertEqual(set(choices), {"000019"})
             if cache:
                 return path.read_bytes()
@@ -123,6 +170,76 @@ class ChargingFeasibilityTest(unittest.TestCase):
         # Service delays entry to the last section past 150 s. At 3 km/h
         # the auxiliaries alone require more than an 80% departure provides.
         self.check_trip(limits=("150000,300000,3,10,3",), infeasible=True)
+
+    def test_mixed_fleet(self):
+        # Compare the same 60 departures in both modes, up to the first failure.
+        # Subsequent EVs can arrive, physically deplete, or fail their own plan.
+        def run(strict):
+            with tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 0.43, f"FLAG_STRICT_ROUTING={str(strict).lower()}")
+                write("network", "0,11,1", "1,1111,0,2", "2,111111,1,3,21",
+                      "21,1111,2,19", "19,1111,21,22", "22,1111,19,3",
+                      "3,111111,2,10,22", "10,11,3")
+                station_geometry(write, 2100)
+                write("csList", "19,4,60")
+                write("fixedGenerateTable", *(f"{1000 + i * 5000},0,10,{kind},0"
+                                              for i, kind in enumerate(["8-1", "2-1"] * 30)))
+                return self.check_run(case, 600000, strict=strict)[0]
+
+        normal = run(False)
+        evs = [o for o in normal if o["vehicle_type"] == "8-1"]
+        other = [o for o in normal if o["vehicle_type"] != "8-1"]
+        self.assertEqual((len(evs), len(other)), (30, 30))
+        for o in normal:
+            self.assertEqual(o["requested_goal"], "000010")
+            self.assertEqual(o["final_goal"], o["requested_goal"])
+            self.assertEqual(o["goal_changes"], "0")
+            if o["status"] == "exited":
+                self.assertEqual(o["actual_exit"], o["requested_goal"])
+            else:
+                self.assertEqual(o["vehicle_type"], "8-1")
+                self.assertIn(o["status"], ("stranded", "routing_failed"))
+                self.assertEqual(o["actual_exit"], "")
+        failures = [o for o in evs if o["status"] == "routing_failed"]
+        self.assertTrue(failures)
+        first = min(failures, key=lambda o: int(o["recorded_ms"]))
+        self.assertTrue(any(int(o["recorded_ms"]) > int(first["recorded_ms"]) for o in other))
+        strict = run(True)
+        stopped, = [o for o in strict if o["status"] == "routing_failed"]
+        self.assertEqual(stopped["recorded_ms"], "308300")
+        self.assertEqual(stopped, first)
+        self.assertTrue(any(o["status"] == "interrupted" for o in strict))
+
+    def test_two_roads(self):
+        # With no stations, only the slower 600 m road fits the EV budget.
+        # A conventional vehicle follows through the same fork in both cases.
+        for weights, expected in (("0,1,0,0,0,0,0", "routing_failed"),
+                                  ("1,0,0,0,0,0,0", "exited")):
+            with self.subTest(weights=weights), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 0.72)
+                write("network", "0,11,1", "1,1111,0,2", "2,111111,1,3,4", "4,1111,2,5",
+                      "5,1111,4,3", "3,111111,2,10,5", "10,11,3")
+                write("mapPosition", "0,0,0,0", "1,4300,0,0", "2,4500,0,0", "4,4500,800,0",
+                      "5,5100,800,0", "3,5100,0,0", "10,5300,0,0")
+                write("unsignalizedIntersection", "1", "2", "3", "4", "5")
+                write("speedLimit", "2,3,10")
+                write("evAuxiliary", "8-1,200")
+                write("csList", "")
+                write("vehicleRoutingParam", weights)
+                write("fixedGenerateTable", "1000,0,10,8-1,0", "100000,0,10,2-1,0")
+                observations, log = self.check_run(case, 620000)
+                ev, = [o for o in observations if o["vehicle_type"] == "8-1"]
+                car, = [o for o in observations if o["vehicle_type"] != "8-1"]
+                self.assertEqual(ev["status"], expected)
+                self.assertEqual(ev["final_goal"], "000010")
+                self.assertEqual((car["status"], car["actual_exit"]), ("exited", "000010"))
+                if expected == "routing_failed":
+                    self.assertIn("section=000004000005", log)
+                    self.assertGreater(int(car["recorded_ms"]), int(ev["recorded_ms"]))
+                else:
+                    self.assertEqual(ev["actual_exit"], "000010")
 
     def test_power_basis_changes_onward_arrival(self):
         # A synthetic low efficiency moves only the AC-limited service into

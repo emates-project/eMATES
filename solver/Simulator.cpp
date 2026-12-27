@@ -544,6 +544,10 @@ bool Simulator::incrementStep()
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+    // 車線の並列走査が終わるまで失敗車両を生存させる。
+    // All lane traversals must finish before removing failed EVs.
+    _roadMap->retireInfeasibleTrips();
+
     // 並列領域を出てから中断し，失敗したステップを出力しない．
     // Stop after the parallel region, before publishing a partial step.
     if (AppMates::getRouterManager().routingFailed())
@@ -735,6 +739,11 @@ void Simulator::writeStepResult() const
 void Simulator::writeResultAtExit() const
 {
     const auto& gv = AppMates::getGVManager();
+    if (_roadMap && _roadMap->isolatedTripCount())
+    {
+        cerr << "WARNING: isolated charging plan failures: "
+             << _roadMap->isolatedTripCount() << endl;
+    }
     if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS") || gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
     {
         for (auto* vehicle : AppMates::getObjectManager().vehicles())

@@ -291,10 +291,15 @@ void VehicleEVActor::act()
 
         // ここから、Vehicleの処理と同じ
 
-        const_cast<Lane*>(_location->lane())
-            ->registerAgentToAdd(_vehicle);
-        const_cast<Lane*>(_location->lane())
-            ->setLastArrivalTime(AppMates::getTimeManager().time());
+        // 失敗車は次ステップの車線に登録しない。今回の走行電力は積算する。
+        // Avoid a stale next-step entry but still account for this step's energy.
+        if (!ev->routingFailed())
+        {
+            const_cast<Lane*>(_location->lane())
+                ->registerAgentToAdd(_vehicle);
+            const_cast<Lane*>(_location->lane())
+                ->setLastArrivalTime(AppMates::getTimeManager().time());
+        }
     }
 
 #ifdef INCLUDE_PEDESTRIANS
@@ -305,7 +310,7 @@ void VehicleEVActor::act()
      * Registration to the crosswalk lane that this vehicle will enter
      * without being able to stop upstream.
      */
-    if (ev->pedExt()->requiresNotification())
+    if (!ev->routingFailed() && ev->pedExt()->requiresNotification())
     {
         ev->pedExt()->notifyCrosswalkLane();
     }
@@ -466,15 +471,34 @@ void VehicleEVActor::_runIntersection2Section()
         {
             // 全案不可のとき、棄却した直行経路へ暗黙に戻さない。
             // A failed decision must not silently reinstate an infeasible direct trip.
-            const char* reason = trial.valid() ? "stale_charging_route" : trial.reason();
-            const auto* section = trial.failedSection;
+            // 試算の始点には進入元がないので、実際の転向規制も確認する。
+            // The trial starts at rear and cannot see the actual incoming turn.
+            const auto* restriction = _location->section()->entryRestriction(
+                _location->prevIntersection(), rear, *_body->type());
+            const char* reason = restriction ? restriction
+                : trial.valid() ? "stale_charging_route" : trial.reason();
+            const auto* section = restriction ? _location->section() : trial.failedSection;
+            const bool isolate = !ev->strictRouting() && !restriction && trial.energyOnlyFailure;
 #pragma omp critical(out_critical)
             {
-                cerr << "ERROR: no feasible charging plan: vehicle=" << ev->id()
+                cerr << (isolate ? "WARNING" : "ERROR")
+                     << ": no feasible charging plan: vehicle=" << ev->id()
                      << " reason=" << reason << " remaining_j=" << ev->batteryRemain()
-                     << " section=" << (section ? section->id() : "-") << endl;
+                     << " section=" << (section ? section->id() : "-")
+                     << " time_ms=" << AppMates::getTimeManager().time() << endl;
             }
-            ev->stopRouting(rear, nullptr, front, reason);
+            if (isolate)
+            {
+                ev->retireInfeasibleTrip(rear, front, trial);
+            }
+            else if (restriction)
+            {
+                ev->stopRouting(_location->prevIntersection(), rear, front, reason);
+            }
+            else
+            {
+                ev->stopRouting(rear, nullptr, front, reason);
+            }
         }
     }
     // [EV] ここまで

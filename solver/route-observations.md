@@ -43,7 +43,7 @@ One row per vehicle placed on the road. A strict routing failure before insertio
 | `requested_origin`, `requested_waypoints`, `requested_goal` | 初回探索前のODと経由地。経由地は順に `\|` で連結 / Resolved initial OD and ordered waypoints, separated by a pipe |
 | `final_goal` | 最後の経路目標 / Last assigned routing goal |
 | `actual_exit` | 車両を削除したODノード。未退出は空欄 / Removing OD node, blank if no exit was observed |
-| `status` | `exited` 退出、`unfinished` 設定時刻に残存、`interrupted` 計算中断時の他の走行車、`stranded` 電欠、`routing_failed` 厳格モードの中断原因車 / Exited, active at the time limit, interrupted by shutdown, battery depletion, or vehicle causing a strict routing stop |
+| `status` | `exited` 退出、`unfinished` 設定時刻に残存、`interrupted` 計算中断時の他の走行車、`stranded` 実電欠、`routing_failed` 経路・充電計画の不成立による走行打ち切り / Exited, active at the time limit, interrupted by shutdown, physical depletion, or trip stopped by routing or charging plan failure |
 | `search_failures`, `goal_changes` | 実走用の探索失敗回数と目標変更回数 / Failed driving searches and actual goal changes |
 | `relaxed_choices`, `prohibited_entries` | 規制を外した候補の選択回数と禁止方向への実進入回数 / Relaxed choices and actual prohibited entries |
 
@@ -57,10 +57,15 @@ Events are ordered within each vehicle. Use `time_ms` for cross-vehicle chronolo
 | --- | --- | --- | --- | --- |
 | `search_failed` | 探索起点 / Search origin | | 試行時の目標 / Attempted goal | `no_route` |
 | `routing_stopped` | 探索起点または進入元 / Search origin or approach | 流出元 / Junction | 目標または禁止行先 / Goal or blocked exit | `no_route`, `no_legal_candidate`, `turn`, `section`, `turn+section` |
+| `routing_stopped` | 充電計画の判断地点 / Charging decision node | | 流出先の隣接点 / Next node | `battery_infeasible`, `missing_forecast`, `unavailable`, `invalid_input`, `no_route`, `stale_charging_route` |
 | `goal_changed` | 旧目標 / Previous goal | | 新目標 / Replacement goal | `no_route` |
 | `relaxed_choice` | 進入元 / Approach | 交差点 / Junction | 選択先 / Candidate | `no_legal_candidate` |
 | `prohibited_entry` | 進入元、初期配置時は空欄 / Approach, blank on initial placement | 流出元 / Junction | 実際の行先 / Actual next node | `turn`, `section`, `turn+section` |
 | `stranded` | | | | `battery_depleted` |
+
+通常モードで[予測電力量不足だけが原因の場合](../doc/manual/charging-routing.md)、`routing_stopped` は当該EVの走行終了を表し、他車は走行を続ける。最初に不足する単路は流出直後とは限らないため、標準エラーの `section` を参照する。
+
+In normal mode, when [predicted energy shortage is the only cause](../doc/manual/charging-routing.md), `routing_stopped` ends that EV's trip and other trips continue. The first deficient section can be farther downstream. Check `section` on stderr.
 
 同じ交差点への進入中に同じ緩和候補を連続して選んでも1回とする。実進入は、実際の方向と車種に対して転向と流出単路の規制を調べ、両方禁止でも1回とする。探索確率は通行規制に含めない。違反車両数は `prohibited_entries > 0` の車両行を数える。警告行数や候補の選択回数とは異なる。
 

@@ -21,6 +21,7 @@
 #include "VehicleEV.hpp"
 #include "io/VehicleTripWriter.hpp"
 #include <AmuPoint.hpp>
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iostream>
@@ -246,7 +247,48 @@ void RoadMap::deleteArrivedAgents()
 //======================================================================
 void RoadMap::addStrandedAgent(VehicleEV* vehicle)
 {
+#pragma omp critical(stopped_ev_queue)
     _strandedAgents.push_back(vehicle);
+}
+
+namespace
+{
+    // 削除時点の登録車線は、移動後の位置と一致するとは限らない。
+    // Unlink from the lane that still owns the current step's entry.
+    void removeStoppedEV(VehicleEV* vehicle, const Lane* registeredLane)
+    {
+        auto& agents = const_cast<Lane*>(registeredLane)->agents();
+        const auto it = find(agents.begin(), agents.end(), vehicle);
+        assert(it != agents.end());
+        if (it != agents.end())
+        {
+            agents.erase(it);
+        }
+        VehicleTripWriter::writeRouteObservation(vehicle, nullptr);
+        AppMates::getObjectManager().deleteVehicle(vehicle);
+    }
+}
+
+void RoadMap::queueInfeasibleTrip(VehicleEV* vehicle)
+{
+#pragma omp critical(stopped_ev_queue)
+    _infeasibleTrips.push_back(vehicle);
+}
+
+void RoadMap::retireInfeasibleTrips()
+{
+    // 交差点からの流出時に判定済み。次の単路には登録していない。
+    // The decision occurs on leaving the junction, before next-lane registration.
+    for (auto* vehicle : _infeasibleTrips)
+    {
+        if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
+        {
+            VehicleTripWriter::writeUnfinishedTrip(vehicle);
+        }
+        removeStoppedEV(vehicle, vehicle->location()->prevLane());
+    }
+    _isolatedTripCount += _infeasibleTrips.size();
+    _infeasibleTrips.clear();
 }
 
 //======================================================================
@@ -295,15 +337,7 @@ void RoadMap::deleteStrandedAgents()
 
         cout << endl;
 
-        // Laneの_agentsからも削除しておく
-        auto& agents = const_cast<Lane*>(strandedAgent->location()->lane())->agents();
-        auto itr = find(agents.begin(), agents.end(), strandedAgent);
-        assert(itr != agents.end());
-        agents.erase(itr);
-
-        // ここでObjectManagerから消去される
-        VehicleTripWriter::writeRouteObservation(strandedAgent, nullptr);
-        AppMates::getObjectManager().deleteVehicle(strandedAgent);
+        removeStoppedEV(strandedAgent, strandedAgent->location()->lane());
     }
     _strandedAgents.clear();
 }

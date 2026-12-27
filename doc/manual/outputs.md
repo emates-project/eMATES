@@ -30,7 +30,7 @@ The [analyzer](analyze_trips.py) joins the two files by vehicle ID within one ru
 | --- | --- |
 | `trips` | 道路に配置された車両の記録数 / Trip rows for vehicles placed on the road |
 | `completed`, `reached_goal` | ODで退出した台数、そのうち要求終点で退出した台数 / All OD exits, then those at the originally requested goal |
-| `unfinished`, `interrupted`, `routing_failed`, `stranded` | 配置後の時間切れ、中断、探索中止原因車、電欠 / On-road time limit, interruption, routing failure, depletion |
+| `unfinished`, `interrupted`, `routing_failed`, `stranded` | 配置後の時間切れ、中断、経路・充電計画の不成立、実電欠 / On-road time limit, interruption, routing or charging plan failure, physical depletion |
 | `pre_entry` | 配置前の探索失敗。`trips` の外数 / Strict failures before insertion, excluded from `trips` |
 | `ev_completed` | 退出した19列のEV / Exited EVs with 19 fields |
 | `charged`, `missing_cs_end` | 上記EVのうち給電時間が正の台数、訪問先はあるが終了時刻がない台数 / Of those EVs, counts with positive recorded service and with a station but no service end, respectively |
@@ -94,7 +94,7 @@ Unless specified, timestamps are simulation milliseconds, durations are in ms an
 | 形式 / Width | 列 / Columns | 順番と意味 / Fields in order |
 | --- | --- | --- |
 | 8, 19 | 1–2 | 車両ID、車種（例 `8-1`） / Vehicle ID, type (e.g. `8-1`) |
-| 8, 19 | 3–5 | 流入時刻、削除時刻（残存は `******`）、流入から記録までの時間 / Insertion, removal (`******` if still present), elapsed time to recording |
+| 8, 19 | 3–5 | 流入時刻、退出時刻（未到着は `******`）、流入から記録までの時間 / Insertion, exit (`******` for incomplete trips), elapsed time to recording |
 | 8 | 6–8 | 出発地、最終の経路目標、走行距離 / Origin, last assigned goal, distance |
 | 19 | 6–8 | CS待ち行列への入庫、給電開始、給電終了の各時刻 / Station admission, service start, service end |
 | 19 | 9–10 | CS滞在を除く時間（5−13）、総時間（5と同じ） / Elapsed less station stay (5−13), total (same as 5) |
@@ -121,7 +121,7 @@ vehicle_id,vehicle_type,start_ms,recorded_ms,requested_origin,requested_waypoint
 | `exited` | ODで退出。要求終点への到着には `actual_exit == requested_goal` も必要 / OD exit. Also require `actual_exit == requested_goal` for an arrival at the original goal |
 | `unfinished` | 設定終了時刻に残存 / Still present at time limit |
 | `interrupted` | 計算中断時などに残存した他車 / Other vehicle present at an early stop |
-| `routing_failed` | 経路探索による中止原因車。配置前は `start_ms` が空欄 / Vehicle causing a routing stop. Blank `start_ms` before insertion |
+| `routing_failed` | 経路・充電計画の不成立で走行を打ち切った車両。配置前は `start_ms` が空欄 / Trip stopped by routing or charging plan failure. Blank `start_ms` before insertion |
 | `stranded` | 電欠。終了時まで残る場合がある / Depleted, possibly still present at shutdown |
 
 ### routeEvents.csv
@@ -134,9 +134,13 @@ vehicle_id,time_ms,event,from,via,to,reason
 
 Events are flushed per vehicle. Sort by `time_ms` for chronology across vehicles. Node fields vary by event and are blank when inapplicable. Aggregate by vehicle before joining to trips to avoid counting one trip repeatedly. See [イベント・理由の対応表 / Event and reason definitions](../../solver/route-observations.md).
 
-経路探索により中断した場合、失敗ステップの通常出力とキャッシュ保存は省略される。`FLAG_STRICT_ROUTING=false` でも、施設の通過禁止や[実行可能な充電計画がない場合](charging-routing.md)に中断することがある。プロセスの終了コードと標準エラーを確認し、途中結果は診断用として扱う。
+通常モードで[予測電力量の不足だけで走行を打ち切ったEV](charging-routing.md)は、`routing_failed`（`actual_exit` は空欄）とイベント `routing_stopped`（`battery_infeasible`）を各1回記録する。`vehicleTrip.txt` は8列で、4列目は `******`、5列目は打ち切りまでの経過時間 [ms]。観測が無効でも、該当車があれば終了時の標準エラーに `WARNING: isolated charging plan failures: N` と台数を表示する。計算が正常終了してもこの台数を確認する。
 
-When routing stops the run, the solver skips regular output for the failed step and skips saving the routing cache. A station passage ban or a [lack of feasible charging plans](charging-routing.md) can stop a run even with `FLAG_STRICT_ROUTING=false`. Check the process exit code and stderr. Treat partial results as diagnostics.
+In normal mode an EV removed [solely for a predicted energy shortfall](charging-routing.md) has one `routing_failed` outcome (blank `actual_exit`) and one `routing_stopped` event (`battery_infeasible`). Its eight-field trip row has `******` in field 4 and elapsed time to removal [ms] in field 5. Check stderr even on success. If any such trips occurred, the final warning reports `WARNING: isolated charging plan failures: N` even with observations disabled.
+
+経路探索で計算全体が中断した場合は、失敗ステップの通常出力とキャッシュ保存が省略される。終了コードと標準エラーを確認し、途中結果は診断用として扱う。
+
+When routing stops the whole run, the solver skips regular output for the failed step and skips saving the routing cache. Check the process exit code and stderr. Treat partial results as diagnostics.
 
 ### evAuxiliary.csv
 
