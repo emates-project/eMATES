@@ -491,6 +491,10 @@ if(BUILD_MATES_CALC)
       set_tests_properties(${test_name} PROPERTIES LABELS "short" TIMEOUT 180)
     endforeach()
     set_tests_properties(isolated-station PROPERTIES TIMEOUT 240)
+    add_test(NAME thread-settings
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/thread_settings.py"
+              $<TARGET_FILE:advmates-calc> $<BOOL:${OPENMP_FOUND}>)
+    set_tests_properties(thread-settings PROPERTIES LABELS "short" TIMEOUT 90)
     add_test(NAME manual-samples
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/manual_samples.py"
               $<TARGET_FILE:advmates-calc> "${INCLUDE_TRAMS}" "${INCLUDE_PEDESTRIANS}")

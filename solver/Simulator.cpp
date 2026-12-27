@@ -450,6 +450,20 @@ bool Simulator::incrementStep()
 
 #pragma omp parallel
     {
+        // 追加の並列領域を作らず、実際の処理に参加したスレッド数を記録する。
+        // Measure the first action team in place. Runtime limits can reduce its size.
+#pragma omp master
+        {
+            if (AppMates::getTimeManager().step() == 1)
+            {
+#ifdef _OPENMP
+                const int team = omp_get_num_threads();
+#else
+                const int team = 1;
+#endif
+                amu::msg::status(cout, "first action team size: " + to_string(team));
+            }
+        }
         //--------------------------------------------------------------
         // 車両: 認知前に必要な処理
         // Vehicle: necessary processing before recognition
