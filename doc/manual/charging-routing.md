@@ -106,6 +106,14 @@ Pass cost is `extra metres × DISTANCE + extra seconds × TIME`, using columns 1
 
 ## 充電先の到達可能性 / Charging route feasibility
 
+既定では、候補の給電費用を判断時点の電池残量から求めます。`init.txt` で `FLAG_SCORE_CS_AT_ARRIVAL=true` とすると、到着時の予測残量から求めた給電秒数を `CS_TIME` で重み付けします。`FLAG_CHECK_EV_ROUTE_ENERGY=false` の場合は到着予測を作らず、判断時の残量を使います。どちらでも、残量検査を行う場合の後続区間の予測には、到着時の残量・待ち・給電を織り込みます。待ちを費用に含める戦略は `WAITING_SUM_COST` です。
+
+By default the service cost uses battery energy at the decision time. Set `FLAG_SCORE_CS_AT_ARRIVAL=true` in `init.txt` to weight service seconds derived from predicted arrival energy by `CS_TIME`. With `FLAG_CHECK_EV_ROUTE_ENERGY=false`, arrival forecasts are skipped and scoring falls back to current energy. Whenever onward feasibility is checked, it includes arrival energy, waiting and service under either scoring rule. Only `WAITING_SUM_COST` adds waiting to the score.
+
+候補比較の再現手順と列の説明は [CS 選択の計測](../cs-benchmark.md) を参照してください。
+
+See [Measuring charging-station choice](../cs-benchmark.md) for the comparison procedure and output fields.
+
 階層探索では集約リンクを走行順に展開します。キャッシュから得た経路も、現在の車両の残量と時刻で再評価します。上り坂の途中で電欠する経路に、後の下り坂の回生分を先に充当することはできません。以下は[設定](settings.md)の `FLAG_CHECK_EV_ROUTE_ENERGY=true`（既定）の場合です。
 
 Hierarchical routes expand into physical sections in travel order. Cached paths are evaluated with the current EV's energy and time. Recovery on a later descent cannot pay for an earlier climb. The checks below apply with the default [setting](settings.md) `FLAG_CHECK_EV_ROUTE_ENERGY=true`.

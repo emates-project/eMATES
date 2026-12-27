@@ -50,20 +50,24 @@ namespace cs_benchmark
         return {};
     }
 
-    void record(const Intersection* target, const VehicleEV::ChargingRouteTrial& trial,
-                const VehicleEV::CSCost& cost)
+    void record(const VehicleEV::ChargingRouteTrial& trial, const VehicleEV::CSCost& cost,
+                bool finalist)
     {
+        const auto* target = trial.target;
         const bool station = dynamic_cast<const CSNodeBase*>(target);
+        const bool valid = trial.valid() && cost.total() < charging_choice::maxCost;
         std::ostringstream values;
-        values << std::setprecision(17) << (station ? "station" : "direct") << ','
+        const bool terminal = trial.valid() && trial.target == trial.gates.back();
+        values << std::setprecision(17)
+               << (station ? (terminal ? "destination" : "station") : "direct") << ','
                << target->id() << ',' << trial.reason() << ',' << trial.alternativeResult();
-        if (trial.valid())
+        if (valid)
         {
             values << ',' << trial.costToTarget << ',' << trial.passesToTarget << ','
                    << trial.passCostToTarget << ',' << trial.route.cost() << ','
                    << trial.passesToGoal << ',' << trial.passCostToGoal << ','
                    << cost.chargeSeconds << ',' << cost.waiting << ',';
-            if (station) values << counters->tariff;
+            if (station) values << cost.tariff;
             values << ',' << cost.route << ',' << cost.chargeTime << ',' << cost.waitCost
                    << ',' << cost.yen << ',' << cost.total();
         }
@@ -71,6 +75,18 @@ namespace cs_benchmark
         {
             values << std::string(14, ','); // No fabricated prices or zero service on failure.
         }
+        values << ',' << trial.roadFound << ',' << trial.energyChecked
+               << ',' << cost.deltaReason() << ',';
+        if (cost.delta == VehicleEV::CSCost::Delta::Available) values << cost.deltaRoad;
+        values << ',' << finalist;
+        if (valid && trial.visit.approach)
+        {
+            const auto& v = trial.visit;
+            values << ',' << v.approach->id() << ',' << v.arrivalMs << ',' << v.arrivalJ
+                   << ',' << v.departureMs << ',' << v.departureJ << ',' << v.serviceSeconds
+                   << ',' << v.waitSeconds;
+        }
+        else values << std::string(7, ',');
         if (paths)
         {
             values << ',';
@@ -81,7 +97,7 @@ namespace cs_benchmark
                 first = false;
             }
         }
-        rows.push_back({target, trial.valid(), cost.total(), values.str()});
+        rows.push_back({target, valid, cost.total(), values.str()});
     }
 
     std::string option(const char* name, const char* fallback)
@@ -128,7 +144,9 @@ namespace cs_benchmark
                 candidates << "vehicle_id,decision,rank,selected,committed,kind,id,status,"
                     "alternative,target_cost,target_passes,target_pass_cost,goal_cost,"
                     "goal_passes,goal_pass_cost,service_s,wait_s,tariff,route_term,service_term,"
-                    "wait_term,price_term,total" << (paths ? ",path" : "") << '\n';
+                    "wait_term,price_term,total,road_found,energy_checked,delta_status,delta_road,"
+                    "finalist,approach,arrival_ms,arrival_j,departure_ms,departure_j,forecast_service_s,"
+                    "forecast_wait_s" << (paths ? ",path" : "") << '\n';
             }
 
             // Generate the real EV and ordinary OD route once, including cold/warm cache use.
@@ -166,9 +184,12 @@ namespace cs_benchmark
                 Counters work;
                 work.shareArrivals = option("EMATES_SHARE_ARRIVALS", "1") == "1";
                 counters = measure ? &work : nullptr;
+                VehicleEV::ChargingCandidates evaluated;
                 const auto before = ev->randomNumberGenerator()->numCalled();
                 const auto started = Clock::now();
-                const auto selected = ev->selectChargingRoute(score, rear, front);
+                const auto selected = ev->selectChargingRoute(
+                    score, rear, front, measure ? &evaluated : nullptr);
+                const auto shortlist = charging_choice::finalists(evaluated.options, 2);
                 const bool committed = ev->commitChargingRoute(selected);
                 const auto duration = elapsedNs(started);
                 counters = nullptr;
@@ -180,6 +201,12 @@ namespace cs_benchmark
                           << draws << ' ' << roadDraws << ' ' << engine() << '\n';
                 if (!measure) continue;
                 const auto writing = Clock::now();
+                std::vector<bool> included(evaluated.plans.size(), false);
+                for (const auto& option : shortlist) included.at(option.index) = true;
+                for (std::size_t i = 0; i < included.size(); ++i)
+                {
+                    record(evaluated.plans[i], evaluated.costs[i], included[i]);
+                }
                 std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
                     return a.valid != b.valid ? a.valid : a.total < b.total;
                 });

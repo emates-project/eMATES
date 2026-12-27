@@ -215,6 +215,57 @@ double VehicleEV::CSCost::total() const
     return route < MAX_COST && std::isfinite(sum) && sum < MAX_COST ? sum : MAX_COST;
 }
 
+const char* VehicleEV::CSCost::deltaReason() const
+{
+    switch (delta)
+    {
+    case Delta::Available:   return "available";
+    case Delta::NoDirect:    return "no_direct";
+    case Delta::InvalidPlan: return "invalid_plan";
+    default:                 return "not_tried";
+    }
+}
+
+void VehicleEV::ChargingCandidates::add(const Intersection* candidate, const Intersection* goal,
+                                       ChargingRouteTrial&& trial, const CSCost& cost)
+{
+    using charging_choice::Kind;
+    if (trial.valid() && cost.total() < MAX_COST)
+    {
+        const auto kind = candidate != goal ? Kind::Fast
+            : dynamic_cast<const CSNodeBase*>(goal) ? Kind::Destination : Kind::Direct;
+        options.push_back({kind, candidate->id(), cost.total(), plans.size()});
+    }
+    // 失敗した候補も識別できるよう診断用コピーにだけ目標を保つ。
+    // Preserve the requested target even in rejected diagnostic rows.
+    trial.target = candidate;
+    plans.push_back(std::move(trial));
+    costs.push_back(cost);
+}
+
+void VehicleEV::ChargingCandidates::compareRoadCosts(const Intersection* goal)
+{
+    // 基準は今回の直行試算だけ。既走行分を引き直さない。
+    // Use only this decision's direct trial. The route already excludes past travel.
+    const auto direct = std::find_if(plans.begin(), plans.end(),
+        [goal](const ChargingRouteTrial& trial) { return trial.target == goal; });
+    using Delta = CSCost::Delta;
+    for (std::size_t i = 0; i < plans.size(); ++i)
+    {
+        const auto& trial = plans[i];
+        auto& cost = costs[i];
+        if (!trial.valid()) cost.delta = Delta::InvalidPlan;
+        else if (direct == plans.end()) cost.delta = Delta::NotTried;
+        else if (!direct->valid()) cost.delta = Delta::NoDirect;
+        else
+        {
+            cost.delta = Delta::Available;
+            cost.deltaRoad = (trial.route.cost() - trial.passCostToGoal)
+                - (direct->route.cost() - direct->passCostToGoal);
+        }
+    }
+}
+
 //======================================================================
 bool VehicleEV::canKeepChargingRoute(
     const Intersection* rear, const Intersection* front, ChargingRouteTrial* failure) const
@@ -329,7 +380,8 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     {
         return result;
     }
-    result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection);
+    result.roadFound = true;
+    result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection, &result);
     if (result.status == ChargingRouteTrial::Status::BatteryInfeasible)
     {
         const auto* firstFailure = result.failedSection;
@@ -445,8 +497,10 @@ Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
 
 //======================================================================
 VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
-    CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front)
+    CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front,
+    ChargingCandidates* evaluated)
 {
+    if (evaluated) *evaluated = ChargingCandidates();
     ChargingRouteTrial best;
     if (!callback)
     {
@@ -459,6 +513,12 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         && std::find(candidates.begin(), candidates.end(), _globalRoute.goal()) == candidates.end())
     {
         candidates.push_back(_globalRoute.goal());
+    }
+    if (evaluated)
+    {
+        evaluated->plans.reserve(candidates.size());
+        evaluated->costs.reserve(candidates.size());
+        evaluated->options.reserve(candidates.size());
     }
 
     // 道路の確率条件と候補選択の乱数を分ける。経路のない候補は抽選しない。
@@ -482,7 +542,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
 #endif
     for (const auto* cs : candidates)
     {
-        const auto trial = _trialChargingRoute(
+        auto trial = _trialChargingRoute(
             router, samples, rear, front, cs,
             share && cs != _globalRoute.goal() ? &arrivals : nullptr);
         CSCost costs(MAX_COST);
@@ -525,7 +585,6 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         const double cost = costs.total();
 #ifdef EMATES_CS_BENCHMARK
         const auto logging = cs_benchmark::Clock::now();
-        if (cs_benchmark::counters) cs_benchmark::record(cs, trial, costs);
 #endif
         cout << "search CS"
             << " veh " << id() << " CS " << cs->id()
@@ -552,8 +611,10 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         }
         energyOnly = energyOnly && trial.status == Status::BatteryInfeasible
                      && trial.failedSection;
+        if (evaluated) evaluated->add(cs, _globalRoute.goal(), std::move(trial), costs);
     }
     manager.releaseRouter(router);
+    if (evaluated) evaluated->compareRoadCosts(_globalRoute.goal());
     if (!best.valid())
     {
         // 現経路の接続・規制による棄却を電力量不足と混同しない。
@@ -669,7 +730,8 @@ VehicleEV::CSCost VehicleEV::_scoreTrial(const ChargingRouteTrial& trial, CostSt
 {
     const bool prefix = strategy == CostStrategy::COST;
     auto cost = _costWithCharging(prefix ? trial.costToTarget : trial.route.cost(),
-                                  trial.target, strategy);
+                                  trial.target, strategy,
+                                  trial.visit.approach ? &trial.visit : nullptr);
     cost.passCount = prefix ? trial.passesToTarget : trial.passesToGoal;
     cost.passage = prefix ? trial.passCostToTarget : trial.passCostToGoal;
     return cost;
@@ -677,7 +739,8 @@ VehicleEV::CSCost VehicleEV::_scoreTrial(const ChargingRouteTrial& trial, CostSt
 
 //======================================================================
 VehicleEV::CSCost VehicleEV::_costWithCharging(
-    double routeCost, const Intersection* target, CostStrategy strategy)
+    double routeCost, const Intersection* target, CostStrategy strategy,
+    const ChargingRouteTrial::Visit* visit)
 {
     if (!std::isfinite(routeCost) || routeCost >= MAX_COST)
     {
@@ -702,10 +765,13 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     // 待ち時間は評価する戦略だけが読み、重み付け前に利用可否を確認する。
     // Only the waiting strategy reads the wait. Check it before weighting.
     CSCost cost(routeCost);
-    cost.chargeSeconds = cs->chargingTimeForRouting(this);
+    // 互換設定では現在の残量を維持。到着時評価なら後続走行と同じ予測を使う。
+    // Arrival scoring reuses the onward forecast. Keep current energy by default.
+    cost.chargeSeconds = visit && AppMates::getGVManager().getFlag("FLAG_SCORE_CS_AT_ARRIVAL")
+        ? visit->serviceSeconds : cs->chargingTimeForRouting(this);
     if (strategy == CostStrategy::WAITING_SUM_COST)
     {
-        cost.waiting = cs->estimatedWaitingTime();
+        cost.waiting = visit ? visit->waitSeconds : cs->estimatedWaitingTime();
     }
     if (!std::isfinite(cost.chargeSeconds) || !std::isfinite(cost.waiting))
     {
@@ -718,11 +784,8 @@ VehicleEV::CSCost VehicleEV::_costWithCharging(
     cost.waitCost = cost.waiting * _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)];
     // 価格は設定元の単位のまま1回だけ評価する。
     // Apply the price weight once, without multiplying by energy or time.
-    const double tariff = cs->priceForRouting();
-#ifdef EMATES_CS_BENCHMARK
-    if (cs_benchmark::counters) cs_benchmark::counters->tariff = tariff;
-#endif
-    cost.yen = tariff * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
+    cost.tariff = cs->priceForRouting();
+    cost.yen = cost.tariff * _routingParams[toUnderlying(RoutingParamIndex::CS_YEN)];
     if (!std::isfinite(cost.chargeTime) || !std::isfinite(cost.waitCost)
         || !std::isfinite(cost.yen))
     {

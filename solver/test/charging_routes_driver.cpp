@@ -564,14 +564,41 @@ namespace
             }
             if (noDirect)
             {
-                const auto selection = ev.selectChargingRoute(&VehicleEV::evalByCost, rear, front);
-                if (!selection.valid() || selection.target != b || !unchanged())
+                VehicleEV::ChargingCandidates candidates;
+                const auto selection = ev.selectChargingRoute(
+                    &VehicleEV::evalByCost, rear, front, &candidates);
+                if (!selection.valid() || selection.target != b || !unchanged()
+                    || candidates.plans.size() != 2 || candidates.options.size() != 1
+                    || candidates.costs[0].delta != VehicleEV::CSCost::Delta::NoDirect
+                    || candidates.plans[1].roadFound || !candidates.plans[0].visit.approach)
                 {
                     return false;
                 }
             }
             if (mode == "open")
             {
+                VehicleEV::ChargingCandidates evaluated;
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto chosen = ev.selectChargingRoute(
+                        &VehicleEV::evalByCost, rear, front, &evaluated);
+                    if (!chosen.valid() || !unchanged() || evaluated.options.size() != 3
+                        || evaluated.plans.size() != 3 || evaluated.costs.size() != 3)
+                        return false;
+                    for (const auto& option : evaluated.options)
+                    {
+                        const auto& plan = evaluated.plans[option.index];
+                        const auto& cost = evaluated.costs[option.index];
+                        const auto& direct = evaluated.plans.back();
+                        if (direct.target != goal || !plan.visit.approach
+                            || plan.visit.arrivalJ <= 0 || plan.visit.departureJ < plan.visit.arrivalJ
+                            || cost.route != plan.costToTarget
+                            || cost.delta != VehicleEV::CSCost::Delta::Available
+                            || std::abs(cost.deltaRoad - (plan.route.cost() - plan.passCostToGoal)
+                                        + (direct.route.cost() - direct.passCostToGoal)) > 1e-7)
+                            return false;
+                    }
+                }
                 // An earlier proposal and the current (possibly cached) path
                 // both expire when the battery cannot reach the first station.
                 const auto plan = ev.trialChargingRoute(rear, front, a);
@@ -592,8 +619,11 @@ namespace
                     return false;
                 }
                 ev.addBatteryRemain(1 - battery);
-                const auto rejected = ev.selectChargingRoute(&VehicleEV::evalByRandom, rear, front);
+                const auto rejected = ev.selectChargingRoute(
+                    &VehicleEV::evalByRandom, rear, front, &evaluated);
                 if (ev.commitChargingRoute(plan)
+                    || !evaluated.options.empty() || evaluated.plans.size() != 2
+                    || !evaluated.plans[0].roadFound || !evaluated.plans[0].energyChecked
                     || rejected.status != Status::BatteryInfeasible
                     || !rejected.energyOnlyFailure
                     || rejected.failedSection != rear->nextSection(front)

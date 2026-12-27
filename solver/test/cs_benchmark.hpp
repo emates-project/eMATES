@@ -21,12 +21,9 @@ namespace cs_benchmark
         bool shareArrivals = true;
         std::uint64_t linkCosts = 0;
         std::uint64_t loggingNs = 0;
-        double tariff = 0;
     };
     extern thread_local Counters* counters;
     extern thread_local unsigned long long roadDraws;
-    void record(const Intersection* target, const VehicleEV::ChargingRouteTrial& trial,
-                const VehicleEV::CSCost& cost);
     inline std::uint64_t elapsedNs(Clock::time_point start)
     {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(

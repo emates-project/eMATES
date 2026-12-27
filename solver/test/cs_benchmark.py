@@ -71,7 +71,8 @@ def execute(driver, folder, strategy, mode, repeats, cache=None, end=2000, share
     return evidence
 
 
-def check_rows(folder, count, repeats, strategy, cache, inactive):
+def check_rows(folder, count, repeats, strategy, cache, inactive, arrival=False, energy=True,
+               share=True):
     decisions = read_rows(folder / "decisions.csv")
     candidates = read_rows(folder / "candidates.csv")
     assert len(decisions) == repeats and len(candidates) == repeats * (count + 1)
@@ -85,7 +86,7 @@ def check_rows(folder, count, repeats, strategy, cache, inactive):
         assert int(d["legs"]) > 0 and int(d["expansions"]) > 0, d
         assert int(d["queue_pops"]) >= int(d["expansion_requests"]) == (
             int(d["expansions"]) + int(d["reused_expansions"])), d
-        assert (int(d["reused_expansions"]) > 0) == (count > 1 and not inactive), d
+        assert (int(d["reused_expansions"]) > 0) == (share and count > 1 and not inactive), d
         assert int(d["link_costs"]) > 0, d
         rows = candidates[(i-1)*(count+1):i*(count+1)]
         assert all(int(row["decision"]) == i for row in rows)
@@ -96,13 +97,34 @@ def check_rows(folder, count, repeats, strategy, cache, inactive):
         assert len(feasible) == count + 1 - int(inactive), rows[-1]
         totals = [float(r["total"]) for r in feasible]
         assert totals == sorted(totals)
+        fast = [float(r["total"]) for r in feasible if r["kind"] == "station"]
+        cutoff = fast[min(2, len(fast)) - 1]
         for rank, row in enumerate(feasible, 1):
             assert int(row["rank"]) == rank and row["vehicle_id"] == d["vehicle_id"]
             scope = "target" if strategy == "COST" else "goal"
             assert row["route_term"] == row[scope + "_cost"]
             assert float(row["wait_term"]) == 2 * float(row["wait_s"])
             assert float(row["service_term"]) == float(row["service_s"])
-            assert float(row["service_s"]) == (108 if row["kind"] == "station" else 0)
+            station = row["kind"] == "station"
+            assert int(row["finalist"]) == int(not station or float(row["total"]) <= cutoff)
+            assert row["road_found"] == "1" and int(row["energy_checked"]) == int(energy)
+            assert row["delta_status"] == "available" and abs(float(row["delta_road"])) < 1e-7
+            seconds = None
+            if energy:
+                assert float(row["arrival_ms"]) >= float(d["time_ms"])
+                assert 0 < float(row["arrival_j"]) < 25 * 3600000
+                target = 40 * 3600000 if station else float(row["arrival_j"])
+                seconds = (target - float(row["arrival_j"])) / 500000
+                wait = 7.2 if row["id"] == "000100" else 0
+                assert math.isclose(float(row["forecast_service_s"]), seconds)
+                assert math.isclose(float(row["forecast_wait_s"]), wait)
+                assert math.isclose(float(row["departure_ms"]),
+                                    float(row["arrival_ms"]) + 1000 * (seconds + wait))
+                assert float(row["departure_j"]) == target
+            else:
+                assert all(not row[key] for key in ("arrival_ms", "arrival_j", "departure_ms"))
+            expected = seconds if arrival and seconds is not None else (108 if station else 0)
+            assert math.isclose(float(row["service_s"]), expected)
             queued = row["id"] == "000100" and strategy == "WAITING_SUM_COST"
             assert math.isclose(float(row["wait_s"]), 7.2 if queued else 0)
             assert float(row["price_term"]) == float(row["tariff"] or 0)
@@ -114,8 +136,11 @@ def check_rows(folder, count, repeats, strategy, cache, inactive):
                 nodes = row["path"].split("|")
                 assert nodes == [d["from"], d["to"], *(f"{100+j:06d}" for j in range(count)),
                                  d["remaining_via"], "000002"]
+                if energy:
+                    assert row["approach"] == nodes[nodes.index(row["id"]) - 1]
         if inactive:
             assert rows[-1]["status"] == "unavailable"
+            assert rows[-1]["finalist"] == rows[-1]["road_found"] == "0"
             assert all(not rows[-1][key] for key in ("rank", "total", "service_s", "tariff"))
     return decisions, candidates
 
@@ -159,12 +184,15 @@ def branched_arrivals(driver, output):
         assert int(current["expansions"]) < int(old["expansions"])
         assert int(current["link_costs"]) < int(old["link_costs"])
         assert stations["000100"]["status"] == "no_route" and not stations["000100"]["path"]
+        assert stations["000100"]["road_found"] == stations["000100"]["finalist"] == "0"
         if not stochastic:
             for station, incoming in (("000012", "000011"), ("000021", "000010")):
                 row = stations[station]
                 path = row["path"].split("|")
                 assert row["status"] == "feasible" and float(row["target_cost"]) > 0
                 assert path[path.index(station)-1] == incoming, row
+                assert row["approach"] == incoming and row["finalist"] == "1"
+                assert float(row["arrival_j"]) > 0 and float(row["departure_j"]) > float(row["arrival_j"])
 
 
 def battery_arrivals(driver, output):
@@ -193,6 +221,10 @@ def battery_arrivals(driver, output):
     assert slow["status"] == "feasible" and slow["alternative"] == "found"
     assert "000002|000003|000006|000019" in slow["path"]
     assert stations["000010"]["status"] == "battery_infeasible"
+    assert slow["approach"] == "000006" and 0 < float(slow["arrival_j"]) < float(slow["departure_j"])
+    assert fast["delta_status"] == slow["delta_status"] == "no_direct"
+    assert stations["000010"]["road_found"] == stations["000010"]["energy_checked"] == "1"
+    assert stations["000010"]["finalist"] == "0"
 
 
 def benchmark(args, output):
@@ -205,24 +237,35 @@ def benchmark(args, output):
             for warm in (False, True):
                 label = f"{count}-{strategy}-{'warm' if warm else 'cold'}"
                 off, recorded = None, {}
-                for mode in ("off", "costs", "paths"):
+                for mode in ("off", "costs", "paths", "individual"):
                     folder = output / f"{label}-{mode}"
                     scenario(folder, count)
-                    proof = execute(args.driver, folder, strategy, mode, args.repeats, cache)
+                    shared = mode != "individual"
+                    trace = mode if shared else "paths"
+                    proof = execute(args.driver, folder, strategy, trace, args.repeats, cache,
+                                    share=shared)
                     if mode == "off":
                         off = proof
                         assert not (folder / "candidates.csv").exists()
                         continue
                     assert proof == off, (label, mode, "trip, cache, RNG or stdout changed")
                     decisions, candidates = check_rows(folder, count, args.repeats,
-                                                        strategy, warm, False)
-                    assert ("path" in candidates[0]) == (mode == "paths")
+                                                        strategy, warm, False, share=shared)
+                    assert ("path" in candidates[0]) == (trace == "paths")
                     recorded[mode] = (project(decisions, {"generation_ns", "selection_ns", "logging_ns",
                                                           "peak_rss_kib"}),
                                       project(candidates, {"path"}))
-                    if args.compare:
+                    if not shared:
+                        # Compare every visit, score, path and cutoff member before sampling.
+                        assert candidates == read_rows(output / f"{label}-paths" / "candidates.csv")
+                        assert all(d["expansions"] == ref["expansion_requests"]
+                                   for d, ref in zip(decisions, recorded["paths"][0]))
+                    elif args.compare:
                         old = args.compare / folder.name
-                        assert candidates == read_rows(old / "candidates.csv"), (label, mode)
+                        reference = read_rows(old / "candidates.csv")
+                        # #71 snapshots predate visit forecasts and top-k columns.
+                        extra = set(candidates[0]) - set(reference[0])
+                        assert project(candidates, extra) == reference, (label, mode)
                         # Work and timing may change, decisions and samples may not.
                         previous = read_rows(old / "decisions.csv")
                         assert len(previous) == len(decisions)
@@ -257,6 +300,15 @@ def benchmark(args, output):
     scenario(unavailable, 2, inactive=True)
     execute(args.driver, unavailable, "COST", "costs", 1)
     check_rows(unavailable, 2, 1, "COST", False, True)
+
+    for energy in (False, True):
+        arrival = output / ("arrival-" + str(energy))
+        scenario(arrival, 10)
+        with (arrival / "init.txt").open("a") as init:
+            init.write("FLAG_SCORE_CS_AT_ARRIVAL=true\n")
+            init.write("FLAG_CHECK_EV_ROUTE_ENERGY=" + str(energy).lower() + "\n")
+        execute(args.driver, arrival, "WAITING_SUM_COST", "paths", 2)
+        check_rows(arrival, 10, 2, "WAITING_SUM_COST", False, False, arrival=True, energy=energy)
 
     # The selected target and a real charging admission are different observations.
     for strategy, charged in (("COST", True), ("SUM_COST", False)):

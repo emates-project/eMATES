@@ -44,3 +44,17 @@ The instrumented driver accepts `EMATES_SHARE_ARRIVALS=0` for the individual-sea
   Wall times [ns] separate the initial simulation including generation, selection plus commitment, and candidate logging including stdout, formatting, ranking and CSV output. Initial simulation time is repeated across decisions. Writing the decision row itself is excluded. Where available, `peak_rss_kib` gives process-wide peak resident memory [KiB].
 - `candidates.csv` — 同じ車両と判断連番で照合する。実行可能な候補を総費用順（同点は走査順）に並べ、失敗時の費用は空欄とする。目標・終点までの経路費用は通過費用込み。給電・待ち [s] と料金の原値を重み付け後の各項から分離する。`paths` のみ交差点列を保存する。<br>
   Join by vehicle and decision. Rank feasible alternatives by total cost in stable scan order, with blank costs on failure. Target and goal costs include passage charges. Raw service and wait [s] and tariff inputs are separate from their weighted terms. Only `paths` retains intersection IDs.
+
+## 到着状態と上位候補 / Arrival states and finalists
+
+`summary.csv` の `individual` と `paths` を同じ施設数・戦略・キャッシュ条件で比較すると、経路付きの個別探索と共有探索の展開数・時間・メモリ差を確認できる。各判断で候補行全列の一致を検査する。記録する場合、選択時間には全試算の保持と上位候補の抽出も含む。
+
+Compare `individual` and `paths` in `summary.csv` at equal station count, strategy and cache conditions to measure expansions, time and memory for separate and shared searches with path tracing. Every candidate field must match for every decision. Timed selection includes retaining trials and extracting finalists when recording is enabled.
+
+`road_found` は規制に適合する道路経路が得られたこと、`energy_checked` は予測残量の検査を行ったことを示す。失敗の詳細は `status` と `alternative` で確認する。`approach` は指定した訪問の進入元。到着・出発の時刻 [ms] と残量 [J]、予測した給電・待ち時間 [s] を同じ試算から記録する。無充電の直行なら到着と出発は同じ。採点の給電時間・待ち時間は[設定と戦略](manual/charging-routing.md)により予測値と異なることがある。
+
+`road_found` identifies a legal road path. `energy_checked` indicates that the battery forecast was checked. See `status` and `alternative` for failures. `approach` identifies the incoming intersection at the designated visit. Arrival and departure time [ms], remaining energy [J] and forecast service and waiting [s] come from that trial. Arrival equals departure for a direct trip without charging. Scored service and wait can differ from the forecast according to the [settings and strategy](manual/charging-routing.md).
+
+`delta_road` は各案の終点までの経路費用から通過費用を引き、同じ判断の直行案との差を取った符号付きの値。順位に加算しない。`delta_status` は算出済み `available`、直行未試算 `not_tried`、直行不可 `no_direct`、当該案が無効 `invalid_plan` のいずれか。`finalist` は、この試験で異なる域内急速 CS の上位 2 件（境界同順位全件を含む）または枠外の有効な終端行動に該当することを示す。通常の最小費用選択は従来どおり同点で先に走査した案を採る。
+
+`delta_road` is the signed difference from direct travel at this decision. For each plan subtract passage costs from its route cost to the goal before differencing. This diagnostic leaves the ranking unchanged. `delta_status` reports `available`, `not_tried` for a skipped direct trial, `no_direct` for an infeasible direct trip or `invalid_plan` for a rejected plan. `finalist` marks the two best distinct local fast stations in this benchmark, including every cutoff tie, and feasible terminal actions outside the cutoff. Minimum-cost selection retains the first plan encountered on ties.
