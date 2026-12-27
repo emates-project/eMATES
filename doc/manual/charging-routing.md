@@ -152,6 +152,10 @@ Purpose matches the scenario's `EV_EXTERNAL_CS_PURPOSE`. Use ASCII letters, digi
 
 `ChargingRouteTrial::external` holds predictions for each candidate route. In `result/evExternalCS.csv`, `actual_*` records the actual exit and `forecast_*` recomputes each alternative from that state. `missing_profile` means no applicable row at a designated boundary, `no_continuation` means all alternatives failed, and `no_charge` reports successful travel without charging. Unfinished trips and other exits produce no rows.
 
+行動比較または希望量選択で域内急速CSと域外行程を組み合わせて選んだ場合、出庫時の実残量と時刻から出口の到達時刻・残量を再予測します。選んだ域外施設または無充電案（`NONE`）を維持できる経路を再探索し、成立しない場合は `continuation_unavailable` として停止します。別施設や無充電案への自動切替は行いません。域外行程の観測だけを有効にした場合、この制約は適用されません。
+
+When action or quantity selection pairs a local fast stop with an external plan, the actual battery level and departure time determine a new exit forecast. If the original route no longer supports the selected station or explicit skip (`NONE`), the solver searches for a route that still does. Failure stops the run with `continuation_unavailable`. No other action is substituted. Observation alone imposes no such constraint.
+
 ## 出発時の比較と次の分岐への先送り / Planning at departure and deferring a decision
 
 通常は低残量になるまで充電先を比較しません。早めに比較したい場合は、次のように `init.txt` を設定します。出発地で最初の単路と位置を確定した後、最初の車線選択の前に 1 回評価します。情報の配信・再評価だけを有効にしてもこの動作は始まりません。

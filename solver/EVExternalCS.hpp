@@ -47,6 +47,7 @@ namespace ev_external
         double distanceM = 0, travelSeconds = 0, waitSeconds = 0, serviceSeconds = 0;
         double costYen = 0; // Electricity only, excluding value of time.
         bool feasible() const { return status == Status::Valid; }
+        std::string key() const { return station.empty() ? "NONE" : station; }
         const char* reason() const;
     };
 

@@ -786,6 +786,13 @@ namespace
         AppMates::getTimeManager().setUnit(300000);
         CSNodeFast station("000019", "1111", nullptr);
         configure(station, 1, 75);
+        Customer fullDelivery;
+        fullDelivery.request(station, limited, 10);
+        check.expect(station.applyChargingStep(&fullDelivery), "complete planned delivery");
+        ev_energy::RouteBudget covered {fullDelivery.batteryRemain(), 50 * kWh, 3 * kWh};
+        check.expect(covered.consume(12 * kWh), "five kWh reaches the exact reserve");
+        check.near(covered.remainingJ / kWh, 3, "reserve after full delivery");
+        station.removeEV(&fullDelivery);
         Customer car;
         car.request(station, limited, 10);
         station.setOutPower(60);

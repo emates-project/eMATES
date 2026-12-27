@@ -18,6 +18,9 @@ namespace charging_action
         Kind kind = Kind::Direct;
         std::string station;
         double costYen = 0;
+        // 域内の急速充電と組にした域外案。NONE は明示的な無充電、空は未選択。
+        // Continuation paired with a local stop. NONE means skip, empty means unselected.
+        std::string continuation;
         const char* name() const
         {
             if (!active) return "undecided";

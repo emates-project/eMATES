@@ -166,6 +166,7 @@ public:
     return _targetCS;
   }
   bool skipsChargingAdmission() const { return _committedAction.skipsAdmission(); }
+  const std::string* departureContinuation() const;
   void setTargetCS(Intersection* cs)
   {
     if (!cs)
@@ -357,7 +358,8 @@ public:
     bool energyChecked {false};
     // 電池制約は別途判定する。経路探索失敗から電欠を推定しない。
     // Reserve battery infeasibility for an explicit energy check.
-    enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable, MissingForecast };
+    enum class Status { Valid, NoRoute, InvalidInput, BatteryInfeasible, Unavailable,
+                        MissingForecast, ContinuationUnavailable };
     Status status {Status::InvalidInput};
     const Section* failedSection {nullptr};
     const char* reason() const;

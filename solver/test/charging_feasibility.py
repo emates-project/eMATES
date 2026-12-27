@@ -68,15 +68,18 @@ def two_roads(write, weights, *, station=False, shared_approach=False, offset=80
 
 
 class ChargingCase(unittest.TestCase):
-    def check_run(self, case, duration, *, strict=False, cache=False, read=False):
+    def simulate_case(self, case, duration, *, cache=False, read=False):
         cache_options = ["--cache-routing-probability", "1"] if cache else []
-        proc = subprocess.run(
+        return subprocess.run(
             [EXE, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-m", "-L",
              "--gen-ev", "--no-generate-random-vehicle", *cache_options,
              "--cache-routing-read" if read else "--no-cache-routing-read",
              "--cache-routing-write" if cache else "--no-cache-routing-write"],
             env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case, timeout=90,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def check_run(self, case, duration, *, strict=False, cache=False, read=False):
+        proc = self.simulate_case(case, duration, cache=cache, read=read)
         self.assertEqual(proc.returncode, 1 if strict else 0, proc.stdout[-2000:])
         result = case / "result"
         with (result / "routeObservations.csv").open(newline="") as stream:
@@ -305,6 +308,47 @@ class ChargingFeasibilityTest(ChargingCase):
 
 
 class ChargingAlternativesTest(ChargingCase):
+    def test_external_window_at_departure(self):
+        # The planned exit fits the first window. With actual service it falls
+        # after 196 s. A different external action must not replace the chosen NONE.
+        for actions, quantity in ((True, False), (False, True), (False, False)):
+            saved = None
+            for end in (900000, 196000):
+                with self.subTest(actions=actions, quantity=quantity, end=end), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    case = Path(tmp)
+                    write = prepare_case(case, 0.4, "FLAG_USE_EV_EXTERNAL_CS=true",
+                                         f"FLAG_COMPARE_CHARGING_ACTIONS={str(actions).lower()}",
+                                         f"FLAG_SELECT_CS_QUANTITY={str(quantity).lower()}")
+                    station_trip(write)
+                    write("vehicleRoutingParam", "1,0,0,0,0,0,0")
+                    write("vehicleRoutingPrefRank", "1,1")
+                    write("evExternalCS",
+                          f"10,3,DEFAULT,0,{end},NONE,OPEN,0,0,0,0,0,100:10:0.02,0:0:0",
+                          f"10,3,DEFAULT,{end},1200000,B,OPEN,60,10,0,60,0.4,100:10:0.02,0:0:0")
+                    cache = case / "cache" / "route.txt"
+                    cache.parent.mkdir()
+                    if saved is not None:
+                        cache.write_bytes(saved)
+                    proc = self.simulate_case(case, 250000, cache=True, read=saved is not None)
+                    failed = end == 196000 and (actions or quantity)
+                    self.assertEqual(proc.returncode, int(failed), proc.stdout[-1600:])
+                    self.assertEqual(proc.stdout.count("entered CS Veh:"), 1)
+                    with (case / "result" / "routeObservations.csv").open() as stream:
+                        obs, = csv.DictReader(stream)
+                    if failed:
+                        self.assertEqual((obs["status"], obs["actual_exit"]), ("routing_failed", ""))
+                        self.assertIn("first_path=continuation_unavailable section=- alternatives=exhausted",
+                                      proc.stdout)
+                        self.assertIn("reason=continuation_unavailable remaining_j=1.152e+06", proc.stdout)
+                        self.assertEqual(obs["recorded_ms"], departure)
+                    else:
+                        self.assertEqual(obs["actual_exit"], "000010")
+                        trip, = rows(case / "result" / "vehicleTrip.txt")
+                        departure = trip[7]
+                        saved = cache.read_bytes()
+                        self.assertTrue(saved)
+
     def test_cached_approach_needs_detour(self):
         # Only static weights persist. The shortest route via 2-3 takes
         # too much auxiliary energy at 1 km/h, so use the longer bypass.

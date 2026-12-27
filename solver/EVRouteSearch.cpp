@@ -104,6 +104,16 @@ void EVRouteForecast::findAlternative(
         const auto& state = current.state;
         if (state.nextGate == _gates.size())
         {
+            // 同じ出口でも、進入方向・時刻・残量によって域外案の可否が変わる。
+            // Another arrival label can still match the chosen continuation.
+            const auto status = finish(
+                state, node->section()->intersection(!node->isUp()), downstream(node), &result);
+            if (status != Status::Valid)
+            {
+                result.status = status;
+                result.failedSection = nullptr;
+                continue;
+            }
             // 採用した1本だけを復元し、充電地点と終点の内訳を分ける。
             // Reconstruct one proposal, preserving both station and destination totals.
             vector<const Intersection*> path;
@@ -130,7 +140,6 @@ void EVRouteForecast::findAlternative(
             result.gates = _gates;
             result.passesToGoal = current.passes;
             result.passCostToGoal = current.passage;
-            finish(state, node->section()->intersection(!node->isUp()), downstream(node), result);
             break;
         }
         const auto* previous = node->section()->intersection(!node->isUp());

@@ -416,8 +416,10 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     }
     result.roadFound = true;
     result.status = _checkRouteEnergy(route, 0, target, gates, result.failedSection, &result);
-    if (result.status == ChargingRouteTrial::Status::BatteryInfeasible)
+    if (result.status == ChargingRouteTrial::Status::BatteryInfeasible
+        || result.status == ChargingRouteTrial::Status::ContinuationUnavailable)
     {
+        const auto firstReason = result.reason();
         const auto* firstFailure = result.failedSection;
         // 追加の道路抽選で他の候補や車両の乱数列を変えない。
         // Keep any extra road draws local to this one candidate.
@@ -437,7 +439,8 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
                 result.route, 0, target, gates, result.failedSection, &result);
         }
         cout << "charging route trial veh " << id() << " CS " << target->id()
-             << " first_path=battery_infeasible section=" << firstFailure->id()
+             << " first_path=" << firstReason << " section="
+             << (firstFailure ? firstFailure->id() : "-")
              << " alternatives=" << result.alternativeResult() << endl;
         return result;
     }
@@ -617,7 +620,8 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
         // 走行予測には途中の待ちと給電が既に含まれる。終点では未加算。
         // In-route service and waiting are already in the terminal clock.
         const double seconds = (trial.terminalTimeMs - baseMs) / 1000.;
-        auto add = [&](Kind kind, const std::string& station, double price) {
+        auto add = [&](Kind kind, const std::string& station, double price,
+                       const ev_external::Plan* continuation = nullptr) {
             if (!std::isfinite(price) || price >= MAX_COST) return;
             const auto index = priced.plans.size();
             priced.plans.push_back(trial);
@@ -627,6 +631,7 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
             action.kind = kind;
             action.station = station;
             action.costYen = price;
+            if (fast && continuation) action.continuation = continuation->key();
             priced.options.push_back({kind, station, price, index});
         };
         // 量別料金と一回料金を重ねない。域外の料金は下の各行程から得る。
@@ -646,7 +651,7 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
                 add(kind, fast ? trial.target->id() : next.station,
                     rates.total(localYen, seconds, 0, next.costYen,
                                 next.travelSeconds + next.waitSeconds + next.serviceSeconds,
-                                next.shortfallJ));
+                                next.shortfallJ), &next);
             }
             if (!trial.external.feasible())
                 cout << "rejected continuation veh=" << id() << " reason="
@@ -668,6 +673,15 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
     candidates = std::move(priced);
 }
 
+const std::string* VehicleEV::departureContinuation() const
+{
+    // 入庫を省いた即時出庫では訪問履歴がない。構内の位置で判別する。
+    // A skipped admission has no visit record. Identify departure by the station lane.
+    return !_committedAction.continuation.empty() && !_location.section()
+        && _location.lane() && dynamic_cast<const CSNodeFast*>(_location.intersection())
+        ? &_committedAction.continuation : nullptr;
+}
+
 bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
 {
     if (!trial.valid() || !trial.target || !trial.route.isValid()
@@ -683,7 +697,8 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // Before departure the station lane fixes the outgoing direction.
     const auto* outgoing = _location.section();
     const bool departing = !outgoing && rear && rear == _location.intersection()
-        && rear == visitedCS() && _location.lane() && trial.target == _globalRoute.goal();
+        && dynamic_cast<const CSNodeFast*>(rear) && _location.lane()
+        && trial.target == _globalRoute.goal();
     if (departing)
     {
         outgoing = rear->nextSection(_location.lane());
