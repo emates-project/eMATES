@@ -167,7 +167,11 @@ public:
   bool skipsChargingAdmission() const { return _committedAction.skipsAdmission(); }
   void setTargetCS(Intersection* cs)
   {
-    if (!cs) _chargingSchedule = {};
+    if (!cs)
+    {
+        _chargingSchedule = {};
+        _deferred.reset();
+    }
     _targetCS = cs;
   }
 
@@ -179,7 +183,11 @@ public:
 
   void setRunningToCharge(bool state)
   {
-    if (!state) _chargingSchedule = {};
+    if (!state)
+    {
+        _chargingSchedule = {};
+        _deferred.reset();
+    }
     _isRunningToCharge = state;
   }
 
@@ -354,6 +362,7 @@ public:
     std::vector<const Intersection*> gates;
     Route route;
     double costToTarget {0}; // 候補までの累積経路費用 / Prefix [cost]
+    double decisionCost {0}; // 選択時点の比較費用 / Score at the time of choice
     unsigned int passesToTarget {0};
     unsigned int passesToGoal {0};
     double passCostToTarget {0};
@@ -387,6 +396,10 @@ public:
   // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
   // Commit only a proposal matching the current exit and mandatory gates.
   bool commitChargingRoute(const ChargingRouteTrial& trial);
+  // 先送りは候補を予約せず、現経路と必須の経由地を変更しない。
+  // Deferral reserves no charger and changes neither the route nor its required stops.
+  bool acceptChargingDecision(const ChargingRouteTrial& trial);
+  bool hasDeferredCharging() const { return bool(_deferred); }
   void retireInfeasibleTrip(
       const Intersection* rear, const Intersection* front, const ChargingRouteTrial& trial);
   // 採用済みの経路でも、現在位置・残量から再確認する。
@@ -435,6 +448,18 @@ protected:
       const Intersection* front, const Intersection* target,
       TrialArrivalBatch* arrivals = nullptr);
 
+  struct Deferred
+  {
+      ChargingRouteTrial plan;
+      const Intersection* point;
+      std::uint64_t deadlineMs;
+      int initialPosition;
+  };
+  std::unique_ptr<Deferred> _deferred;
+  bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
+                    const Intersection* rear, const Intersection* front,
+                    ChargingRouteTrial* failure) const;
+
   enum class CostStrategy { COST, SUM_COST, WAITING_SUM_COST };
 
   // 経路の範囲と待ち時間の採否を戦略ごとに決める。
@@ -454,6 +479,7 @@ public:
   void enterCS(const Intersection* station, ulint now)
   {
       _chargingSchedule = {};
+      _deferred.reset();
       _visits.emplace_back(station, now, SOC());
   }
 

@@ -303,9 +303,15 @@ void VehicleEV::ChargingCandidates::compareRoadCosts(const Intersection* goal)
 bool VehicleEV::canKeepChargingRoute(
     const Intersection* rear, const Intersection* front, ChargingRouteTrial* failure) const
 {
-    const auto& active = _globalRoute.route();
+    return _canKeepPlan(_globalRoute.route(), _globalRoute.lastPassedIntersectionIndex(),
+                        targetCS(), rear, front, failure);
+}
+
+bool VehicleEV::_canKeepPlan(
+    const Route& active, int pos, const Intersection* target, const Intersection* rear,
+    const Intersection* front, ChargingRouteTrial* failure) const
+{
     const auto& path = active.intersections();
-    const int pos = _globalRoute.lastPassedIntersectionIndex();
     if (!rear || !front || !active.isValid() || pos < 0
         || pos + 1 >= static_cast<int>(path.size())
         || path[pos] != rear || path[pos + 1] != front
@@ -316,10 +322,10 @@ bool VehicleEV::canKeepChargingRoute(
 
     // 既存経路の未走行部分だけを確認し、確率条件を再抽選しない。
     // Check the remaining path without resampling previously accepted roads.
-    const auto gates = _globalRoute.gatesForChargingStop(front, targetCS());
+    const auto gates = _globalRoute.gatesForChargingStop(front, target);
     auto next = gates.begin();
-    const auto service = targetCS() && targetCS() != _globalRoute.goal()
-        ? std::find(gates.begin(), gates.end(), targetCS()) : gates.end();
+    const auto service = target && target != _globalRoute.goal()
+        ? std::find(gates.begin(), gates.end(), target) : gates.end();
     bool served = false;
     for (size_t i = pos + 1; i < path.size(); ++i)
     {
@@ -353,7 +359,7 @@ bool VehicleEV::canKeepChargingRoute(
         return false;
     }
     const Section* section = nullptr;
-    const auto status = _checkRouteEnergy(active, pos, targetCS(), gates, section);
+    const auto status = _checkRouteEnergy(active, pos, target, gates, section);
     if (failure && status != ChargingRouteTrial::Status::Valid)
     {
         failure->status = status;
@@ -471,7 +477,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::trialChargingRoute(
 void VehicleEV::requestChargingDecision(ChargingDecisionSchedule::Reason reason)
 {
     if (isRunningToCharge() && !isWaiting() && !isChargingInCS()
-        && targetCS() && targetCS() != _globalRoute.goal())
+        && (_deferred || (targetCS() && targetCS() != _globalRoute.goal())))
     {
         _chargingSchedule.request(reason, AppMates::getTimeManager().time());
     }
@@ -486,7 +492,8 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
     const auto period = static_cast<ulint>(gv.getNumeric("CS_RESELECT_PERIOD_MS"));
     const auto minimum = static_cast<ulint>(gv.getNumeric("CS_RESELECT_MIN_INTERVAL_MS"));
     const bool updates = gv.getFlag("FLAG_CS_RESELECT_ON_INFO");
-    if (!period && !minimum && !updates && !_chargingSchedule.pending())
+    if (!period && !minimum && !updates && !_chargingSchedule.pending()
+        && !gv.getFlag("FLAG_PROACTIVE_CHARGING"))
     {
         // 既定では情報受信車の通常判断も直行後の挙動も変更しない。
         // Preserve legacy receiver decisions, including those after direct choices.
@@ -499,8 +506,10 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
     }
 
     const auto now = AppMates::getTimeManager().time();
-    const auto* station = dynamic_cast<const CSNodeFast*>(targetCS());
-    if (!targetCS())
+    const auto* target = _deferred ? _deferred->plan.target : targetCS();
+    const auto* station = dynamic_cast<const CSNodeFast*>(target);
+    bool lastChance = false;
+    if (!target)
     {
         _chargingSchedule.request(Schedule::Initial, now);
     }
@@ -518,7 +527,18 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
                 _chargingSchedule.request(Schedule::Information, info.deliveryMs);
             }
         }
-        if (canReceiveWaitingInfo() && (!period || !gv.getFlag("FLAG_GATE_CS_RESELECTION")))
+        if (_deferred)
+        {
+            // 次の分岐または期限は通常の判断間隔より優先する。
+            // A pending turn or deadline cannot wait for the ordinary interval.
+            if (front == _deferred->point || now >= _deferred->deadlineMs)
+            {
+                _chargingSchedule.request(Schedule::Deferred,
+                    std::min<std::uint64_t>(now, _deferred->deadlineMs));
+                lastChance = true;
+            }
+        }
+        else if (canReceiveWaitingInfo() && (!period || !gv.getFlag("FLAG_GATE_CS_RESELECTION")))
         {
             _chargingSchedule.request(Schedule::Ordinary, now);
         }
@@ -526,12 +546,16 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
         {
             _chargingSchedule.request(Schedule::Closed, now);
         }
-        else if (!canKeepChargingRoute(rear, front))
+        else if (_deferred
+            ? !_canKeepPlan(_deferred->plan.route,
+                _globalRoute.lastPassedIntersectionIndex() - _deferred->initialPosition,
+                target, rear, front, nullptr)
+            : !canKeepChargingRoute(rear, front))
         {
             _chargingSchedule.request(Schedule::Infeasible, now);
         }
     }
-    const auto due = _chargingSchedule.take(now, minimum);
+    const auto due = _chargingSchedule.take(now, lastChance ? 0 : minimum);
     if (due.reasons && gv.getFlag("FLAG_VERBOSE"))
     {
         cout << "CS decision veh " << id() << " requested_ms=" << due.requested
@@ -687,6 +711,7 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     // 経路の再探索や確率の再抽選は行わない。車線選択は postact で1回行う。
     // Install the tested path without another search or draw. postact updates lanes.
     _globalRoute.replaceRemainingRoute(trial.route);
+    _deferred.reset();
     if (trial.target == _globalRoute.goal()) _chargingSchedule = {};
     if (!departing && trial.target != targetCS())
     {
@@ -931,6 +956,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     if (cs_benchmark::counters)
         cs_benchmark::counters->loggingNs += cs_benchmark::elapsedNs(selected);
 #endif
+    best.decisionCost = bestCost;
     return best;
 }
 

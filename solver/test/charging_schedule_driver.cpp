@@ -8,10 +8,12 @@
 #include "../Simulator.hpp"
 #include "../TimeManager.hpp"
 #include "../VehicleEV.hpp"
+#include "../VehicleEVEnergy.hpp"
 #include "../VehicleGlobalRoute.hpp"
 #include "../VehicleLocation.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 
 namespace
@@ -65,6 +67,75 @@ namespace
                     ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front));
             };
             ev->setRunningToCharge(true);
+            if (const auto* mode = std::getenv("EMATES_TEST_OPPORTUNITY"))
+            {
+                const bool early = std::string(mode) == "early";
+                // 50 kWh, 45% SoC. Change the duration term to swap costs 800/1200.
+                const double kWh = 3600000;
+                ev->addBatteryRemain(22.5 * kWh - ev->batteryRemain());
+                getGVManager().resetFlag("FLAG_PROACTIVE_CHARGING", true);
+                const auto active = ev->globalRoute()->route();
+                const auto stops = ev->globalRoute()->gates();
+                for (auto* station : {first, second})
+                {
+                    const auto plan = ev->trialChargingRoute(rear, front, station);
+                    if (!plan.valid()) return false;
+                    const double price = (station == first) == early ? 800 : 1200;
+                    station->setOutPower(17.5 * 3600 / (price - plan.costToTarget));
+                }
+                if (!due()) return false;
+                const auto choice = ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front);
+                if (!choice.valid() || choice.target != (early ? first : second)
+                    || std::abs(choice.decisionCost - 800) > 1e-6
+                    || !ev->acceptChargingDecision(choice) || ev->globalRoute()->gates() != stops)
+                    return false;
+                if (early) return ev->targetCS() == first && !ev->hasDeferredCharging();
+                if (!ev->hasDeferredCharging() || ev->targetCS() || !ev->chargingVisits().empty()
+                    || !(ev->globalRoute()->route() == active)) return false;
+                if (std::string(mode) == "entry")
+                {
+                    ev->requestChargingDecision(Schedule::Information);
+                    ev->enterCS(first, clock.time());
+                    ev->setWaiting(true);
+                    return !ev->hasDeferredCharging() && !due();
+                }
+
+                // Reachability boundary uses the same reserve predicate as the forecast.
+                for (double demand : {15., 20., 20.1})
+                {
+                    ev_energy::RouteBudget budget {22.5 * kWh, 50 * kWh, 2.5 * kWh};
+                    if (budget.consume(demand * kWh) != (demand <= 20)) return false;
+                }
+                clock.setTime(1250);
+                if (std::string(mode) == "reserve")
+                {
+                    // Include the measured short approach in a 20 kWh budget. Leave
+                    // one millijoule for rounding, then consume another 0.1 kWh.
+                    const double approach = ev->batteryRemain() - choice.visit.arrivalJ;
+                    ev->addBatteryRemain(approach - 20 * kWh + 0.001);
+                    const auto exact = ev->trialChargingRoute(rear, front, second);
+                    if (!exact.valid() || std::abs(exact.visit.arrivalJ - 2.5 * kWh) > 0.01)
+                        return false;
+                    ev->addBatteryRemain(-0.1 * kWh - 0.001);
+                    const auto over = ev->trialChargingRoute(rear, front, second);
+                    if (over.status != VehicleEV::ChargingRouteTrial::Status::BatteryInfeasible)
+                        return false;
+                }
+                else second->setOutPower(0);
+                if (std::string(mode) == "closed")
+                {
+                    first->setOutPower(0);
+                    ev->addBatteryRemain(2.5 * kWh - ev->batteryRemain());
+                    if (!due()) return false;
+                    const auto failed = ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front);
+                    return !failed.valid() && !ev->acceptChargingDecision(failed)
+                        && !ev->hasDeferredCharging();
+                }
+                if (!due()) return false;
+                const auto fallback = ev->selectChargingRoute(&VehicleEV::evalByCost, rear, front);
+                return ev->acceptChargingDecision(fallback) && ev->targetCS() == first
+                    && !ev->hasDeferredCharging() && ev->globalRoute()->gates() == stops;
+            }
             if (getGVManager().getNumeric("CS_SWITCH_MIN_GAIN") > 0)
             {
                 ev->addBatteryRemain(25 * 3600000.0 - ev->batteryRemain());

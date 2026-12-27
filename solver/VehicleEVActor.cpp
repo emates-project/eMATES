@@ -551,11 +551,13 @@ void VehicleEVActor::_runIntersection2Section()
         {
             trial = ev->selectChargingRoute(strategy, rear, front);
         }
-        if (ev->commitChargingRoute(trial))
+        const bool pending = ev->hasDeferredCharging();
+        if (ev->acceptChargingDecision(trial))
         {
             _requiresReroute = false;
         }
-        else if (trial.valid() ? !ev->canKeepChargingRoute(rear, front) : !trial.canKeepCurrent)
+        else if (pending || (trial.valid() ? !ev->canKeepChargingRoute(rear, front)
+                                            : !trial.canKeepCurrent))
         {
             _failChargingPlan(ev, _location->section(), trial);
         }

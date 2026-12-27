@@ -17,6 +17,7 @@
 #include "Section.hpp"
 #include "TimeManager.hpp"
 #include "Vehicle.hpp"
+#include "VehicleEVActor.hpp"
 #include "VehicleBehavior.hpp"
 #include "VehicleDecision.hpp"
 #include "VehicleGlobalRoute.hpp"
@@ -426,10 +427,23 @@ bool ODNode::_placeVehicleInLane(
     const_cast<VehicleGlobalRoute*>(vehicle->globalRoute())
         ->setLastPassedIntersectionIndex(this);
 
+    // 発地・流出単路と経路が確定し、最初のローカル経路はまだ選択していない。
+    // An actual departure approach is known before the first local lane decision.
+    if (AppMates::getGVManager().getFlag("FLAG_PROACTIVE_CHARGING"))
+    {
+        if (auto* ev = dynamic_cast<VehicleEV*>(vehicle))
+        {
+            VehicleEVActor::planDeparture(ev, this, front);
+        }
+    }
+
     // 経路探索結果にもとづいてローカル経路を探索する
     // Search local route based on the result of global routing
-    vehicle->firstLocalReroute(
-        section, const_cast<Lane*>(lane), vehicle->bodyLength() / 2);
+    if (!vehicle->routingFailed())
+    {
+        vehicle->firstLocalReroute(
+            section, const_cast<Lane*>(lane), vehicle->bodyLength() / 2);
+    }
 
     // 流入時刻を保存する
     // Save inflow time

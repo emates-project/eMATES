@@ -157,6 +157,24 @@ bool GVReader::readGV(GVManager* gv)
                 invalid("ARGMIN or TOP_K_LOGIT");
             if (eq == string::npos || value.find('=') != string::npos)
                 invalid("key=value");
+            if (key == "CS_DEFER_POINTS" && !value.empty())
+            {
+                string ids;
+                for (size_t start = 0;;)
+                {
+                    const size_t end = value.find(',', start);
+                    const auto id = value.substr(start, end - start);
+                    if (id.empty() || id.size() > NUM_FIGURE_FOR_INTERSECTION
+                        || id.find_first_not_of("0123456789") != string::npos)
+                        invalid("comma-separated intersection IDs of one to six digits");
+                    if (!ids.empty()) ids += ',';
+                    ids += string(NUM_FIGURE_FOR_INTERSECTION - id.size(), '0') + id;
+                    if (end == string::npos) break;
+                    start = end + 1;
+                }
+                gv->resetString(key, ids);
+                continue;
+            }
             gv->resetString(key, value);
             continue;
         }
@@ -204,7 +222,8 @@ bool GVReader::readGV(GVManager* gv)
             invalid("a positive temperature in generalized cost units");
         if ((key == "CS_WAIT_OBSERVATION_INTERVAL_MS" || key == "CS_WAIT_DELIVERY_DELAY_MS"
              || key == "CS_WAIT_MAX_AGE_MS" || key == "CS_RESELECT_PERIOD_MS"
-             || key == "CS_RESELECT_MIN_INTERVAL_MS" || key == "CS_SWITCH_MIN_INTERVAL_MS")
+             || key == "CS_RESELECT_MIN_INTERVAL_MS" || key == "CS_SWITCH_MIN_INTERVAL_MS"
+             || key == "CS_DEFER_MAX_MS")
             && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
             invalid("a nonnegative integer millisecond duration in range");
         if (key == "CS_WAIT_FALLBACK_SECONDS" && number < 0)

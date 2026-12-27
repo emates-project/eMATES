@@ -26,6 +26,7 @@ public:
 
     // 充電中の処理
     void charge();
+    static void planDeparture(VehicleEV* ev, const Intersection* rear, const Intersection* front);
 
     // 起動時のみ設定し、走行中は読み取り専用とする。
     // Configure before the first step, then read only during simulation.
