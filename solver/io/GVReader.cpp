@@ -190,6 +190,11 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "EV_ACTION_TERMINAL_SOC" && (number < 0 || number > 1))
+            invalid("a terminal SOC in [0,1]");
+        if ((key == "EV_ACTION_YEN_PER_SECOND" || key == "EV_ACTION_SHORTFALL_YEN_PER_KWH"
+             || key == "EV_ACTION_ACTIVITY_SECONDS") && number < 0)
+            invalid("a nonnegative price or duration");
         if (key == "RUN_INFO_INTERVAL_MS"
             && (number < 0 || number > numeric_limits<ulint>::max() || trunc(number) != number))
         {
@@ -212,6 +217,13 @@ bool GVReader::readGV(GVManager* gv)
         gv->resetNumeric(key, number);
     }
     fin.close();
+    if (gv->getFlag("FLAG_COMPARE_CHARGING_ACTIONS")
+        && !gv->getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+    {
+        cerr << "ERROR: FLAG_COMPARE_CHARGING_ACTIONS requires FLAG_CHECK_EV_ROUTE_ENERGY"
+             << endl;
+        exit(EXIT_FAILURE);
+    }
 
     ss << "done";
     amu::msg::status(cout, ss.str());

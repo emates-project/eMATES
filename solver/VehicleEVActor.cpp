@@ -251,7 +251,7 @@ void VehicleEVActor::act()
             else
             {
                 bool enterCS = false;
-                if (frontIntersection == ev->targetCS())
+                if (frontIntersection == ev->targetCS() && !ev->skipsChargingAdmission())
                 {
                     // A normal CS is also a destination. Recheck on arrival
                     // even when the selection strategy ignored charging time.
@@ -542,7 +542,8 @@ void VehicleEVActor::_runIntersection2Section()
         // On a deviation, try to retain the stop from the actual exit.
         // A failed trial leaves the live gates and charging plan untouched.
         VehicleEV::ChargingRouteTrial trial;
-        if (ev->targetCS() && _deviatedOnExit())
+        if (ev->targetCS() && _deviatedOnExit()
+            && !AppMates::getGVManager().getFlag("FLAG_COMPARE_CHARGING_ACTIONS"))
         {
             trial = ev->trialChargingRoute(rear, front, ev->targetCS());
         }

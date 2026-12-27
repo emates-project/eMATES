@@ -69,6 +69,11 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_LOGIT_K` | Numeric | `3` | 急速 CS の上位件数、正の整数 | Positive integer number of fast stations |
 | `CS_LOGIT_TEMPERATURE` | Numeric | `1.0` | 正の温度、一般化費用と同じ単位 | Positive temperature in generalized cost units |
 | `FLAG_KEEP_CHARGING_TARGET` | Flag | `false` | 再評価時も到達可能な目標を保持 | Keep an existing feasible target on re-evaluation |
+| `FLAG_COMPARE_CHARGING_ACTIONS` | Flag | `false` | 域内・域外・目的地・無充電の選択を円建てにする | Compare local, external, destination and no-charge plans in JPY |
+| `EV_ACTION_YEN_PER_SECOND` | Numeric | `0` | 時間価値 [円/s] | Value of time [JPY/s] |
+| `EV_ACTION_TERMINAL_SOC` | Numeric | `0` | 域内終点の希望残量比 [0,1] | Desired final SOC for an internal destination [0,1] |
+| `EV_ACTION_SHORTFALL_YEN_PER_KWH` | Numeric | `0` | 終端不足の費用 [円/kWh] | Residual shortfall cost [JPY/kWh] |
+| `EV_ACTION_ACTIVITY_SECONDS` | Numeric | `0` | 目的地給電と重なる活動時間 [s] | Activity overlapping destination service [s] |
 | `FLAG_DELAYED_CS_WAIT_INFO` | Flag | `false` | 急速 CS の観測・配信と受信資格を明示的に適用 | Apply observation, delivery and eligibility rules to fast-station waits |
 | `CS_WAIT_OBSERVATION_INTERVAL_MS` | Numeric | `0` | 観測周期 [ms]。0 は毎刻み | Observation period [ms]. Zero samples every step |
 | `CS_WAIT_DELIVERY_DELAY_MS` | Numeric | `0` | 観測から配信までの遅延 [ms] | Delay from observation to delivery [ms] |
@@ -121,6 +126,28 @@ Keep the scoring strategy and take up to k feasible fast stations by cost, plus 
 
 車両ごとの抽選は道路の通行可否の乱数を進めません。保持を有効にすると再評価後も実行可能な目標を維持します。分散の効果は待ち情報、再評価の頻度、需要に依存します。<br>
 Each EV draws independently of road availability. With retention enabled, a feasible target survives re-evaluation. Dispersion depends on queue information, re-evaluation frequency and demand.
+
+#### 充電行動を比較する / Comparing charging actions
+
+```ini
+FLAG_COMPARE_CHARGING_ACTIONS=true
+FLAG_CHECK_EV_ROUTE_ENERGY=true
+EV_ACTION_YEN_PER_SECOND=0.333333333333
+EV_ACTION_TERMINAL_SOC=0.6
+EV_ACTION_SHORTFALL_YEN_PER_KWH=40
+EV_ACTION_ACTIVITY_SECONDS=1800
+```
+
+任意の実験設定です。例の単価・時間は較正値ではありません。電力予測を有効にし、RANDOM 以外の戦略で使います。現在の道路経路を試算した後、目的地直行と比較した追加時間に時間価値を掛け、施設料金と終端の不足費用を加えます。直行できない場合は共通の判断時刻を基準にします。通過費用は経路試算で扱い、時間価値に加算し直しません。途中給電と待ちは出発予測に含まれます。目的地の普通充電では活動と重なる時間だけ評価から引きます。物理的な給電時間は変わりません。
+
+These are illustrative, uncalibrated inputs. Enable energy forecasting and use a non-RANDOM strategy. After routing, convert additional travel time relative to direct travel to JPY. When direct travel is infeasible, start all clocks at the decision. Add site charges and the price of any remaining terminal energy deficit. Passage costs affect routing only. En-route service and waits are already in the clock. Exclude the overlapping part of destination service from time valuation without shortening actual service.
+
+域内の通常の終点では希望残量を設定できます。仮想 CS を設定した出口では、該当する域外行程の終端目標と料金を使います。無充電も NONE 行で明示してください。域外の設定が欠ける場合、暗黙に無料の無充電を追加しません。域内の急速 CS は施設ごとの最安の継続案だけを残します。TOP_K_LOGIT の温度と切替閾値は円単位です。
+
+For an internal destination, set the desired final SOC. At an external boundary use the matching continuation's terminal energy target and price. Specify a NONE row to allow no charging there. Missing information does not imply a free alternative. Each local fast station contributes only its cheapest feasible continuation. The logit temperature and switching threshold are in JPY in this mode.
+
+標準出力の `charging action selected` と `charging action committed` は判断と経路確定を表します。給電は訪問の開始・終了と残量で確認してください。域外案の選択だけでは域内電力量は増えません。<br>
+The stdout records `charging action selected` and `charging action committed` identify a decision and route commitment. Check visit times and SOC changes for actual charging. Planning to charge outside the network adds no internal load.
 
 - `RANDOM` は到達可能な急速充電施設から無作為に選びます。ほかの方式では終点も候補に加えます。<br>
   `RANDOM` samples feasible fast stations. Other strategies also consider the destination.

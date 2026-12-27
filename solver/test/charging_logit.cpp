@@ -1,4 +1,5 @@
 #include "../ChargingLogit.hpp"
+#include "../EVChargingAction.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -61,5 +62,19 @@ int main()
     if (draw(joint, 2, 1e-10, [] { return 0.; })->index != 2) return 9;
     joint[0].cost = 0.;
     if (draw(joint, 2, 1e-10, [] { return 1.; })->index != 0) return 10;
+    const charging_action::Rates rates {1./3, 50, 120};
+    if (rates.total(1000, 600, 0, 0, 0, 0) != 1200
+        || rates.total(0, 0, 120, 0, 0, 3.6e6) != 50) return 11;
+    for (double local : {1000., 1200.})
+        for (double outside : {1000., 1200.})
+        {
+            const Options pair {{Kind::Fast, "A", local, 0},
+                                {Kind::External, "X", outside, 1}};
+            const double expected = 1 / (1 + std::exp((local - outside) / 100));
+            if (std::abs(probabilities(pair, 1, 100)[0] - expected) > 1e-12) return 12;
+        }
+    const Options none {{Kind::External, "X", maxCost, 0}};
+    const int before = calls;
+    if (draw(finalists(none, 1), 1, 100, sample) || before != calls) return 13;
     return 0;
 }

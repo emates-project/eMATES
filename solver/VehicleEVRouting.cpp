@@ -83,7 +83,9 @@ EVRouteForecast::Status EVRouteForecast::advance(
         {
             return Status::MissingForecast;
         }
-        if (_station && !_station->availableForCharging())
+        const bool optionalService = _station && _service == _gates.size()
+            && AppMates::getGVManager().getFlag("FLAG_COMPARE_CHARGING_ACTIONS");
+        if (_station && !optionalService && !_station->availableForCharging())
         {
             failed = nullptr;
             return Status::Unavailable;
@@ -180,7 +182,7 @@ EVRouteForecast::Status EVRouteForecast::advance(
             visit->arrivalMs = visit->departureMs = state.timeMs;
             visit->arrivalJ = visit->departureJ = budget.remainingJ;
         }
-        if (stop || (terminal && _station))
+        if (stop || (terminal && _station && _station->availableForCharging()))
         {
             const double targetJ = _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
             const double seconds = CSNodeBase::chargingDurationSeconds(

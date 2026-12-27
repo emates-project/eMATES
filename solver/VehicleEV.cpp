@@ -14,6 +14,7 @@
 #endif
 #include "VehicleEVActor.hpp"
 #include "ChargingLogit.hpp"
+#include <sstream>
 #include "VehicleEVBodyProperty.hpp"
 #include "VehicleEVEnergy.hpp"
 #include "RouterAStarHierarchy.hpp"
@@ -376,7 +377,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::_trialChargingRoute(
     // 給電できない施設は全戦略で経路探索・抽選の前に除外する。
     // Skip unusable service visits before route search or sampling in every strategy.
     const auto* station = dynamic_cast<const CSNodeBase*>(target);
-    if (station && !station->availableForCharging())
+    const bool optionalService = target == _globalRoute.goal()
+        && AppMates::getGVManager().getFlag("FLAG_COMPARE_CHARGING_ACTIONS");
+    if (station && !optionalService && !station->availableForCharging())
     {
         result.status = ChargingRouteTrial::Status::Unavailable;
         return result;
@@ -538,6 +541,102 @@ bool VehicleEV::chargingDecisionDue(const Intersection* rear, const Intersection
 }
 
 //======================================================================
+// 選択結果と経路確定は別イベント。入庫や給電は訪問記録で検証する。
+// Selection and commitment are distinct. Use visits to measure actual admission.
+namespace
+{
+    void logAction(const VehicleEV& ev, const char* event, const charging_action::Plan& action)
+    {
+        std::ostringstream line;
+        line << "charging action " << event << " veh=" << ev.id()
+             << " time_ms=" << AppMates::getTimeManager().time()
+             << " kind=" << (action.active ? action.name() : "failed")
+             << " station=" << (action.station.empty() ? "-" : action.station)
+             << " yen=" << action.costYen << '\n';
+        cout << line.str();
+    }
+}
+
+void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
+{
+    using charging_choice::Kind;
+    const auto& gv = AppMates::getGVManager();
+    const charging_action::Rates rates {
+        gv.getNumeric("EV_ACTION_YEN_PER_SECOND"),
+        gv.getNumeric("EV_ACTION_SHORTFALL_YEN_PER_KWH"),
+        gv.getNumeric("EV_ACTION_ACTIVITY_SECONDS")
+    };
+    const auto targetJ = static_cast<const VehicleEVBodyProperty*>(_body.get())
+        ->energyAtSOC(gv.getNumeric("EV_ACTION_TERMINAL_SOC"));
+    const auto* goal = _globalRoute.goal();
+    double baseMs = AppMates::getTimeManager().time();
+    for (const auto& plan : candidates.plans)
+        if (plan.target == goal && plan.valid() && plan.energyChecked)
+            baseMs = plan.terminalTimeMs;
+
+    ChargingCandidates priced;
+    for (std::size_t i = 0; i < candidates.plans.size(); ++i)
+    {
+        const auto& trial = candidates.plans[i];
+        if (!trial.valid() || !trial.energyChecked) continue;
+        const bool fast = trial.target != goal;
+        const auto* cs = dynamic_cast<const CSNodeBase*>(trial.target);
+        const auto& visit = trial.visit;
+        const bool service = cs && visit.approach && visit.departureJ > visit.arrivalJ
+            && visit.serviceSeconds > 0 && std::isfinite(visit.serviceSeconds)
+            && std::isfinite(visit.wait.seconds) && cs->availableForCharging();
+        if (fast && !service) continue;
+
+        // 走行予測には途中の待ちと給電が既に含まれる。終点では未加算。
+        // In-route service and waiting are already in the terminal clock.
+        const double seconds = (trial.terminalTimeMs - baseMs) / 1000.;
+        auto add = [&](Kind kind, const std::string& station, double price) {
+            if (!std::isfinite(price) || price >= MAX_COST) return;
+            const auto index = priced.plans.size();
+            priced.plans.push_back(trial);
+            priced.costs.push_back(candidates.costs[i]);
+            auto& action = priced.plans.back().action;
+            action.active = true;
+            action.kind = kind;
+            action.station = station;
+            action.costYen = price;
+            priced.options.push_back({kind, station, price, index});
+        };
+        const double localYen = fast ? cs->priceForRouting() : 0;
+        if (trial.external.boundary)
+        {
+            // 境界の先の一行程を必須にする。未設定を無料・無充電とみなさない。
+            // At a boundary require a complete continuation, even for no charge.
+            for (const auto& next : trial.external.plans)
+            {
+                if (!next.feasible()) continue;
+                const auto kind = fast ? Kind::Fast
+                    : (next.station.empty() ? Kind::Direct : Kind::External);
+                add(kind, fast ? trial.target->id() : next.station,
+                    rates.total(localYen, seconds, 0, next.costYen,
+                                next.travelSeconds + next.waitSeconds + next.serviceSeconds,
+                                next.shortfallJ));
+            }
+            if (!trial.external.feasible())
+                cout << "rejected continuation veh=" << id() << " reason="
+                     << trial.external.reason() << endl;
+            continue;
+        }
+
+        add(fast ? Kind::Fast : Kind::Direct, fast ? trial.target->id() : "",
+            rates.total(localYen, seconds, 0, 0, 0,
+                        std::max(0., targetJ - trial.terminalEnergyJ)));
+        if (!fast && service)
+            add(Kind::Destination, goal->id(),
+                rates.total(cs->priceForRouting(), seconds + visit.wait.seconds,
+                            visit.serviceSeconds, 0, 0, std::max(0., targetJ - visit.departureJ)));
+    }
+    // 1施設につき最小費用の1案。経路や補給量の重複で票を増やさない。
+    // Keep one least-cost plan per action before truncation or switching checks.
+    priced.options = charging_choice::finalists(priced.options, priced.options.size());
+    candidates = std::move(priced);
+}
+
 bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
 {
     if (!trial.valid() || !trial.target || !trial.route.isValid()
@@ -593,6 +692,8 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     {
         _targetSinceMs = AppMates::getTimeManager().time();
     }
+    _committedAction = trial.action;
+    if (trial.action.active) logAction(*this, "committed", trial.action);
     setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
     return true;
 }
@@ -612,6 +713,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
 {
     const auto& gv = AppMates::getGVManager();
     const bool scored = callback && callback != &VehicleEV::evalByRandom;
+    const bool actions = scored && gv.getFlag("FLAG_COMPARE_CHARGING_ACTIONS");
     const bool logit = scored && gv.getString("CS_SELECTION_RULE") == "TOP_K_LOGIT";
     const bool keep = scored && targetCS() && gv.getFlag("FLAG_KEEP_CHARGING_TARGET");
     const bool bound = scored && targetCS() && targetCS() != _globalRoute.goal();
@@ -620,7 +722,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         ? static_cast<ulint>(gv.getNumeric("CS_SWITCH_MIN_INTERVAL_MS")) : 0;
     const bool compare = gain > 0 || interval > 0;
     ChargingCandidates local;
-    if (!evaluated && (logit || keep || compare)) evaluated = &local;
+    if (!evaluated && (logit || keep || compare || actions)) evaluated = &local;
     if (evaluated) *evaluated = ChargingCandidates();
     ChargingRouteTrial best;
     if (!callback)
@@ -736,6 +838,23 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     }
     manager.releaseRouter(router);
     if (evaluated) evaluated->compareRoadCosts(_globalRoute.goal());
+    if (actions)
+    {
+        priceChargingActions(*evaluated);
+        bestCost = MAX_COST;
+        if (evaluated->options.empty())
+        {
+            if (best.valid()) best.status = Status::Unavailable;
+            logAction(*this, "selected", {});
+            return best;
+        }
+        for (const auto& option : evaluated->options)
+        {
+            if (option.cost >= bestCost) continue;
+            bestCost = option.cost;
+            best = evaluated->plans[option.index];
+        }
+    }
     if (keep || logit || compare)
     {
         const charging_choice::Option* pick = nullptr;
@@ -745,7 +864,9 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         if (keep || compare)
         {
             for (const auto& option : evaluated->options)
-                if (evaluated->plans[option.index].target == targetCS())
+                if (evaluated->plans[option.index].target == targetCS()
+                    && (!actions || (_committedAction.kind == option.kind
+                                     && _committedAction.station == option.id)))
                 {
                     current = &option;
                     break;
@@ -802,6 +923,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     cs_benchmark::roadDraws = samples.numCalled();
     const auto selected = cs_benchmark::Clock::now();
 #endif
+    if (actions) logAction(*this, "selected", best.action);
     cout << "selected CS Veh: " << id()
         << " CS: " << (best.target ? best.target->id() : "nullpt")
         << " Cost: " << bestCost << endl;
