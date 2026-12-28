@@ -10,6 +10,12 @@
 #include "../VehicleDeterminer.hpp"
 #include "../VehicleLaneChangeDeterminer.hpp"
 #include "../VirtualLeader.hpp"
+#include "../RoadMap.hpp"
+#include "../TrafficCounterComponent.hpp"
+#include "../VehicleEV.hpp"
+#include "../VehicleEVBodyProperty.hpp"
+#include "../VehicleEVEnergy.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -56,6 +62,85 @@ static bool checkFollowing(const Vehicle* car, const Vehicle* other)
 class TrafficDriver : public AppCalc
 {
 public:
+    // One prescribed tick, using a single pre-action snapshot for a platoon.
+    bool emergency(const std::string& mode)
+    {
+        auto& clock = getTimeManager();
+        const bool cross = mode == "boundary";
+        const bool reverse = mode == "reverse";
+        while (clock.time() < 15000)
+        {
+            if (!_simulator->run(clock.time() + clock.unit())) return false;
+            auto cars = getObjectManager().vehicles();
+            if (cars.size() != 3) continue;
+            std::sort(cars.begin(), cars.end(),
+                      [](Vehicle* a, Vehicle* b) { return a->id() < b->id(); });
+            auto* lane = const_cast<Lane*>(cars[0]->location()->lane());
+            if (!cars[0]->location()->section() || !cars[0]->location()->nextLane())
+                return false;
+            const double dx = cars[0]->bodyLength() + .5;
+            const double x = cross ? lane->length() - .25 : 60.;
+            const double lead = mode == "moving" ? .002 : 0.;
+            const double dt = clock.unit();
+            clock.increment();
+            _simulator->roadMap()->renewRetainedAgentInformation();
+            TrafficCounterComponent before(nullptr), beyond(nullptr);
+            before.setPosition(lane, x + .1);
+            lane->addTrafficCounter(x + .1, &before);
+            auto* next = cross ? const_cast<Lane*>(cars[0]->location()->nextLane()) : lane;
+            const double far = cross ? .35 : x + .75;
+            beyond.setPosition(next, far);
+            next->addTrafficCounter(far, &beyond);
+            double trip[3];
+            for (int i = 0; i < 3; ++i)
+            {
+                auto* car = cars[i];
+                auto* loc = const_cast<VehicleLocation*>(car->location());
+                if (loc->lane() != lane) return false;
+                loc->setDistance(x - i * dx);
+                trip[i] = loc->tripLength();
+                auto* scene = const_cast<VehicleScene*>(car->scene());
+                scene->clear();
+                const bool following = i || cross;
+                if (following)
+                    scene->addLeader(new VirtualLeader(
+                        .5, i > 1 ? .01 : lead, VirtualLeader::VEHICLE_FRONT));
+                const_cast<VehicleBehavior*>(car->behavior())->setVelocity(
+                    following ? .01 : lead);
+                const_cast<VehicleDecision*>(car->decision())->setDecidedAccel(
+                    following ? -5e-6 : 0.);
+            }
+            for (int j = 0; j < 3; ++j) cars[reverse ? 2-j : j]->act();
+            for (int i = 0; i < 3; ++i)
+            {
+                auto* car = cars[i];
+                car->postact();
+                const auto* loc = car->location();
+                const bool following = i || cross;
+                const double gain = following ? .5 : lead * dt;
+                const double a = following ? (gain / dt - .01) / dt : 0.;
+                const double pos = cross && !i ? .25 : x - i * dx + gain;
+                if (loc->lane() != (i ? lane : next)
+                    || std::abs(loc->distance() - pos) > 1e-8
+                    || std::abs(loc->tripLength() - trip[i] - gain) > 1e-8
+                    || std::abs(car->velocity() * dt - gain) > 1e-8
+                    || std::abs(car->accel() - a) > 1e-12
+                    || car->actor()->clearanceStops() != unsigned(following))
+                    return false;
+                if (auto* ev = dynamic_cast<VehicleEV*>(car))
+                {
+                    const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev->body());
+                    const double work = ev_energy::wheelWork(
+                        body, gain / dt, a, loc->lane()->gradient(), dt).totalJ();
+                    if (std::abs(ev->stepEnergy().drive.wheelJ - work) > 1e-6) return false;
+                }
+            }
+            return before.records().size() == unsigned(cross || lead > 0)
+                && beyond.records().empty();
+        }
+        return false;
+    }
+
     int observe()
     {
         auto& clock = getTimeManager();
@@ -106,5 +191,7 @@ int main(int argc, char** argv)
     TrafficDriver app;
     app.initialize(argc, argv, 1);
     app.getReadySimulator();
+    if (const char* mode = std::getenv("EMATES_TEST_BRAKE"))
+        return app.emergency(mode) ? 0 : 3;
     return std::getenv("EMATES_TEST_OBSERVE") ? app.observe() : app.batchRun();
 }

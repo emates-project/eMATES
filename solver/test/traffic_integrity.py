@@ -114,19 +114,43 @@ class TrafficIntegrity(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "duplicate"):
             check_passages([first, first], 100, 25, 4)
 
+    def test_emergency_braking(self):
+        for family in ("2-1", "8-1"):
+            with tempfile.TemporaryDirectory() as tmp:
+                p = Path(tmp)
+                prepare(p, "right", 65, family, 50, 4, False)
+                dedicated(p, 1, 1, True)
+                (p / "fixedGenerateTable.txt").write_text(
+                    "".join(f"{t},0,4,{family},0\n" for t in (1000, 4000, 7000)))
+                args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "20000", "-s", "-L",
+                        "--no-generate-random-vehicle", "--no-cache-routing-read",
+                        "--no-cache-routing-write"]
+                if family == "8-1":
+                    args.append("--gen-ev")
+                for mode in ("stationary", "moving", "reverse", "boundary"):
+                    with self.subTest(family=family, mode=mode):
+                        run = subprocess.run(args, cwd=p, timeout=30, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env=dict(os.environ, OMP_NUM_THREADS="1", EMATES_TEST_BRAKE=mode))
+                        self.assertEqual(run.returncode, 0, run.stdout[-500:])
+
     def test_queue_release(self):
         for family in ("2-1", "8-1"):
-            with self.subTest(family=family):
-                result = fork_case(65, family)
-                rows, exits, passages, _ = result
-                self.assertEqual(result[1:], fork_case(65, family, False)[1:])
-                self.assertTrue(any(r["front"] for r in rows))
-                self.assertTrue(any(float(r["speed"]) == 0 for r in rows))
-                self.assertTrue(any(float(r["speed"]) > 1 for r in rows))
-                self.assertEqual([r["actual_exit"] for r in exits], ["000004"] * 2)
-                self.assertEqual(len(passages), 4)
-                check_motion(rows)
-                check_passages(passages, 100, 25, 4.4)
+            for span in (59, 60, 65):
+                self.check_release(span, family)
+
+    def check_release(self, span, family):
+        with self.subTest(family=family, span=span):
+            result = fork_case(span, family)
+            rows, exits, passages, _ = result
+            self.assertEqual(result[1:], fork_case(span, family, False)[1:])
+            self.assertTrue(any(r["front"] for r in rows))
+            self.assertTrue(any(float(r["speed"]) == 0 for r in rows))
+            self.assertTrue(any(float(r["speed"]) > 1 for r in rows))
+            self.assertEqual([r["actual_exit"] for r in exits], ["000004"] * 2)
+            self.assertEqual(len(passages), 4)
+            check_motion(rows)
+            check_passages(passages, 100, 25, 4.4)
 
 
 if __name__ == "__main__":

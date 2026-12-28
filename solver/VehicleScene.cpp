@@ -29,6 +29,7 @@ VehicleScene::VehicleScene()
 //======================================================================
 void VehicleScene::clear()
 {
+    _frontClearance = std::numeric_limits<double>::max();
     for (auto itr : _leaders)
     {
         delete itr;
