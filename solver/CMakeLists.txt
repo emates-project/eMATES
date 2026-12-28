@@ -629,6 +629,8 @@ if(BUILD_MATES_CALC)
         COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${script}.py"
                 $<TARGET_FILE:${name}-driver>)
     endfunction()
+    add_solver_scenario(auto-sidewalk)
+    set_tests_properties(auto-sidewalk PROPERTIES LABELS "short;network" TIMEOUT 90)
     add_solver_scenario(speed-limits)
     add_solver_scenario(origin-exclusion)
     set_tests_properties(origin-exclusion PROPERTIES LABELS "short;generation" TIMEOUT 90)

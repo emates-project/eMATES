@@ -31,6 +31,10 @@ Use one to six digits per node ID. `1` and `000001` denote the same node. List e
 
 List each node's neighbors counterclockwise. Concatenate one inbound and one outbound lane digit per neighbor. For example, `4,1121,3,5` means one lane from and one to 3, two from and one to 5. Define reciprocal connections at both ends. Direction indices start at zero in this order. Degree-one endpoints serve as origins and destinations (OD nodes). Sections default to 3.5 m lanes and 1 m shoulders with automatic sidewalks disabled.
 
+`AUTO_SIDEWALK_SECTION_LANE` に非負の整数を設定すると、単路の少なくとも一方の端で流入・流出車線数の合計が設定値以上の場合、両側に `DEFAULT_SIDEWALK_WIDTH`（既定 5 m）の歩道を設けます。負の値（既定 −1）で自動設置を無効にでき、どの設定でも `sectionStruct.txt` に明記した幅が優先されます。
+
+Set `AUTO_SIDEWALK_SECTION_LANE` to a nonnegative integer to add sidewalks of `DEFAULT_SIDEWALK_WIDTH` (default 5 m) on both sides when the total inbound and outbound lane count at either end reaches that threshold. A negative value (default −1) disables automatic placement, and explicit widths in `sectionStruct.txt` always take precedence.
+
 `sectionStruct.txt` の歩道の左右は番号の小さい交差点から大きい交差点を見た向きです。交差点個別ファイルはOD端点とCSでは無視されます。通常の交差点では次の任意ブロックを順に記述します。
 
 In `sectionStruct.txt`, left and right are viewed from the lower node ID toward the higher ID. OD endpoints and stations ignore per-node files. For other junctions, use these optional blocks in order.
