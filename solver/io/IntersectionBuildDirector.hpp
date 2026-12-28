@@ -52,6 +52,15 @@ public:
      */
     ///@{
 private:
+    // 正規化した交差点IDごとの入力行番号。0は座標が未指定。
+    // Physical input lines by normalized ID. Zero means no position yet.
+    struct InputLines
+    {
+        std::size_t network;
+        std::size_t position;
+    };
+    using SourceLines = std::unordered_map<std::string, InputLines>;
+
     /**
      * @~japanese CSリストを生成する [EV]
      * @~english  Generate CS List
@@ -62,13 +71,13 @@ private:
      * @~japanese 交差点を生成する
      * @~english  Generate intersections
      */
-    bool _generateIntersections();
+    bool _generateIntersections(SourceLines& lines);
 
     /**
      * @~japanese 隣接する交差点を設定する
      * @~english  Set adjacent intersections
      */
-    bool _setAdjacentIntersections();
+    bool _setAdjacentIntersections(const SourceLines& lines);
 
     /**
      * @~japanese
@@ -78,7 +87,7 @@ private:
      * Set coordinates of the representative point (center point)
      * of intersection
      */
-    bool _setPositions();
+    bool _setPositions(SourceLines& lines);
 
     // CSの行き止まりを判定し、CSインスタンスに登録する [EV]
     bool _setCSDeadend();

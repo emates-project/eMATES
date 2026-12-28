@@ -52,6 +52,38 @@ namespace
 {
     using PassagePolicy = CSNodeBase::PassagePolicy;
 
+    // コメント行・空行も含むファイル上の行番号を保持する。
+    // Count physical lines, including comments and blank lines.
+    bool readMapRow(ifstream& input, size_t& number, string& line,
+                    vector<string>& tokens)
+    {
+        while (getline(input, line))
+        {
+            ++number;
+            getAdjustString(&line);
+            if (!line.empty())
+            {
+                getTokens(&tokens, line, ',');
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool coordinate(const string& token, double& value)
+    {
+        try
+        {
+            size_t end;
+            value = stod(token, &end);
+            return end == token.size() && isfinite(value);
+        }
+        catch (const logic_error&)
+        {
+            return false;
+        }
+    }
+
     [[noreturn]] void invalidCS(size_t line, const string& id, const string& reason)
     {
         cerr << "ERROR: invalid CS list format in "
@@ -85,10 +117,11 @@ bool IntersectionBuildDirector::buildIntersections()
      * Create intersections, set adjacent intersections, and set coordinates.
      * Adjacency must be set after all intersections are created.
      */
+    SourceLines lines;
     if (_generateCSList() // [EV]
-        && _generateIntersections()
-        && _setAdjacentIntersections()
-        && _setPositions()
+        && _generateIntersections(lines)
+        && _setAdjacentIntersections(lines)
+        && _setPositions(lines)
         && _setCSDeadend()) // [EV]
     {
         return true;
@@ -145,8 +178,7 @@ bool IntersectionBuildDirector::_generateCSList()
         {
             invalidCS(lineNumber, id, "expected id,capacity,kW[,policy[,metres,seconds[,basis,efficiency]]]");
         }
-        if (id.empty() || id.size() > NUM_FIGURE_FOR_INTERSECTION
-            || id.find_first_not_of("0123456789") != string::npos)
+        if (!RoadMapBuilder::validIntersectionId(id))
         {
             invalidCS(lineNumber, id, "invalid station ID");
         }
@@ -237,7 +269,7 @@ bool IntersectionBuildDirector::_generateCSList()
 }
 
 //==============================================================================
-bool IntersectionBuildDirector::_generateIntersections()
+bool IntersectionBuildDirector::_generateIntersections(SourceLines& lines)
 {
     string fname = AppMates::getGVManager().getString("MAP_NETWORK_FILE");
 
@@ -250,22 +282,19 @@ bool IntersectionBuildDirector::_generateIntersections()
         exit(EXIT_FAILURE);
     }
 
-    while (fin.good())
+    size_t lineNumber = 0;
+    string line;
+    vector<string> tokens;
+    while (readMapRow(fin, lineNumber, line, tokens))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
-        {
-            break;
-        }
-
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         // 不正な行の処理
         // Invalid line handling
-        if (tokens.size() < 2)
+        if (tokens.size() < 2 || !RoadMapBuilder::validIntersectionId(tokens[0]))
         {
-            cerr << "ERROR: invalid road network format - " << line << endl;
-            exit(EXIT_FAILURE);
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": invalid road network format - " << line << endl;
+            return false;
         }
 
         //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -304,15 +333,27 @@ bool IntersectionBuildDirector::_generateIntersections()
                           + ", type=" + type + ", expected 1 (normal) or 2 (fast) "
                             "neighbors with matching lane counts");
             }
-            if (_roadMap->intersection(fmtId))
-            {
-                invalidCS(station->second.lineNumber, fmtId, "duplicate station ID in " + fname);
-            }
         }
         else if (degree == 0)
         {
-            cerr << "ERROR: invalid road network format - " << line << endl;
-            exit(EXIT_FAILURE);
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": invalid road network format - " << line << endl;
+            return false;
+        }
+        const auto entry = lines.emplace(fmtId, InputLines {lineNumber, 0});
+        if (!entry.second)
+        {
+            if (station != _csList.end())
+            {
+                invalidCS(station->second.lineNumber, fmtId,
+                          "duplicate station ID in " + fname + " line "
+                          + to_string(lineNumber) + " (first line "
+                          + to_string(entry.first->second.network) + ")");
+            }
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": duplicate Intersection[" << fmtId << "] (first line "
+                 << entry.first->second.network << ")" << endl;
+            return false;
         }
         IntersectionBuilder* builder;
         if (type.size() == 2)
@@ -396,7 +437,7 @@ bool IntersectionBuildDirector::_generateIntersections()
 }
 
 //==============================================================================
-bool IntersectionBuildDirector::_setAdjacentIntersections()
+bool IntersectionBuildDirector::_setAdjacentIntersections(const SourceLines& lines)
 {
     string fname = AppMates::getGVManager().getString("MAP_NETWORK_FILE");
 
@@ -409,13 +450,16 @@ bool IntersectionBuildDirector::_setAdjacentIntersections()
         exit(EXIT_FAILURE);
     }
 
-    while (fin.good())
+    size_t lineNumber = 0;
+    string line;
+    vector<string> tokens;
+    while (readMapRow(fin, lineNumber, line, tokens))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
+        if (tokens.size() < 2 || !RoadMapBuilder::validIntersectionId(tokens[0]))
         {
-            break;
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": invalid road network format - " << line << endl;
+            return false;
         }
 
         string id        = tokens[0];
@@ -444,13 +488,12 @@ bool IntersectionBuildDirector::_setAdjacentIntersections()
         // Valid line handling
         IntersectionBuilder* builder
             = _roadMapBuilder->intersectionBuilder(thisFmtId);
-        Intersection* inter = builder->intersection();
+        Intersection* inter = builder ? builder->intersection() : nullptr;
         if (!inter)
         {
-            cerr << "ERROR(" << __FILE__ << ":" << __LINE__
-                 << "): " << "Intersection[" << thisFmtId << "] not found."
-                 << endl;
-            exit(EXIT_FAILURE);
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": Intersection[" << thisFmtId << "] not found." << endl;
+            return false;
         }
 
         // 隣接交差点のポインタを設定する
@@ -458,23 +501,39 @@ bool IntersectionBuildDirector::_setAdjacentIntersections()
         const auto station = _csList.find(thisFmtId);
         for (unsigned int i = 2; i < tokens.size(); i++)
         {
+            if (!RoadMapBuilder::validIntersectionId(tokens[i]))
+            {
+                cerr << "ERROR: " << fname << " line " << lineNumber
+                     << ": invalid neighbor [" << tokens[i]
+                     << "] of Intersection[" << thisFmtId << "]" << endl;
+                return false;
+            }
             string thatFmtId = formatId(tokens[i], NUM_FIGURE_FOR_INTERSECTION);
             IntersectionBuilder* nextBuilder
                 = _roadMapBuilder->intersectionBuilder(thatFmtId);
             Intersection* nextInter = nextBuilder ? nextBuilder->intersection() : nullptr;
-            if (station != _csList.end()
-                && (!nextInter || nextInter == inter || inter->direction(nextInter) >= 0))
+            if (!nextInter || nextInter == inter || inter->direction(nextInter) >= 0)
             {
-                invalidCS(station->second.lineNumber, thisFmtId,
-                          "invalid neighbor " + thatFmtId + ", degree=" + to_string(tokens.size() - 2)
-                          + ", expected distinct adjacent intersections");
-            }
-            if (!nextInter)
-            {
-                cerr << "ERROR: next Intersection[" << thatFmtId
-                     << "] of Intersection[" << thisFmtId << "] not found."
+                if (station != _csList.end())
+                {
+                    invalidCS(station->second.lineNumber, thisFmtId,
+                              "invalid neighbor " + thatFmtId + ", degree=" + to_string(tokens.size() - 2)
+                              + ", expected distinct adjacent intersections");
+                }
+                const char* reason = "is duplicated";
+                if (!nextInter)
+                {
+                    reason = "not found";
+                }
+                else if (nextInter == inter)
+                {
+                    reason = "is a self reference";
+                }
+                cerr << "ERROR: " << fname << " line " << lineNumber
+                     << ": next Intersection[" << thatFmtId
+                     << "] of Intersection[" << thisFmtId << "] " << reason
                      << endl;
-                exit(EXIT_FAILURE);
+                return false;
             }
             /*
              * Builder同士の隣接関係と同時に交差点同士の隣接関係を設定する
@@ -485,12 +544,38 @@ bool IntersectionBuildDirector::_setAdjacentIntersections()
             builder->setNextIntersectionBuilder(nextBuilder);
         }
     }
-    fin.close();
+
+    // 一方通行でも単路の両端で方向番号が必要。
+    // Even one-way sections need a direction index at both ends.
+    for (const auto& entry : _roadMap->intersections())
+    {
+        const auto* inter = entry.second;
+        for (int i = 0; i < inter->numNexts(); ++i)
+        {
+            const auto* neighbor = inter->next(i);
+            if (neighbor->direction(inter) >= 0)
+            {
+                continue;
+            }
+            const auto station = _csList.find(entry.first);
+            if (station != _csList.end())
+            {
+                invalidCS(station->second.lineNumber, entry.first,
+                          "missing reverse adjacency at " + neighbor->id()
+                          + ", degree=" + to_string(inter->numNexts()));
+            }
+            cerr << "ERROR: " << fname << " line " << lines.at(entry.first).network
+                 << ": Intersection[" << entry.first << "] missing reverse adjacency at "
+                 << "Intersection[" << neighbor->id() << "] (line "
+                 << lines.at(neighbor->id()).network << ")" << endl;
+            return false;
+        }
+    }
     return true;
 }
 
 //==============================================================================
-bool IntersectionBuildDirector::_setPositions()
+bool IntersectionBuildDirector::_setPositions(SourceLines& lines)
 {
     string fname = AppMates::getGVManager().getString("MAP_POSITION_FILE");
 
@@ -503,53 +588,62 @@ bool IntersectionBuildDirector::_setPositions()
         exit(EXIT_FAILURE);
     }
 
-    while (fin.good())
+    size_t lineNumber = 0;
+    string line;
+    vector<string> tokens;
+    while (readMapRow(fin, lineNumber, line, tokens))
     {
-        string         line;
-        vector<string> tokens;
-        if (!getTokens(&fin, &line, &tokens, ','))
+        if ((tokens.size() != 3 && tokens.size() != 4)
+            || !RoadMapBuilder::validIntersectionId(tokens[0]))
         {
-            break;
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": invalid map position format - " << line << endl;
+            return false;
         }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != 3 && tokens.size() != 4)
+        const string id = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
+        const auto found = lines.find(id);
+        if (found == lines.end())
         {
-            cerr << "ERROR: invalid map position format - " << line << endl;
-            exit(EXIT_FAILURE);
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        double x, y, z = 0;
-        string id = tokens[0];
-        x         = stod(tokens[1]);
-        y         = stod(tokens[2]);
-
-        // z座標が指定されていたら設定する
-        // Set z-coordinate if given
-        if (tokens.size() == 4)
-        {
-            z = stod(tokens[3]);
-        }
-
-        // 座標を交差点にセットする
-        // Set coordinates to intersection
-        string        fmtId = formatId(id, NUM_FIGURE_FOR_INTERSECTION);
-        Intersection* inter = _roadMap->intersection(fmtId);
-        if (!inter)
-        {
-            cerr << "WARNING(" << __FILE__ << ":" << __LINE__
-                 << "): " << "Intersection[" << fmtId << "] not found." << endl;
+            cerr << "WARNING: " << fname << " line " << lineNumber
+                 << ": Intersection[" << id << "] not found." << endl;
             continue;
         }
-        inter->setCenter(AmuPoint(x, y, z));
+        auto& first = found->second.position;
+        if (first)
+        {
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": duplicate position for Intersection[" << id
+                 << "] (first line " << first << ")" << endl;
+            return false;
+        }
+        double x, y, z = 0;
+        if (!coordinate(tokens[1], x) || !coordinate(tokens[2], y)
+            || (tokens.size() == 4 && !coordinate(tokens[3], z)))
+        {
+            cerr << "ERROR: " << fname << " line " << lineNumber
+                 << ": invalid position for Intersection[" << id
+                 << "] - " << line << endl;
+            return false;
+        }
+        _roadMap->intersection(id)->setCenter(AmuPoint(x, y, z));
+        first = lineNumber;
     }
-    fin.close();
-    return true;
+
+    // 原点も有効な座標なので、座標値ではなく入力行の有無を調べる。
+    // The origin is valid. Check coverage by row, not by coordinate value.
+    bool complete = true;
+    for (const auto& entry : lines)
+    {
+        if (!entry.second.position)
+        {
+            cerr << "ERROR: " << fname << ": missing position for Intersection["
+                 << entry.first << "] declared in "
+                 << AppMates::getGVManager().getString("MAP_NETWORK_FILE")
+                 << " line " << entry.second.network << endl;
+            complete = false;
+        }
+    }
+    return complete;
 }
 
 //==============================================================================
@@ -655,6 +749,12 @@ bool IntersectionBuildDirector::_setWalkWidth()
 
         // 1番目のカラムは交差点の識別番号
         // First column is intersection ID number
+        if (!RoadMapBuilder::validIntersectionId(tokens[0]))
+        {
+            cerr << "WARNING: intersection struct - invalid intersection ID: "
+                 << line << endl;
+            continue;
+        }
         string id = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
         IntersectionBuilder* builder = dynamic_cast<IntersectionBuilder*>(
             _roadMapBuilder->intersectionBuilder(id));
@@ -796,11 +896,6 @@ bool IntersectionBuildDirector::_setCSDeadend()
         for (int i = 0; i < cs->numNexts(); ++i)
         {
             const auto* neighbor = cs->next(i);
-            if (neighbor->direction(cs) < 0)
-            {
-                invalidCS(line, cs->id(), "missing reverse adjacency at " + neighbor->id()
-                          + ", degree=" + to_string(cs->numNexts()));
-            }
             deadend = deadend || neighbor->numNexts() == 1;
         }
         if (normal)

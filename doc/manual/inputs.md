@@ -23,6 +23,10 @@ Start with the road network and coordinates, then decide which junctions need si
 | `SECTION_STRUCT_FILE` | `sectionStruct.txt` | `node1,node2,laneWidth,shoulderWidth,rightSidewalk,leftSidewalk,n[,item...]`。末尾の追加列は個数のみ検査。通常は `n=0`。 / Lane, shoulder and sidewalk widths. The reader checks the count of trailing items only. Use `n=0`. |
 | `INTERSECTION_ATTRIBUTE_DIRECTORY` | `intersection/` | `NNNNNN.txt`。個別の方向・レーン・形状指定。省略時は自動生成。 / Per-junction directions, lane connections and geometry. Generated automatically if omitted. |
 
+交差点IDは1〜6桁の数字で指定します。`1` と `000001` は同じIDです。各交差点は `network.txt` と `mapPosition.txt` に1回ずつ記載し、原点も明示してください。座標には有限値を指定し、標高を省略すると0になります。未登録の隣接先はエラーです。道路網にないIDの座標や、未登録の交差点・単路に対する幅の指定は警告して無視します。
+
+Use one to six digits per node ID. `1` and `000001` denote the same node. List each node once in `network.txt` and once in `mapPosition.txt`, including the origin. Supply finite coordinates. Omitted elevation defaults to zero. An undeclared neighbor stops initialization. The solver warns and skips coordinates for unknown nodes and width overrides for unknown nodes or sections.
+
 各交差点の隣接点を反時計回りに並べ、各方向の流入・流出車線数を1桁ずつ連結します。例えば `4,1121,3,5` は3から1車線、3へ1車線、5から2車線、5へ1車線です。両端で相互に接続を定義してください。方向番号はこの並びの先頭から0始まりです。隣接点が1つの端点が起終点（OD）になります。既定では単路の車線幅は3.5 m、路肩幅は1 m、歩道の自動設置は無効です。
 
 List each node's neighbors counterclockwise. Concatenate one inbound and one outbound lane digit per neighbor. For example, `4,1121,3,5` means one lane from and one to 3, two from and one to 5. Define reciprocal connections at both ends. Direction indices start at zero in this order. Degree-one endpoints serve as origins and destinations (OD nodes). Sections default to 3.5 m lanes and 1 m shoulders with automatic sidewalks disabled.

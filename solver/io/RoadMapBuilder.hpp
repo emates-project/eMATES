@@ -10,6 +10,7 @@
 #include "IntersectionBuilder.hpp"
 #include "LaneBundleBuilder.hpp"
 #include "SectionBuilder.hpp"
+#include "../Config.hpp"
 #include "../RoadMap.hpp"
 #include <string>
 #include <unordered_map>
@@ -37,6 +38,14 @@ public:
         _sBuilders.clear();
     }
     ~RoadMapBuilder();
+
+    // formatId による空欄のゼロ化や長いIDの切り詰めを防ぐ。
+    // Reject blanks and overlong IDs before formatId can alias another ID.
+    static bool validIntersectionId(const std::string& id)
+    {
+        return !id.empty() && id.size() <= NUM_FIGURE_FOR_INTERSECTION
+               && id.find_first_not_of("0123456789") == std::string::npos;
+    }
 
     /**
      * @~japanese
@@ -109,9 +118,10 @@ public:
      * @~japanese キー @p key を持つ交差点builderオブジェクトを戻す 
      * @~english  Return the intersection builder object with @p key
      */
-    IntersectionBuilder* intersectionBuilder(const std::string& key)
+    IntersectionBuilder* intersectionBuilder(const std::string& key) const
     {
-        return _iBuilders[key];
+        const auto found = _iBuilders.find(key);
+        return found == _iBuilders.end() ? nullptr : found->second;
     }
 
     /**
@@ -133,9 +143,10 @@ public:
      * @~japanese キー @p key を持つ単路部builderオブジェクトを戻す 
      * @~english  Return the section builder object with @p key
      */
-    SectionBuilder* sectionBuilder(const std::string& key)
+    SectionBuilder* sectionBuilder(const std::string& key) const
     {
-        return _sBuilders[key];
+        const auto found = _sBuilders.find(key);
+        return found == _sBuilders.end() ? nullptr : found->second;
     }
 
     /**
