@@ -13,6 +13,7 @@
 #include "Intersection.hpp"
 #include "Lane.hpp"
 #include "LaneBundle.hpp"
+#include "LaneTraversalTrace.hpp"
 #include "ODNode.hpp"
 #include "RouterAStarHierarchy.hpp"
 #include "RandomNumberGenerator.hpp"
@@ -128,6 +129,18 @@ void Vehicle::setRoutingParams(const vector<double>& params)
 void Vehicle::preperceive()
 {
     _lcPerceiver.preperceive();
+    if (_laneTrace && _location.section() && _decision.isLaneChangeRequired()
+        && !_decision.isLaneChangeActive() && _localRoute.requiresLaneChange())
+    {
+        const auto* from = _location.prevIntersection();
+        const auto* via = _location.section()->anotherIntersection(from);
+        const auto* intended = _globalRoute.next(from, via);
+        const auto* ev = dynamic_cast<const VehicleEV*>(this);
+        _laneTrace->request(AppMates::getTimeManager().time(), _location.lane()->id(),
+            _localRoute.targetLane()->id(), intended ? intended->id() : "-",
+            ev && ev->targetCS() ? ev->targetCS()->id() : "-",
+            _localRouter.reducesRequiredShifts(_localRoute.targetDirection()));
+    }
     _perceiver.preperceive();
 }
 
@@ -150,6 +163,9 @@ void Vehicle::determine()
     if (_location.section())
     {
         _lcDeterminer.determine();
+        if (_laneTrace && !_decision.isLaneChangeActive() && !_decision.isLaneChangeExecutable()
+            && _localRoute.requiresLaneChange() && _behavior.sleepDuration() <= 0)
+            _laneTrace->change(_decision.isLaneChangeRequired() ? "gap" : "unavailable");
     }
     _determiner.determine();
 }
@@ -174,12 +190,25 @@ void Vehicle::postact()
 void Vehicle::setInitialGates(vector<const Intersection*>& gates)
 {
     _globalRoute.setGates(gates);
+    if (AppMates::getGVManager().getFlag("FLAG_TRACE_LANE_LOOKAHEAD"))
+        _laneTrace.reset(new LaneTraversalTrace);
     _strictRouting = AppMates::getGVManager().getFlag("FLAG_STRICT_ROUTING");
     if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
     {
         // Preserve the request before rerouting or inserting a charging stop.
         _routeObservation.reset(new RouteObservation(gates));
     }
+}
+
+//==============================================================================
+void Vehicle::traceSectionEntry()
+{
+    const auto* from = _location.prevIntersection();
+    const auto* via = _location.section()->anotherIntersection(from);
+    const auto* ev = dynamic_cast<const VehicleEV*>(this);
+    _laneTrace->enter(AppMates::getTimeManager().time(), from->id(), via->id(),
+        _location.lane()->id(), ev && ev->targetCS() ? ev->targetCS()->id() : "-",
+        max(0, _globalRoute.lastPassedGateIndex()), ev ? ev->chargingVisits().size() : 0);
 }
 
 //==============================================================================
@@ -198,6 +227,7 @@ bool Vehicle::addToSection(
     _location.beginSection(AppMates::getTimeManager().time(), distance);
 
     _location.setLane(lane);
+    if (_laneTrace) traceSectionEntry();
 
     if (_routeObservation)
     {
@@ -398,6 +428,10 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front,
         // 経路選択器を返却
         // Return path router
         AppMates::getRouterManager().releaseRouter(router);
+
+        if (_laneTrace && rear && front)
+            _laneTrace->search(AppMates::getTimeManager().time(), rear->id(), front->id(),
+                               _globalRoute.route().isValid());
 
         if (_globalRoute.route().isValid())
         {

@@ -72,6 +72,13 @@ public:
         return _routeMatch[position];
     }
 
+    // 現在の経路を満たすために必要な横移動を一つ減らす方向か。
+    // Does this move reduce the shifts needed to reach the planned route?
+    bool reducesRequiredShifts(LanePosition::Type side) const
+    {
+        return _numLaneChangeRequired[side] < _numLaneChangeRequired[LanePosition::Center];
+    }
+
     /**
      * @~japanese 車線変更なしで使える経路（代替を含む）があるか
      * @~english  Whether the current lane has a usable path, including a fallback

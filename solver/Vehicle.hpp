@@ -42,6 +42,7 @@ class Intersection;
 class Section;
 class Lane;
 class VirtualLeader;
+class LaneTraversalTrace;
 
 /**
  * @defgroup Vehicle
@@ -301,6 +302,7 @@ protected:
      */
     VehicleGlobalRoute _globalRoute;
     std::unique_ptr<RouteObservation> _routeObservation;
+    std::unique_ptr<LaneTraversalTrace> _laneTrace;
     bool _strictRouting = false;
     bool _routingFailed = false;
 
@@ -422,6 +424,9 @@ public:
     {
         return _routeObservation.get();
     }
+
+    LaneTraversalTrace* laneTrace() { return _laneTrace.get(); }
+    void traceSectionEntry();
 
     const VehicleLocalRoute* localRoute() const
     {
