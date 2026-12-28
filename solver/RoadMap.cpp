@@ -20,6 +20,7 @@
 #include "Signal.hpp"
 #include "SubLaneBundle.hpp"
 #include "VehicleEV.hpp"
+#include "VehicleActor.hpp"
 #include "io/VehicleTripWriter.hpp"
 #include <AmuPoint.hpp>
 #include <algorithm>
@@ -247,6 +248,19 @@ void RoadMap::deleteArrivedAgents()
 }
 
 //======================================================================
+void RoadMap::queueMotion(VehicleActor* actor)
+{
+#pragma omp critical(multiple_lane_motion)
+    _queuedMotions.push_back(actor);
+}
+
+void RoadMap::finishQueuedMotions()
+{
+    for (auto* actor : _queuedMotions) actor->finishMotion();
+    _queuedMotions.clear();
+}
+
+//======================================================================
 void RoadMap::addStrandedAgent(VehicleEV* vehicle)
 {
 #pragma omp critical(stopped_ev_queue)
@@ -302,7 +316,10 @@ void RoadMap::retireInfeasibleTrips()
             finishStoppedEV(vehicle);
             continue;
         }
-        removeStoppedEV(vehicle, location->intersection() ? location->lane() : location->prevLane());
+        // 登録元は最初の車線。prevLane は最後の境界で更新される。
+        // After several crossings prevLane no longer owns this step's entry.
+        const auto* first = vehicle->actor()->firstCrossedLane();
+        removeStoppedEV(vehicle, first ? first : location->lane());
     }
     _isolatedTripCount += _infeasibleTrips.size();
     _infeasibleTrips.clear();

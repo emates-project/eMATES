@@ -26,6 +26,7 @@ class Section;
 class Signal;
 class SubLaneBundle;
 class VehicleEV;
+class VehicleActor;
 
 /**
  * @defgroup RoadEnvironment
@@ -236,6 +237,11 @@ public:
      */
     void addStrandedAgent(VehicleEV* Vehicle);
 
+    // 複数の境界に達する車のみ同じステップの並列走行直後に処理。
+    // Resolve multi-boundary motion after the parallel driving loop.
+    void queueMotion(VehicleActor* actor);
+    void finishQueuedMotions();
+
     /**
      * @~japanese 充電切れのエージェントの情報を出力し、消去する
      * @~english Output stranded EVs data in container and delete those EVs
@@ -368,6 +374,7 @@ private:
      * @~english  Container for stranded EVs
      */
     std::vector<VehicleEV*> _strandedAgents;
+    std::vector<VehicleActor*> _queuedMotions;
     std::vector<VehicleEV*> _infeasibleTrips;
     std::size_t _isolatedTripCount = 0;
 

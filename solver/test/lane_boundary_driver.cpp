@@ -26,6 +26,7 @@ namespace
             const Lane* approach = nullptr;
             const Lane* connector = nullptr;
             const bool positions = std::getenv("EMATES_TEST_SECTION_POSITIONS");
+            const bool whole = std::getenv("EMATES_TEST_WHOLE_SECTION");
             bool stepped = false;
             while (clock.time() + clock.unit() < getGVManager().getMaxTime())
             {
@@ -35,6 +36,32 @@ namespace
                 if (cars.size() != 1) return false;
                 auto* car = cars.front();
                 const auto* loc = car->location();
+                if (whole && loc->intersection() == map->intersection("000001")
+                    && !loc->intersection()->containsLane(loc->nextLane()))
+                {
+                    // Prescribe a displacement through the complete A-B link.
+                    // Keep the normal routing, sensing and lane registration.
+                    approach = loc->nextLane();
+                    const double gain = approach->length() + .25 + .27;
+                    const double trip = loc->tripLength();
+                    const double speed = car->velocity();
+                    auto* behavior = const_cast<VehicleBehavior*>(car->behavior());
+                    const_cast<VehicleLocation*>(loc)->setDistance(loc->lane()->length() - .25);
+                    clock.increment();
+                    map->renewRetainedAgentInformation();
+                    behavior->setVelocity(gain / clock.unit());
+                    const_cast<VehicleDecision*>(car->decision())->setDecidedAccel(0);
+                    car->act();
+                    car->postact();
+                    _simulator->writeMonitorResult();
+                    behavior->setVelocity(speed);
+                    if (loc->intersection() != junction || loc->prevLane() != approach
+                        || std::abs(loc->distance() - .27) > 1e-8
+                        || std::abs(loc->tripLength() - trip - gain) > 1e-8
+                        || approach->lastArrivalTime() != clock.time()
+                        || loc->lane()->lastArrivalTime() != clock.time()) return false;
+                    connector = loc->lane();
+                }
                 if (positions && loc->section() == map->section("000000000001"))
                 {
                     const double center = car->bodyLength() / 2 + loc->tripLength();

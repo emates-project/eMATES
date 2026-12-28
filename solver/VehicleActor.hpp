@@ -8,12 +8,15 @@
 #ifndef __VEHICLE_ACTOR_HPP__
 #define __VEHICLE_ACTOR_HPP__
 
+#include <vector>
+
 class Blinker;
 class Intersection;
 class Lane;
 class LocalLaneRouter;
 class Section;
 class Vehicle;
+class TrafficCounterComponent;
 
 struct VehicleLocalRoute;
 struct VehicleBehavior;
@@ -82,6 +85,11 @@ public:
      */
     virtual void act();
 
+    // 一度だけ走行状態を更新し、必要なら複数車線を通過する。
+    // Complete a driving step, including any intermediate lanes.
+    virtual void finishMotion();
+    const Lane* firstCrossedLane() const { return _crossedLane; }
+
     // 直前のステップの周期要求と、イベントを含む実行回数を区別する。
     // Periodic reasons and actual searches (including events) in this step.
     enum PeriodicReason : unsigned { SinceInsertion = 1, SimulationClock = 2 };
@@ -92,7 +100,9 @@ protected:
     // 横方向の車線変更後に移動の始点を記録し、車線終端の通過だけを区別する。
     // Start after lateral changes and track only longitudinal lane exits.
     void _beginMotionStep();
-    void _crossLaneEnd();
+    void _driveStep();
+    virtual bool _updateLane();
+    void _applyReroutes();
     void _requestPeriodicLocalReroute();
 
     /**
@@ -127,7 +137,11 @@ protected:
      * @~english
      * Move from the lane in intersection to the lane in section
      */
-    void _runIntersection2Section(ExitKind kind = ExitKind::THROUGH);
+    virtual void _runIntersection2Section()
+    {
+        _runIntersection2Section(ExitKind::THROUGH);
+    }
+    void _runIntersection2Section(ExitKind kind);
 
     // 位置更新前に実際の流出先と残経路を照合する。
     // Match the committed exit against the remaining path before advancing.
@@ -147,7 +161,7 @@ protected:
      * @~english
      * Move from the lane in section to the lane in intersection
      */
-    void _runSection2Intersection();
+    virtual bool _runSection2Intersection();
 
     /**
      * @~japanese 一旦停止する
@@ -244,9 +258,10 @@ private:
     unsigned char _localReroutes = 0;
 
 protected:
-    // 入庫時などに prevLane が変わっても、実際に通過した車線を保持する。
-    // Station entry can reassign prevLane. Keep the lane actually crossed.
+    // prevLane の上書きに備えて最初の車線と各車線の感知器を残す。
+    // Keep the first lane and all passed detectors even if prevLane changes.
     const Lane* _crossedLane {nullptr};
+    std::vector<TrafficCounterComponent*> _passedCounters;
 
     //==================================================================
     /**

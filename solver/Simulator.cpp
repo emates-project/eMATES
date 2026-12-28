@@ -569,6 +569,8 @@ bool Simulator::incrementStep()
         {
             bundles[i]->makeAgentsAct();
         }
+#pragma omp single
+        _roadMap->finishQueuedMotions();
 #pragma omp master
         _stopClock("ACT");
 #endif //INCLUDE_VEHICLES

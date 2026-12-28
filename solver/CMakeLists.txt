@@ -475,7 +475,8 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_xsadd(counter-step-driver)
     UseModules_target_link_libraries_for_zlib(counter-step-driver)
     add_test(NAME counter-boundary COMMAND counter-step-driver --check-stops)
-    set_tests_properties(counter-boundary PROPERTIES LABELS "short" TIMEOUT 30)
+    add_test(NAME counter-multiple-crossings COMMAND counter-step-driver --check-crossings)
+    set_tests_properties(counter-boundary counter-multiple-crossings PROPERTIES LABELS "short" TIMEOUT 30)
     add_test(NAME batch-status
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/batch_status.py"
               $<TARGET_FILE:advmates-calc> $<TARGET_FILE:strict-routing-driver> BatchStatus)

@@ -15,7 +15,7 @@ from lane_preparation import prepare, SPANS
 
 class LaneBoundaryTest(unittest.TestCase):
     def cross(self, side, family, *, speed=None, elevation=0, arrow=None, goal=4, late=False,
-              positions=False):
+              positions=False, whole=False):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare(case, side, SPANS[0][0], family, 10, goal, False)
@@ -52,6 +52,8 @@ class LaneBoundaryTest(unittest.TestCase):
             env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
             if late:
                 env["EMATES_TEST_LATE_CHANGE"] = "1"
+            if whole:
+                env["EMATES_TEST_WHOLE_SECTION"] = "1"
             if positions:
                 env["EMATES_TEST_SECTION_POSITIONS"] = "1"
             proc = subprocess.run(args, cwd=case, timeout=60, stdout=subprocess.PIPE,
@@ -68,12 +70,14 @@ class LaneBoundaryTest(unittest.TestCase):
                 lines = (result / "inst" / f"trcd{sensor:06d}.txt").read_text().splitlines()
                 passed = [int(s.split(",")[0]) for s in lines if s and not s.startswith("#")]
                 self.assertEqual(len(passed), int(expected), (sensor, passed))
-                if sensor == 1:
+                if whole and sensor == 1:
+                    self.assertEqual(passed[0], entry)
+                elif sensor == 1:
                     self.assertLessEqual(passed[0], entry)
                 elif expected:
                     self.assertGreaterEqual(passed[0], entry)
             active = re.findall(r"APPROACH \d+ \d+ \d+ ([01])", proc.stdout)
-            self.assertTrue(active)
+            self.assertEqual(bool(active), not whole)
             warnings = proc.stdout.count("enters intersection while lane changing")
             return entry, active, warnings
 
@@ -109,6 +113,11 @@ class LaneBoundaryTest(unittest.TestCase):
                 _, states, count = self.cross("right", family, goal=3)
                 self.assertNotIn("1", states)
                 self.assertEqual(count, 0)
+
+    def test_whole_section(self):
+        for family in ("2-1", "8-1"):
+            with self.subTest(family=family):
+                self.cross("right", family, goal=3, whole=True)
 
     def test_section_positions(self):
         for family in ("2-1", "8-1"):
