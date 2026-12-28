@@ -27,46 +27,11 @@ SectionBuilder::SectionBuilder(RoadMapBuilder* roadMapBuilder)
 
     _roadsideWidth
         = AppMates::getGVManager().getNumeric("DEFAULT_ROADSIDE_WIDTH");
+    _sidewalkWidth[0] = _sidewalkWidth[1] = 0.0;
 
 #ifdef INCLUDE_TRAMS
     _builderTramExt = nullptr;
 #endif //INCLUDE_TRAMS
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 自動で設置される歩道幅と通行権の設定
-    // Set sidewalk width automatically installed and right-of-way
-    int numLanesSidewalkAutoSet = (int)AppMates::getGVManager().getNumeric(
-        "AUTO_SIDEWALK_SECTION_LANE");
-
-    if (numLanesSidewalkAutoSet < 0)
-    {
-        /*
-         * 歩道なし，歩行者は車道を歩けない
-         * No sidewalks, pedestrians cannot walk on roadway
-         */
-        _sidewalkWidth[0] = _sidewalkWidth[1] = 0.0;
-    }
-    else if (
-        _section->numIn(0) + _section->numOut(0) < numLanesSidewalkAutoSet
-        && _section->numIn(1) + _section->numOut(1) < numLanesSidewalkAutoSet)
-    {
-        /*
-         * デフォルトで歩道なし，歩行者は車道を歩ける
-         * No sidewalks, pedestrians CAN walk on roadway
-         */
-        _sidewalkWidth[0] = _sidewalkWidth[1] = 0.0;
-    }
-    else
-    {
-        /*
-         * 歩道あり，歩行者は車道を歩けない
-         * Install sidewalk, pedestrians cannot walk on roadway
-         */
-        _sidewalkWidth[0]
-            = AppMates::getGVManager().getNumeric("DEFAULT_SIDEWALK_WIDTH");
-        _sidewalkWidth[1]
-            = AppMates::getGVManager().getNumeric("DEFAULT_SIDEWALK_WIDTH");
-    }
 }
 
 //======================================================================
@@ -83,6 +48,17 @@ Section* SectionBuilder::build(
 {
     _section = new Section(id, begin, end, roadMap);
     _bundle  = _section;
+
+    // 両端の車線数が確定した後に既定幅を決める．明示幅は後から適用する．
+    // Set defaults once both lane counts are known, before explicit overrides.
+    const auto& gv = AppMates::getGVManager();
+    const int threshold
+        = static_cast<int>(gv.getNumeric("AUTO_SIDEWALK_SECTION_LANE"));
+    const bool install = threshold >= 0
+        && (_section->numIn(0) + _section->numOut(0) >= threshold
+            || _section->numIn(1) + _section->numOut(1) >= threshold);
+    _sidewalkWidth[0] = _sidewalkWidth[1]
+        = install ? gv.getNumeric("DEFAULT_SIDEWALK_WIDTH") : 0.0;
 
 #ifdef INCLUDE_TRAMS
     _builderTramExt = new SectionBuilderTramExt(_section);
