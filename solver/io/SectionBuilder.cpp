@@ -140,7 +140,7 @@ bool SectionBuilder::createInternalStructure()
      */
     return (
         _setWidth() && _generateVertexes() && _generateSubsections()
-        && _generateLanes());
+        && _generateLanes() && _validateGeometry());
 }
 
 //======================================================================

@@ -101,6 +101,10 @@ private:
      */
     bool _generateVertexes();
 
+    /// 両端境界と生成した走路の向きを検査する。
+    /// Check end borders and travel directions before lane connection.
+    bool _validateGeometry() const;
+
     ///@}
 
     //==================================================================
