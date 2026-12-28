@@ -612,6 +612,8 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // 充電計画の電池制約。無効時も走行・充電時の電力収支は計算する。
     // Check forecast energy for charging plans. Actual battery accounting always runs.
     gv.setNewFlag("FLAG_CHECK_EV_ROUTE_ENERGY", true);
+    // 最初の単路での加速を物理予測に含める / Model acceleration on the current section.
+    gv.setNewFlag("FLAG_FORECAST_EV_ACCELERATION", false);
     // 到着予測を給電時間の採点にも使う / Score service at predicted arrival energy.
     gv.setNewFlag("FLAG_SCORE_CS_AT_ARRIVAL", false);
     // 急速CSでの希望給電量 / Requested battery gain at fast stations.

@@ -87,6 +87,38 @@ namespace
                    200, "no downhill credit at zero acceleration");
         check.near(ev_energy::wheelWork(body, 0, 1e-6, 10, 100).totalJ(), 0,
                    "no displacement");
+        // Start at rest. Cover 50 m at 1 m/s², then 50 m at 10 m/s.
+        body.setMaxAcceleration(1e-6);
+        const auto launch = ev_energy::firstSection(body, 0, .01, 100, 0, 1200, .7);
+        check.near(launch.durationMs, 15000, "accelerate then cruise");
+        check.near(launch.exitSpeed, .01, "reach cruise speed");
+        check.near(launch.demandJ, (147.09975 * 100 + 39.765 * 75 + 90000) / .9 + 18000,
+                   "rolling, drag, rotation and auxiliaries");
+        const auto shortLeg = ev_energy::firstSection(body, .003, .01, 8, 0, 0, .7);
+        check.near(shortLeg.exitSpeed, .005, "short section from 3 to 5 m/s");
+        check.near(shortLeg.durationMs, 2000, "no room to cruise");
+        check.near(shortLeg.demandJ, (147.09975 * 8 + 39.765 * .17 * 8 + 14400) / .9,
+                   "use only the attainable speed change");
+        for (double speed : {.01, .015})
+        {
+            const auto steady = ev_energy::firstSection(body, speed, .01, 1, 0, 2000, .7);
+            check.near(steady.demandJ, ev_energy::cruiseDemandJ(body, .01, 0, 100, 2000, .7),
+                       "no acceleration or invented recovery");
+        }
+        check.near(ev_energy::firstSection(body, 0, .01, 0, 0, 1200, .7).demandJ, 0,
+                   "nothing left in this section");
+        const auto observed = ev_energy::firstSection(body, 0, .02, 100, 0, 0, .7, 15000);
+        check.near(observed.durationMs, 15000, "observations already include acceleration");
+        check.near(observed.exitSpeed, .01, "fit cruise speed to observed duration");
+        check.near(ev_energy::firstSection(body, 0, .01, 100, 0, 0, .7, 10000).durationMs,
+                   15000, "observed time cannot override acceleration and speed limits");
+        auto map = std::make_shared<ev_energy::Drivetrain>();
+        check.expect(map->regen.add(0, 0, 0, .8) && map->regen.prepare(), "downhill recovery");
+        body.setDrivetrain(map);
+        const auto hill = ev_energy::firstSection(body, 0, .01, 100, -10, 0, .7);
+        ev_energy::RouteBudget low {20000, 100000, 10000};
+        check.expect(hill.demandJ < 0 && !hill.consume(low), "no advance credit for descent");
+        body.setDrivetrain(nullptr);
         for (int unit : {100, 200})
         {
             for (int grade : {-10, 0, 10})

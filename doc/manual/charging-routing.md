@@ -291,6 +291,18 @@ CS選択では、直行・急速CS経由の各案について、現在位置か�
 
 Before ranking or sampling, station selection checks each direct or charging plan from the current position to the destination. Set `EV_ROUTING_RESERVE_SOC=0.02` in `init.txt` to reserve 2% of usable capacity. The default is `0`. Equality at a positive reserve is feasible. Zero energy means depletion.
 
+### 発進時の消費予測 / Forecasting a launch
+
+`FLAG_FORECAST_EV_ACCELERATION=true` を指定すると、現在走行している最初の単路で、現在速度から予測巡航速度まで車種別の最大加速度で加速すると仮定します。短い単路では残距離で到達できる速度までとし、残りは等速で走るものとして、電力量、所要時間、次の交差点への進入速度を計算します。既に巡航速度以上の車に回生量を見込むことはありません。実績値を使う場合も、加速分を加えるのは物理予測だけです。既定値は `false` です。
+
+With `FLAG_FORECAST_EV_ACCELERATION=true`, the first section occupied by the EV includes acceleration from its current speed at the vehicle type’s maximum rate, capped by the forecast cruise speed and remaining distance. The model computes energy, duration and junction entry speed for that acceleration and any subsequent cruising. It grants no braking credit for starting above cruise speed. Only the physical part of a blended estimate changes. The default is `false`.
+
+出発時に比較するには `FLAG_PROACTIVE_CHARGING=true` を併用します。例えば利用可能容量 450 Wh、初期 SoC 80%、予備量 10% なら最初の充電までに使えるのは 315 Wh です。最初の CS まで 320 Wh 必要なら、充電量や抽選確率を変えても予備量を維持できません。この小容量の例は境界試験用です。加速の仮定は信号停止や渋滞からの発進を経路全体で再現するものではありません。
+
+Use `FLAG_PROACTIVE_CHARGING=true` to compare plans at departure. In a boundary test with 450 Wh usable, 80% initial SoC and 10% reserve, only 315 Wh are available before the first charge. A station requiring 320 Wh cannot be reached within that budget regardless of purchase amount or selection probability. This approximation does not predict every restart at traffic lights or in queues farther along the route.
+
+### 予備量と判断時点 / Reserve and decision timing
+
 既定では SoC が 0.2 未満になってから探索を要求するので、予備量は 0.2 未満にします。より高い予備量が必要なら、`FLAG_PROACTIVE_CHARGING=true` で出発時に判断できます。探索要求から候補評価までにも電力を消費します。例えば使用可能容量 50 kWh、予備量 0.199 の場合、評価時の残量が 35.706 MJ では、必要な 35.82 MJ を既に下回っています。設定が有効でも計画は成立しません。
 
 The default search waits until SoC falls below 0.2, so the reserve must be below 0.2. For a higher reserve, `FLAG_PROACTIVE_CHARGING=true` enables a decision at departure. Energy use can continue between the request and the evaluation. With 50 kWh of usable capacity and a valid reserve of 0.199, for example, a decision at 35.706 MJ already falls short of the required 35.82 MJ.

@@ -159,19 +159,35 @@ EVRouteForecast::Status EVRouteForecast::advance(
     // Use observed travel time or free flow and the projected entry SoC.
     state.speed = observedMs > 0 ? std::min(limit, length / observedMs) : limit;
     const double grade = amu::geometry::AmuLineSegment(from->center(), to->center()).gradient();
-    const double travelMs = metres / state.speed;
-    const double useJ = ev_energy::cruiseDemandJ(
-        _body, state.speed, grade, travelMs, _ev.accessoryPowerW(),
-        _body.socForEnergy(budget.remainingJ));
+    const double soc = _body.socForEnergy(budget.remainingJ);
+    double travelMs = metres / state.speed;
+    ev_energy::SectionForecast leg {};
+    if (!previous && section == _ev.location()->section()
+        && AppMates::getGVManager().getFlag("FLAG_FORECAST_EV_ACCELERATION"))
+    {
+        // 実績値への二重加算を避け、物理推定部分だけを置換する。
+        // Replace the physical estimate before blending, never add to observed totals.
+        leg = ev_energy::firstSection(
+            _body, _ev.velocity(), limit, metres, grade, _ev.accessoryPowerW(), soc,
+            observedMs * (metres / length));
+        travelMs = leg.durationMs;
+        state.speed = leg.exitSpeed;
+    }
+    else
+    {
+        leg.demandJ = ev_energy::cruiseDemandJ(
+            _body, state.speed, grade, travelMs, _ev.accessoryPowerW(), soc);
+    }
     // 区間途中からの残距離には、単路全体の実績を流用しない。
     // Whole-section samples are unsuitable for the remainder of a partial section.
-    const auto demand = _estimate(travelled > 0 ? nullptr : record, EVLinkEnergy::SectionKey, useJ);
+    const auto demand = _estimate(travelled > 0 ? nullptr : record, EVLinkEnergy::SectionKey, leg.demandJ);
     if (energy) energy->section = demand;
     if (!std::isfinite(demand.joules))
     {
         return Status::MissingForecast;
     }
-    if (!budget.consume(demand.joules))
+    const bool split = leg.launchJ != 0 && demand.basis == EVLinkEnergy::Estimate::Basis::Physical;
+    if (!(split ? leg.consume(budget) : budget.consume(demand.joules)))
     {
         return Status::BatteryInfeasible;
     }
