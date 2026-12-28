@@ -208,6 +208,8 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "LANE_LOOKAHEAD_GAP_SECONDS" && number < 0)
+            invalid("a nonnegative lane-change gap wait in seconds");
         if (key == "EV_CHARGING_TRIGGER_SOC" && (number <= 0 || number > 1))
             invalid("a charging search trigger in (0,1]");
         if (key == "EV_ACTION_TERMINAL_SOC" && (number < 0 || number > 1))

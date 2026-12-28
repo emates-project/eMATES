@@ -81,7 +81,9 @@ private:
      * @~english
      * Finish updating the displacement in the error direction
      */
-    void _finishLaneChange();
+    void _finishLaneChange(bool aborted = false);
+
+    void _traceLaneChange(const char* event) const;
 
 public:
     /**

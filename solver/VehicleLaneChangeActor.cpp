@@ -20,6 +20,7 @@
 #include "VehicleScene.hpp"
 #include <cassert>
 #include <cmath>
+#include <sstream>
 
 using namespace std;
 using namespace amu::geometry;
@@ -79,6 +80,7 @@ void VehicleLaneChangeActor::_startLaneChange()
 
     _location->setLane(nextLane);
     _location->setDistance(_behavior->distanceTo());
+    _traceLaneChange("start");
 
     // 新しい所属車線から postact で交差点内の進路と転回方向を更新する。
     // Rebuild the connector and turn from the actual lane in postact.
@@ -122,8 +124,9 @@ void VehicleLaneChangeActor::_updateError()
 }
 
 //======================================================================
-void VehicleLaneChangeActor::_finishLaneChange()
+void VehicleLaneChangeActor::_finishLaneChange(bool aborted)
 {
+    _traceLaneChange(aborted ? "abort" : "finish");
     _errorRemaining = 0;
     _location->setError(0);
 
@@ -139,5 +142,22 @@ void VehicleLaneChangeActor::_finishLaneChange()
 //======================================================================
 void VehicleLaneChangeActor::abortLaneChange()
 {
-    _finishLaneChange();
+    _finishLaneChange(true);
+}
+
+//======================================================================
+void VehicleLaneChangeActor::_traceLaneChange(const char* event) const
+{
+    if (!AppMates::getGVManager().getFlag("FLAG_TRACE_LANE_LOOKAHEAD"))
+    {
+        return;
+    }
+    ostringstream out;
+    out << "lane_shift event=" << event << " vehicle=" << _vehicle->id()
+        << " section=" << _location->section()->id()
+        << " lane=" << _location->lane()->id()
+        << " distance_m=" << _location->distance()
+        << " time_ms=" << AppMates::getTimeManager().time() << '\n';
+#pragma omp critical(out_critical)
+    cout << out.str();
 }
