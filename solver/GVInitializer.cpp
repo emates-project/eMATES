@@ -606,6 +606,9 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewNumeric("CS_SWITCH_MIN_GAIN", 0);
     gv.setNewNumeric("CS_SWITCH_MIN_INTERVAL_MS", 0);
     gv.setNewFlag("FLAG_PROACTIVE_CHARGING", false);
+    // 走行中に探索を要求するSoC。予備量と給電目標は別に設定する。
+    // On-road search trigger, independent of the protected reserve and charge target.
+    gv.setNewNumeric("EV_CHARGING_TRIGGER_SOC", 0.2);
     gv.setNewString("CS_DEFER_POINTS", "");
     gv.setNewNumeric("CS_DEFER_MAX_MS", 1800000);
 

@@ -30,7 +30,7 @@ using std::endl;
 using namespace amu::converter;
 
 //==================================================
-VehicleEV::VehicleEV() : _choiceEngine(_rng.seed())
+VehicleEV::VehicleEV() : _chargingTriggerSOC(chargingTriggerSOC()), _choiceEngine(_rng.seed())
 {
     // EV用のインスタンスを使う必要がある関数は、明示的にここで初期化する
     _body.reset(new VehicleEVBodyProperty);
@@ -147,6 +147,12 @@ VehicleEV::StepEnergy VehicleEV::stepEnergy() const
 double VehicleEV::SOC() const
 {
     return static_cast<const VehicleEVBodyProperty*>(_body.get())->socForEnergy(_batteryRemain);
+}
+
+//====================================================================
+double VehicleEV::chargingTriggerSOC()
+{
+    return AppMates::getGVManager().getNumeric("EV_CHARGING_TRIGGER_SOC");
 }
 
 //====================================================================

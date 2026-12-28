@@ -87,6 +87,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_SWITCH_MIN_GAIN` | Numeric | `0` | 現目標からの切替に必要な改善幅 [一般化費用] | Minimum improvement in generalized cost to change station |
 | `CS_SWITCH_MIN_INTERVAL_MS` | Numeric | `0` | 前回の目標変更からの切替禁止期間 [ms] | Hold period [ms] since the last committed target change |
 | `FLAG_PROACTIVE_CHARGING` | Flag | `false` | 残量閾値を待たず、出発時に充電計画を比較 | Compare charging plans at departure before the low-SoC trigger |
+| `EV_CHARGING_TRIGGER_SOC` | Numeric | `0.2` | 走行中に充電探索を要求する SoC の閾値 (0, 1]。閾値未満で要求 | On-road search trigger in (0, 1]. Request strictly below this SoC |
 | `CS_DEFER_POINTS` | String | `""` | 再判断できる交差点 ID のカンマ区切り一覧 | Comma-separated intersection IDs for a later review |
 | `CS_DEFER_MAX_MS` | Numeric | `1800000` | 先送りの期限 [ms]、0 で先送りなし | Review deadline from deferral [ms], zero disables deferral |
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
@@ -106,7 +107,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `FLAG_USE_EV_EXTERNAL_CS` | Flag | `false` | 明示した出口からの域外旅程を評価 | Evaluate continuations beyond designated exits |
 | `EV_EXTERNAL_CS_PURPOSE` | String | `DEFAULT` | シナリオで評価する移動目的 | Trip purpose for this scenario |
 | `EV_LINK_ENERGY_MIN_SAMPLES` | Numeric | `3` | 実績平均だけを使う最小の完走件数。正の整数 | Positive integer number of traversals required for a fully observed estimate |
-| `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 使用可能容量に対する予備量の比率 [0, 1]。固定閾値での残量検査時は 0.2 未満 | Reserve fraction of usable capacity [0, 1]. Below 0.2 for energy checks with the fixed trigger |
+| `EV_ROUTING_RESERVE_SOC` | Numeric | `0.0` | 使用可能容量に対する予備量の比率 [0, 1]。閾値方式の残量検査では探索閾値未満 | Reserve fraction of usable capacity [0, 1]. Below the trigger for threshold-based energy checks |
 | `EV_COMM_PREDICTION_TIME_SLOT` | Numeric | `3` | 充電施設の履歴スロット数。現在分を含み、1 以上で int に収まる整数。範囲外や小数は起動時に拒否 | Station history slots including the current slot. Must be a positive integer representable as int. Fractional or out-of-range values fail at startup |
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
 | `EV_EXTERNAL_CS_FILE` | String | `D/evExternalCS.txt` | 域外旅程の設定 | External trip profiles |
@@ -115,9 +116,9 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 
 ### 充電先の選択 / Choosing a station
 
-EV 生成を有効にした場合、既定の探索では `EV_ROUTING_RESERVE_SOC` に 0 以上 0.2 未満の値を指定します。`init.txt` と `--gen-ev` を反映してから検査し、0.2 以上なら計算開始前に終了します。`FLAG_PROACTIVE_CHARGING=true` で出発時に判断する場合は [0, 1] を指定できます。実際の到達可否は[区間ごとの予測残量](charging-routing.md)で判定します。
+EV 生成と残量検査が有効な閾値方式では `EV_ROUTING_RESERVE_SOC` を `EV_CHARGING_TRIGGER_SOC`（既定 0.2）より小さくします。希望量選択でも残量を検査します。`init.txt` と `--gen-ev` を反映してから検査し、矛盾があれば計算開始前に終了します。`FLAG_PROACTIVE_CHARGING=true` で出発時に判断する場合は予備量に [0, 1] を指定できます。実際の到達可否は[区間ごとの予測残量](charging-routing.md)で判定します。
 
-With EV generation enabled, the default search requires `0 <= EV_ROUTING_RESERVE_SOC < 0.2`. After applying `init.txt` and `--gen-ev`, the solver rejects a reserve of 0.2 or more before simulation. Departure decisions with `FLAG_PROACTIVE_CHARGING=true` allow [0, 1]. Each route still has to satisfy the [section energy checks](charging-routing.md).
+With EV generation and energy checks enabled, threshold-based search requires `0 <= EV_ROUTING_RESERVE_SOC < EV_CHARGING_TRIGGER_SOC` (default trigger 0.2). Quantity selection also enables energy checks. The solver validates the final settings after applying `init.txt` and `--gen-ev`. Departure decisions with `FLAG_PROACTIVE_CHARGING=true` allow reserves in [0, 1]. Each route still has to satisfy the [section energy checks](charging-routing.md).
 
 `FLAG_CHECK_EV_ROUTE_ENERGY` と `FLAG_SELECT_CS_QUANTITY` が両方とも `false` の場合、予備量は [0, 1] の範囲だけを検査し、予測残量による棄却と再探索を省きます。通行規制、実走行の電力消費、充電、電欠の処理は有効です。希望充電量を選択する場合は常に残量検査を行います。
 

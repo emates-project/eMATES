@@ -365,6 +365,24 @@ class ChargingFeasibilityTest(ChargingCase):
                 self.assertIsNotNone(failure)
                 self.assertAlmostEqual(float(failure[1]), 0.4 * 3600000 * 0.8, delta=1)
 
+    def test_configurable_search_trigger(self):
+        # Seed 1 reaches the station area before the default trigger. Raising
+        # only the request threshold gives it a decision before the last port.
+        for trigger in (None, 0.2, 0.35):
+            with self.subTest(trigger=trigger), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                settings = [] if trigger is None else [f"EV_CHARGING_TRIGGER_SOC={trigger}"]
+                write = prepare_case(case, 0.6, "EV_ROUTING_RESERVE_SOC=0.1",
+                                     "RUN_INFO_INTERVAL_MS=60000", "RECEIVE_WAITING_INFO_RATE=1",
+                                     "FLAG_DELAYED_CS_WAIT_INFO=true", "CS_WAIT_DELIVERY_DELAY_MS=60000",
+                                     *settings)
+                fast_corridor(write)
+                write("fixedGenerateTable", "1000,0,10,8-1,0")
+                (ev,), log = self.check_run(case, 800000)
+                expected = "exited" if trigger == 0.35 else "stranded"
+                self.assertEqual(ev["status"], expected)
+                self.assertEqual(log.count("entered CS Veh:"), int(expected == "exited"))
+
     def test_reserve_at_first_decision(self):
         # Seed 105 starts at exactly 20%. At the first on-road check it has
         # already used more than the 0.1% gap between the trigger and 0.199.

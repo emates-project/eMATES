@@ -303,6 +303,10 @@ Use `FLAG_PROACTIVE_CHARGING=true` to compare plans at departure. In a boundary 
 
 ### 予備量と判断時点 / Reserve and decision timing
 
+`EV_CHARGING_TRIGGER_SOC=0.35` と `EV_ROUTING_RESERVE_SOC=0.10` を指定すると、走行中に SoC が 35% 未満で探索を要求し、経路の判定では 10% を確保します。給電目標は変わりません。要求後、実際の比較は次の判断地点まで待ちます。50 kWh の例では、閾値と予備量の差は 12.5 kWh です。判断までの消費とそこから CS までの消費の両方をこの差で賄えるか確認してください。初期残量が少ない場合や最初の判断地点が遠い場合は出発時判断も比較してください。
+
+For example, `EV_CHARGING_TRIGGER_SOC=0.35` and `EV_ROUTING_RESERVE_SOC=0.10` request an on-road search below 35% and protect 10% in the forecast. The charge target is unchanged. Evaluation waits for the next decision point. On a 50 kWh battery this leaves a nominal 12.5 kWh between trigger and reserve. Check that the margin covers travel to that decision and then to the station. Compare departure planning for low initial SoC or a long first section.
+
 既定では SoC が 0.2 未満になってから探索を要求するので、予備量は 0.2 未満にします。より高い予備量が必要なら、`FLAG_PROACTIVE_CHARGING=true` で出発時に判断できます。探索要求から候補評価までにも電力を消費します。例えば使用可能容量 50 kWh、予備量 0.199 の場合、評価時の残量が 35.706 MJ では、必要な 35.82 MJ を既に下回っています。設定が有効でも計画は成立しません。
 
 The default search waits until SoC falls below 0.2, so the reserve must be below 0.2. For a higher reserve, `FLAG_PROACTIVE_CHARGING=true` enables a decision at departure. Energy use can continue between the request and the evaluation. With 50 kWh of usable capacity and a valid reserve of 0.199, for example, a decision at 35.706 MJ already falls short of the required 35.82 MJ.
