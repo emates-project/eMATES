@@ -317,17 +317,20 @@ void ODNode::_extractOutflowLanesWithEnoughSpace(
      *   A vehicle cannot be placed in the lanes where other vehicles are
      *   changing lanes near the origin point.
      */
-    vector<Lane*>               shiftTargetLanes;
+    vector<const Lane*>         shiftTargetLanes;
     const list<const Vehicle*>& notifyVehicles
         = _incSections[0]->watchedVehicles();
 
     for (auto itr : notifyVehicles)
     {
-        const VehicleBehavior* behavior = itr->behavior();
-        if (itr->decision()->isLaneChangeActive()
-            && behavior->distanceTo() < 25)
+        // 横移動の開始時に所属車線は移動先に変わり、laneTo は解除される。
+        // lanesFrom(this) の各レーンでは始点から車両中心までの距離を使う。
+        // At maneuver start the assigned lane becomes the target and laneTo
+        // is cleared. On an origin lane measure the center from its start [m].
+        const auto* location = itr->location();
+        if (itr->decision()->isLaneChangeActive() && location->distance() < 25.0)
         {
-            shiftTargetLanes.push_back(const_cast<Lane*>(behavior->laneTo()));
+            shiftTargetLanes.push_back(location->lane());
         }
     }
 
