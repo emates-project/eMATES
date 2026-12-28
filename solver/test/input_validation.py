@@ -116,6 +116,21 @@ class BatchInputTest(unittest.TestCase):
                               trafficCounter="1,1,0,50,10000", counter_prefix=prefix)
 
     def test_ev_reserve_settings(self):
+        for value in ("0", "-0.1", "1.1", "NaN", "inf", "0.3kWh"):
+            with self.subTest(trigger=value):
+                bad = f"EV_CHARGING_TRIGGER_SOC={value}"
+                log = self.simulate(init=bad, code=1, progress=0)
+                self.assertIn("EV_CHARGING_TRIGGER_SOC", log)
+        for value in (0.09, 0.1):
+            with self.subTest(trigger=value):
+                log = self.simulate(ev=True, code=1, progress=0,
+                                    init=f"EV_ROUTING_RESERVE_SOC=0.1\nEV_CHARGING_TRIGGER_SOC={value}")
+                self.assertIn(f"charging search trigger {value} (EV_CHARGING_TRIGGER_SOC)", log)
+        for value in (0.35, 1):
+            self.simulate(ev=True, seed=1, vehicleFamily=EV, csList="", expected_type="8-1",
+                          fixedGenerateTable="1000,1,3,8-1,0",
+                          init=f"EV_ROUTING_RESERVE_SOC=0.25\nEV_CHARGING_TRIGGER_SOC={value}")
+
         # Resolve --gen-ev and the entire init file before comparing the reserve.
         disabled = "FLAG_CHECK_EV_ROUTE_ENERGY=false"
         for ev, value, flags in ((True, 0.2, "FLAG_GEN_EV=false"),

@@ -155,7 +155,8 @@ void AppMates::initialize(int argc, char** argv, unsigned int loopNum)
     {
         cerr << "ERROR: EV_ROUTING_RESERVE_SOC=" << reserve
              << " must be below the charging search trigger "
-             << VehicleEV::chargingTriggerSOC() << " when FLAG_PROACTIVE_CHARGING=false"
+             << VehicleEV::chargingTriggerSOC()
+             << " (EV_CHARGING_TRIGGER_SOC) when FLAG_PROACTIVE_CHARGING=false"
              << endl;
         exit(EXIT_FAILURE);
     }

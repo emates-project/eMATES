@@ -354,8 +354,8 @@ void VehicleEVActor::act()
 
     _requestPeriodicLocalReroute();
 
-    // 電池残量は既定値内となる
-    // SOCが一定値以下ならば経路探索のフラグを立てる
+    // 閾値未満で要求し、後続の判断地点で評価する。同値は含めない。
+    // Request below the configured trigger. Evaluation waits for a decision point.
     if (ev->threshold() && !ev->isRunningToCharge())
     {
         ev->setRunningToCharge(true);

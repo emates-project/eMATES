@@ -208,6 +208,8 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "EV_CHARGING_TRIGGER_SOC" && (number <= 0 || number > 1))
+            invalid("a charging search trigger in (0,1]");
         if (key == "EV_ACTION_TERMINAL_SOC" && (number < 0 || number > 1))
             invalid("a terminal SOC in [0,1]");
         if ((key == "EV_ACTION_YEN_PER_SECOND" || key == "EV_ACTION_SHORTFALL_YEN_PER_KWH"

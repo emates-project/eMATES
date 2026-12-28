@@ -104,6 +104,7 @@ protected:
 
   /// 初期充電率
   double _initialSOC {0};
+  const double _chargingTriggerSOC;
 
   ChargingEnergy _lastChargingEnergy {};
 
@@ -247,14 +248,14 @@ public:
   // 注意：EVの車両属性（充電容量）設定後に実行すること
   void setInitialSOC();
 
-  // 走行中の要求と起動時の予備量検査で同じ固定閾値を使う。
-  // Use the same fixed trigger for on-road requests and startup validation.
-  static constexpr double chargingTriggerSOC() { return 0.2; }
+  // 走行中の要求と起動時の予備量検査で同じ設定値を使う。
+  // Share the configured trigger between on-road requests and startup validation.
+  static double chargingTriggerSOC();
   double routingReserveJ() const;
 
   bool threshold() const
   {
-    return SOC() < chargingTriggerSOC();
+    return SOC() < _chargingTriggerSOC;
   }
 
   /// 電池特性を返す
