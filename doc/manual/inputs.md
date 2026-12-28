@@ -118,6 +118,8 @@ On loading each table, the solver checks that origins have an outgoing lane and 
 - Use `O` for origins, `D` for destinations and `OD` for both. Group members are single endpoint IDs for `O` or `D` and `origin,destination` pairs for `OD`. In grouped demand, use `G` on each grouped side. For paired demand put `P` and the same pair group ID on both sides. Selection uses the origin field.
 - グループに登録できるのは指定方向に通行可能なOD端点です。抽選の重みは単独ならその端点の標準発生交通量、ペアなら両端の標準発生交通量の幾何平均です。
 - Group members must be OD endpoints with lanes in the required direction. Selection weights use the default traffic volume of a single endpoint or the geometric mean of both endpoints' volumes for a pair.
+- 単独端点・ODペア・ランダム目的地の抽選では、候補の重みに比例した区間を使います。重みが等しい3候補の選択確率は各1/3です。重み0の候補は選ばれません。#301 で抽選境界と小数重みの扱いを修正したため、同じシードでも以前の版とは発生ODが変わる場合があります。
+- Endpoint, OD pair and random destination draws use intervals proportional to each weight. Three equal candidates each have probability 1/3. Zero weights are skipped. The boundary and fractional weight corrections in #301 can change the generated OD sequence even with the same seed.
 - グループIDは同じ種別内で一意にし、宣言した正の件数と構成行数を一致させます。グループの合計重みとランダム目的地の候補の合計重みは 1 以上、`INT_MAX` 以下にします。ランダム目的地の候補には出発点自身と除外指定した終点を含めません。
 - Group IDs must be unique within a kind. Provide the declared positive number of members. Total weights for groups and random destination draws must be between 1 and `INT_MAX` inclusive. Random destinations exclude the origin itself and excluded destinations.
 - `FLAG_INPUT_VEHICLE` が有効なら、4表の需要は加算されます。`TABLED_OD_FACTOR` は時間交通量に掛かります。固定発生には掛かりません。換算後に 0.001 台/h 未満の行からは発生しません。等間隔発生は半間隔後から、通常は指数分布の間隔で発生し、終了時刻ちょうどの予定も含みます。実際の生成は予定時刻に達した最初のステップです。
