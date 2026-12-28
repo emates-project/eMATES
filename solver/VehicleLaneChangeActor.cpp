@@ -18,6 +18,7 @@
 #include "VehicleDecision.hpp"
 #include "VehicleLocation.hpp"
 #include "VehicleScene.hpp"
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <sstream>
@@ -68,6 +69,34 @@ void VehicleLaneChangeActor::_startLaneChange()
         return;
     }
 
+    if (AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    {
+        // 車間が開くまでに進んだ分を反映し、実行開始時の両車線を検査する。
+        // Recheck both lanes at acceptance, after any time spent waiting for a gap.
+        const auto* section = _location->section();
+        const double dt = AppMates::getTimeManager().unit(); // ms
+        const double lateral = AppMates::getGVManager().getNumeric("ERROR_VELOCITY") / 3600.;
+        const double width = section->laneWidth();
+        const double room = min(section->distanceToNext(_location->lane(), _location->distance()),
+                                section->distanceToNext(nextLane, _behavior->distanceTo()));
+        // 横方向を先に更新する。完了ステップより前の縦移動だけを数える。
+        // Lateral motion precedes forward motion. Count only forward steps before
+        // completion. The first acceleration is known, later ones are bounded.
+        const double steps = lateral > 0 && dt > 0 ? ceil(width / (lateral * dt)) - 1 : -1;
+        const double first = max(0., _behavior->velocity() + _decision->decidedAccel() * dt);
+        const double travel = dt * steps
+            * (first + 0.5 * (steps - 1) * dt * _body->maxAcceleration());
+        if (!(steps >= 0 && isfinite(travel) && room > travel))
+        {
+            _decision->setIsLaneChangeExecutable(false);
+            _traceLaneChange("defer");
+            return;
+        }
+        // 初回のゼロ値や前回の符号を引き継がない。
+        // Use this maneuver's signed speed from the first lateral step.
+        _behavior->setErrorVelocity(
+            _vehicle->localRoute()->targetDirection() == LP::Left ? lateral : -lateral);
+    }
     _decision->setIsLaneChangeActive(true);
     if (_vehicle->localRoute()->targetDirection() == LP::Left)
     {
@@ -109,6 +138,14 @@ void VehicleLaneChangeActor::_updateError()
 {
     _errorRemaining
         += _behavior->errorVelocity() * AppMates::getTimeManager().unit();
+
+    // 横移動がちょうど整数ステップのときの丸め残り [m]。
+    // Ignore sub-nanometre roundoff for an integral number of lateral steps.
+    if (abs(_errorRemaining) < 1.e-9
+        && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    {
+        _errorRemaining = 0;
+    }
 
     if ((_vehicle->localRoute()->targetDirection() == LP::Right
          && _errorRemaining <= 0)

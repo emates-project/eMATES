@@ -108,6 +108,52 @@ class LaneHorizon(unittest.TestCase):
         self.assertEqual([s["section"] for s in shifts], [section, section])
         self.assertLess(float(shifts[0]["distance_m"]), float(shifts[1]["distance_m"]))
 
+    def test_short_approach_before_straight_connector(self):
+        # At 1 both incoming lanes feed the same side of 1 -> 6. Junction
+        # 6 preserves that lane. A legal change on 6 -> 2 still reaches 4.
+        # With a 10 km/h lateral speed the 11.5 m approach is too short to
+        # finish at road speed, although lookahead asks to prepare early.
+        before, after = "000001000006", "000002000006"
+        cases = ((20, 10, True, after), (20, 10, False, after),
+                 (50, 10, True, before), (20, 45, True, before))
+        for side, family, case in itertools.product(("left", "right"), ("2-1", "8-1"), cases):
+            span, lateral, dynamic, expected = case
+            with self.subTest(side=side, family=family, case=case), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prepare(root, side, span + 63, family, 50, 4, True)
+                net = root / "network.txt"
+                network = net.read_text().replace("1,222211,0,2,5", "1,222211,0,6,5")
+                net.write_text(network.replace("2,221111,1,", "2,221111,6,") + "6,2222,1,2\n")
+                with (root / "mapPosition.txt").open("a") as f:
+                    f.write(f"6,{span},0,0\n")
+                if side == "left":
+                    (root / "intersection/000001.txt").write_text(
+                        "0,102\n1,102\n100,3\n100,201\n101,2\n200,103\n")
+                (root / "intersection/000006.txt").write_text("0,103\n1,102\n100,3\n101,2\n")
+                (root / "unsignalizedIntersection.txt").write_text("1\n2\n6\n")
+                with (root / "init.txt").open("a") as f:
+                    f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n"
+                            f"ERROR_VELOCITY={lateral}\nFLAG_TRACE_LANE_LOOKAHEAD=true\n"
+                            f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n")
+                args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "75000", "-s", "-m", "-g", "-L",
+                        "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"]
+                if family == "8-1":
+                    args.append("--gen-ev")
+                proc = subprocess.run(args, cwd=root, timeout=60, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, errors="replace",
+                                      env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"))
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1600:])
+                self.assertNotIn("enters intersection while lane changing", proc.stdout)
+                shifts = events(proc.stdout, "lane_shift")
+                denied = [s["section"] for s in shifts if s["event"] == "defer"]
+                self.assertEqual(set(denied), {before} if dynamic and expected == after else set())
+                self.check_shift([s for s in shifts if s["event"] != "defer"], expected)
+                with (root / "result/routeObservations.csv").open(newline="") as f:
+                    row, = csv.DictReader(f)
+                self.assertEqual((row["status"], row["actual_exit"]), ("exited", "000004"))
+                for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+                    self.assertEqual(row[key], "0", row)
+
     def test_legacy_boundary(self):
         for span, family, goal in itertools.product((58, 59), ("2-1", "8-1"), (3, 4)):
             with self.subTest(span=span, family=family, goal=goal):
