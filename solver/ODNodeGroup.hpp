@@ -272,8 +272,8 @@ public:
         return _id;
     }
 
-    // 整数乱数の上限として使用できるか。空集合では false。
-    // The integer sampler requires a positive, representable bound.
+    // 合計重みが発生表の許容範囲内か。空集合では false。
+    // Check the demand input bounds without rounding fractional weights.
     bool hasUsableWeight() const;
 
     const std::vector<WeightedODSolo*>& solos() const

@@ -16,6 +16,7 @@
 #include "RouterManager.hpp"
 #include "ODNode.hpp"
 #include "ODNodeGroup.hpp"
+#include "ODWeightDraw.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "RoadMap.hpp"
 #include "Section.hpp"
@@ -1082,7 +1083,7 @@ ODNode* VehicleGenerator::_decideGoalRandomly(ODNode* start)
     {
         return nullptr;
     }
-    unsigned int residual = _rng.uniform(totalVolume);
+    ODWeightDraw draw(totalVolume, _rng.uniform());
     for (auto itr : _roadMap->odNodes())
     {
         if (itr == start || _excludesGoalNode(itr) || getGoalLevel(itr) < 0
@@ -1090,13 +1091,11 @@ ODNode* VehicleGenerator::_decideGoalRandomly(ODNode* start)
         {
             continue;
         }
-        if (residual <= static_cast<unsigned int>(
-                _defaultTrafficVolume[getGoalLevel(itr)]))
+        if (draw.selects(_defaultTrafficVolume[getGoalLevel(itr)]))
         {
             result = itr;
             break;
         }
-        residual -= _defaultTrafficVolume[getGoalLevel(itr)];
     }
 
     assert(result);

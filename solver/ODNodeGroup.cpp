@@ -8,6 +8,7 @@
 #include "ODNodeGroup.hpp"
 #include "CustomMessage.hpp"
 #include "ODNode.hpp"
+#include "ODWeightDraw.hpp"
 #include <climits>
 #include <cmath>
 #include <iomanip>
@@ -46,20 +47,15 @@ void ODNodeGroup::getODSolo(ODNode** result_node)
     {
         return;
     }
-    double rnd = _rng.uniform(static_cast<int>(_totalWeight));
+    ODWeightDraw draw(_totalWeight, _rng.uniform());
 
     for (auto itr : _odSolos)
     {
-        if (itr->weight() == 0)
-        {
-            continue;
-        }
-        if (rnd <= itr->weight())
+        if (draw.selects(itr->weight()))
         {
             *result_node = itr->node();
             break;
         }
-        rnd -= itr->weight();
     }
 }
 
@@ -89,21 +85,16 @@ void ODNodeGroup::getODPair(ODNode** result_start, ODNode** result_goal)
     {
         return;
     }
-    double rnd = _rng.uniform(static_cast<int>(_totalWeight));
+    ODWeightDraw draw(_totalWeight, _rng.uniform());
 
     for (auto itr : _odPairs)
     {
-        if (itr->weight() == 0)
-        {
-            continue;
-        }
-        if (rnd <= itr->weight())
+        if (draw.selects(itr->weight()))
         {
             *result_start = itr->start();
             *result_goal  = itr->goal();
             break;
         }
-        rnd -= itr->weight();
     }
 }
 
