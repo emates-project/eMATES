@@ -9,6 +9,8 @@
 #include "AppMates.hpp"
 #include "GVManager.hpp"
 #include "LaneRoutePreference.hpp"
+#include "LaneShiftWindow.hpp"
+#include "TimeManager.hpp"
 #include "CSNodeFast.hpp" // [EV]
 #include "CSNodeNormal.hpp" // [EV]
 #include "CustomMessage.hpp"
@@ -222,6 +224,44 @@ vector<const Lane*> preparedEntries(
     // If no entry suffices, preserve the immediate legal movement.
     return accepted.empty() ? entries : accepted;
 }
+
+// 現車線から横移動なしで到達できる流出車線を探す。乱数は消費しない。
+// Follow actual connectors, without shifting or drawing random numbers.
+template<class Accept>
+bool findExit(const Lane* lane, const Section* section, const Intersection* via,
+              const Accept& accept, vector<const Lane*>& path, size_t& remaining)
+{
+    if (!remaining || find(path.begin(), path.end(), lane) != path.end()) return false;
+    --remaining;
+    path.push_back(lane);
+    for (const auto* next : lane->nextLanes())
+    {
+        if (lane->parent() == via && next->parent() != via)
+        {
+            const auto* out = dynamic_cast<const Section*>(next->parent());
+            if (out && accept(out))
+            {
+                path.push_back(next);
+                return true;
+            }
+        }
+        else if ((next->parent() == section || next->parent() == via)
+                 && findExit(next, section, via, accept, path, remaining))
+        {
+            return true;
+        }
+    }
+    path.pop_back();
+    return false;
+}
+
+bool unsafeExit(const Vehicle& vehicle, const Intersection* from,
+                const Intersection* via, const Section* road)
+{
+    const auto* next = road->anotherIntersection(via);
+    return vehicle.isUnintendedTerminal(next) || !via->hasValidPath(from, next)
+        || road->entryRestriction(from, via, *vehicle.body()->type());
+}
 } // namespace
 
 //==============================================================================
@@ -348,6 +388,94 @@ void LocalLaneRouter::localReroute(
     if (!_vehicle->decision()->isLaneChangeActive())
     {
         decideTargetLane(section, lane, distance);
+    }
+    if (nextIntersection && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    {
+        _prepareMandatoryTurn(section, frontIntersection, nextIntersection);
+    }
+}
+
+//==============================================================================
+void LocalLaneRouter::_prepareMandatoryTurn(
+    const Section* approach, const Intersection* via, const Intersection* next)
+{
+    const auto* entry = _localRoute->lastLane();
+    const auto* road = via->nextSection(next);
+    if (!entry || !road) return;
+    if (entry->parent() != road)
+    {
+        // 現車線の流出先が予定と異なる。行止まりより合法な回復路を優先する。
+        // A missed turn may have a legal recovery on the current lane.
+        const auto& connectors = _localRoute->lanesInIntersection();
+        if (connectors.empty() || !_localRoute->requiresLaneChange()) return;
+        const auto* from = approach->anotherIntersection(via);
+        const auto* out = via->nextSection(connectors.back());
+        if (!out || out == road) return;
+        if (unsafeExit(*_vehicle, from, via, out))
+        {
+            vector<const Lane*> path;
+            size_t budget = 512;
+            const auto legal = [&](const Section* candidate) {
+                return !unsafeExit(*_vehicle, from, via, candidate);
+            };
+            if (findExit(_localRoute->firstLane(), approach, via, legal, path, budget))
+            {
+                _localRoute->clearLanesInIntersection();
+                _localRoute->setMainLaneInIntersection(nullptr);
+                _localRoute->setTurning(RD::NONE);
+                _localRoute->setLocalRoute(path);
+                _setIntersectionLanes(path, via);
+                _routeMatch[LP::Center] = RouteMatch::Fallback;
+                out = via->nextSection(_localRoute->lanesInIntersection().back());
+            }
+        }
+        if (out && out != road) _missedTurn = out->anotherIntersection(via);
+        return;
+    }
+
+    // 最終的に選んだ入口だけを評価する。長い単路や正当な直進は変更しない。
+    // Only the selected entry matters. Do no connector search on long sections.
+    if (_vehicle->endsRoadLegAt(next)) return;
+    const auto* segment = dynamic_cast<const LaneInSection*>(entry);
+    if (!segment || (segment->sideLanes(LP::Left).empty()
+                     && segment->sideLanes(LP::Right).empty())) return;
+    const auto& gv = AppMates::getGVManager();
+    const double dt = AppMates::getTimeManager().unit();
+    const LaneShiftWindow window(road->laneWidth(), gv.getNumeric("ERROR_VELOCITY") / 3600.,
+                                 dt, _vehicle->body()->maxAcceleration());
+    const double speed = max({_vehicle->velocity(), entry->speedLimit() / 3600.,
+                              _localRoute->firstLane()->speedLimit() / 3600.});
+    if (window.steps <= 0 || window.entrySpeed(entry->length()) >= speed) return;
+    const auto* after = _globalRoute->next(via, next);
+    const auto* wanted = after ? next->nextSection(after) : nullptr;
+    if (!wanted || unsafeExit(*_vehicle, via, next, wanted)) return;
+    const auto* fallback = entry;
+    for (size_t n = 0; fallback && n < 512; ++n)
+    {
+        if (fallback->parent() == next && next->nextSection(fallback)) break;
+        fallback = fallback->nextStraightLane();
+    }
+    if (!fallback || fallback->parent() != next) return;
+    const auto* straight = next->nextSection(fallback);
+    if (!straight || !unsafeExit(*_vehicle, via, next, straight)) return;
+    const auto reaches = [&](const Lane* lane) {
+        vector<const Lane*> path;
+        size_t budget = 512;
+        return findExit(lane, road, next,
+                        [wanted](const Section* out) { return out == wanted; },
+                        path, budget);
+    };
+    if (reaches(entry)) return;
+    for (const auto side : {LP::Left, LP::Right})
+    {
+        const Lane* target = nullptr;
+        double offset = 0;
+        entry->getSideLaneDistance(1.e-7, side, &target, &offset);
+        if (!target || !reaches(target)) continue;
+        const double room = min(entry->length(), target->length() - offset);
+        const double limit = window.entrySpeed(room);
+        if (limit > 0 && limit < speed) _entrySpeed = limit;
+        return;
     }
 }
 

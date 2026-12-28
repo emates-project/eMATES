@@ -177,6 +177,11 @@ public:
     bool reroute(const Intersection* rear, const Intersection* front,
                  bool allowGoalChange = true);
 
+    // 必須進路を維持できない車を、目標を変更せずに診断する。
+    // Report an unrecoverable turn without substituting another destination.
+    void failMandatoryTurn(const Intersection* from, const Intersection* via,
+                           const Intersection* to);
+
     bool strictRouting() const { return _strictRouting; }
     bool routingFailed() const { return _routingFailed; }
 

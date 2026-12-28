@@ -118,6 +118,76 @@ class LaneHorizon(unittest.TestCase):
         self.assertEqual([s["section"] for s in shifts], [section, section])
         self.assertLess(float(shifts[0]["distance_m"]), float(shifts[1]["distance_m"]))
 
+    def mandatory_turn(self, span, family, *, dynamic=True, side="right",
+                       through=False, prohibited=False, impossible=False, strict=False):
+        # Both approaches from 0 feed the lane that cannot turn at B.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            goal = 3 if through else 4
+            prepare(root, side, span, family, 50, goal, True)
+            if side == "left":
+                (root / "intersection/000001.txt").write_text(
+                    "0,102\n1,102\n100,3\n100,201\n101,2\n200,103\n")
+            if prohibited:
+                (root / "trafficControlIntersection.txt").write_text(f"1,2,3,-,{family}\n")
+            with (root / "init.txt").open("a") as f:
+                f.write("FLAG_TRACE_LANE_LOOKAHEAD=true\n"
+                        f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n")
+                if strict:
+                    f.write("FLAG_STRICT_ROUTING=true\n")
+                if impossible:
+                    f.write("ERROR_VELOCITY=1\n")
+            if impossible:
+                # A later, unaffected trip must still finish after an isolated failure.
+                with (root / "fixedGenerateTable.txt").open("a") as f:
+                    f.write(f"45000,0,3,{family},0\n")
+            args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "150000", "-s", "-L",
+                    "--no-generate-random-vehicle", "--no-cache-routing-read",
+                    "--no-cache-routing-write"]
+            if family == "8-1":
+                args.append("--gen-ev")
+            run = subprocess.run(args, cwd=root, timeout=60, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True, errors="replace",
+                                 env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"))
+            if strict:
+                self.assertEqual(run.returncode, 1, run.stdout[-1600:])
+                self.assertIn("ERROR: strict routing stopped:", run.stdout)
+                self.assertIn("reason=mandatory_turn_unreachable", run.stdout)
+                return
+            self.assertEqual(run.returncode, 0, run.stdout[-1600:])
+            self.assertNotIn("enters intersection while lane changing", run.stdout)
+            with (root / "result/routeObservations.csv").open(newline="") as f:
+                rows = sorted(csv.DictReader(f), key=lambda row: int(row["start_ms"]))
+            self.assertEqual(len(rows), 2 if impossible else 1, rows)
+            for row in rows:
+                self.assertEqual(row["final_goal"], row["requested_goal"])
+                for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+                    self.assertEqual(row[key], "0", row)
+            shifts = events(run.stdout, "lane_shift")
+            if impossible:
+                self.assertIn("reason=mandatory_turn_unreachable", run.stdout)
+                self.assertEqual([r["status"] for r in rows], ["routing_failed", "exited"], rows)
+                self.assertEqual([r["actual_exit"] for r in rows], ["", "000003"])
+                self.assertEqual({s["event"] for s in shifts}, {"defer"})
+            else:
+                self.assertEqual((rows[0]["status"], rows[0]["actual_exit"]),
+                                 ("exited", f"{goal:06d}"), rows)
+                if through:
+                    self.assertEqual(shifts, [])
+                else:
+                    self.check_shift(shifts, DOWNSTREAM)
+
+    def test_mandatory_turn_before_terminal(self):
+        for family, span in itertools.product(("2-1", "8-1"), (20, 30, 58)):
+            with self.subTest(family=family, span=span):
+                self.mandatory_turn(span, family)
+        for family in ("2-1", "8-1"):
+            with self.subTest(family=family):
+                self.mandatory_turn(20, family, through=True)
+                self.mandatory_turn(30, family, prohibited=True)
+                self.mandatory_turn(20, family, impossible=True)
+                self.mandatory_turn(20, family, impossible=True, strict=True)
+
     def test_short_approach_before_straight_connector(self):
         # At 1 both incoming lanes feed the same side of 1 -> 6. Junction
         # 6 preserves that lane. A legal change on 6 -> 2 still reaches 4.

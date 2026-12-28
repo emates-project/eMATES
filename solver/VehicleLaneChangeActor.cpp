@@ -9,6 +9,7 @@
 #include "AppMates.hpp"
 #include "GVManager.hpp"
 #include "Lane.hpp"
+#include "LaneShiftWindow.hpp"
 #include "Section.hpp"
 #include "TimeManager.hpp"
 #include "Vehicle.hpp"
@@ -79,14 +80,9 @@ void VehicleLaneChangeActor::_startLaneChange()
         const double width = section->laneWidth();
         const double room = min(section->distanceToNext(_location->lane(), _location->distance()),
                                 section->distanceToNext(nextLane, _behavior->distanceTo()));
-        // 横方向を先に更新する。完了ステップより前の縦移動だけを数える。
-        // Lateral motion precedes forward motion. Count only forward steps before
-        // completion. The first acceleration is known, later ones are bounded.
-        const double steps = lateral > 0 && dt > 0 ? ceil(width / (lateral * dt)) - 1 : -1;
+        const LaneShiftWindow window(width, lateral, dt, _body->maxAcceleration());
         const double first = max(0., _behavior->velocity() + _decision->decidedAccel() * dt);
-        const double travel = dt * steps
-            * (first + 0.5 * (steps - 1) * dt * _body->maxAcceleration());
-        if (!(steps >= 0 && isfinite(travel) && room > travel))
+        if (!window.fits(room, first))
         {
             _decision->setIsLaneChangeExecutable(false);
             _traceLaneChange("defer");

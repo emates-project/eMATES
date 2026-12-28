@@ -122,6 +122,8 @@ public:
      */
     void clear()
     {
+        _entrySpeed = 0;
+        _missedTurn = nullptr;
         _desiredLocalRoute.clear();
         for (unsigned int i = 0; i < 3; i++)
         {
@@ -134,7 +136,15 @@ public:
         }
     }
 
+    // 直下流の必須変更に備える速度と、変更なしで選ぶ別方向の流出先。
+    // Approach limit [m/ms] and the actual fallback if a required turn is missed.
+    double entrySpeed() const { return _entrySpeed; }
+    const Intersection* missedTurnExit() const { return _missedTurn; }
+
 private:
+    void _prepareMandatoryTurn(
+        const Section* approach, const Intersection* via, const Intersection* next);
+
     //==========================================================================
     /**
      * @~japanese
@@ -344,6 +354,8 @@ private:
      * @~english  Local route found
      */
     VehicleLocalRoute* _localRoute;
+    double _entrySpeed = 0;
+    const Intersection* _missedTurn = nullptr;
 
     /**
      * @~japanese 車線変更を伴う希望経路

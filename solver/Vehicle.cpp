@@ -431,6 +431,28 @@ bool Vehicle::reroute(const Intersection* rear, const Intersection* front,
 }
 
 //==============================================================================
+void Vehicle::failMandatoryTurn(
+    const Intersection* from, const Intersection* via, const Intersection* to)
+{
+    if (_routingFailed) return;
+    const char* reason = "mandatory_turn_unreachable";
+    if (_strictRouting)
+    {
+        stopRouting(from, via, to, reason);
+        return;
+    }
+    if (_behavior.isNotifying()) _actor->unnotify();
+    _recordRoutingFailure(from, via, to, reason);
+    const_cast<RoadMap*>(_location.roadMap())->queueFailedTurn(this);
+#pragma omp critical(out_critical)
+    {
+        cerr << "WARNING: vehicle=" << _id << " reason=" << reason
+             << " via=" << via->id() << " to=" << to->id()
+             << " goal=" << _globalRoute.goal()->id() << endl;
+    }
+}
+
+//==============================================================================
 void Vehicle::stopRouting(
     const Intersection* from, const Intersection* via,
     const Intersection* to, const char* reason)
