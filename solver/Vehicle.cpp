@@ -195,7 +195,7 @@ bool Vehicle::addToSection(
     _location.setPrevIntersection(
         section->intersection(!(section->isUp(lane))));
     _location.setDistance(distance);
-    _location.setSectionInflowTime(AppMates::getTimeManager().time());
+    _location.beginSection(AppMates::getTimeManager().time(), distance);
 
     _location.setLane(lane);
 

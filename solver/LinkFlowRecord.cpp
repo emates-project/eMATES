@@ -93,6 +93,9 @@ void LinkFlowRecord::recordOutflowFromSection(const Vehicle* vehicle)
     else
     {
         assert(vehicle->location()->sectionInflowTime() >= _startTime);
+        // 発生した観測窓のみ初期配置分を差し引く。
+        // Exclude the placement offset only in the window of insertion.
+        distance -= vehicle->location()->placementOffset();
     }
     _sumDistanceRecordsInSection += distance;
 
@@ -169,10 +172,8 @@ void LinkFlowRecord::calcMacroQuantities()
             //_startPositionsに車両が記録されているか調査する
             // Check if the vehicle is recorded in _startPositions
             auto itr_p = _startPositionRecords.find(vehicle->id());
-            if (itr_p != _startPositionRecords.end())
-            {
-                d -= (*itr_p).second;
-            }
+            d -= itr_p != _startPositionRecords.end()
+                ? itr_p->second : vehicle->location()->placementOffset();
             sumDistances += d;
 
             const ulint stay = now

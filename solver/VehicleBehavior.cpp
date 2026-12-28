@@ -42,7 +42,8 @@ VehicleBehavior::VehicleBehavior()
 double VehicleBehavior::aveVelocityInSection() const
 {
     return (
-        _vehicle->location()->distanceFromInflowBorder()
+        (_vehicle->location()->distanceFromInflowBorder()
+         - _vehicle->location()->placementOffset())
         / (AppMates::getTimeManager().time()
            - _vehicle->location()->sectionInflowTime()));
 }

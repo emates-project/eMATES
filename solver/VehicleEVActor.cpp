@@ -227,8 +227,7 @@ void VehicleEVActor::act()
             else
             {
                 // 交差点から単路部へ
-                // From intersection to sectioS
-                _location->setDistanceFromInflowBorder(0);
+                // From intersection to section
                 _runIntersection2Section();
                 if (_blinker->direction()!=Blinker::NONE)
                 {
@@ -395,7 +394,6 @@ void VehicleEVActor::charge()
             // 出庫先で引き継いだ端数距離は出庫時に一度だけ計上する。
             // Count the carried distance on the outgoing lane once, at departure.
             _location->setOldDistance(0);
-            _location->setDistanceFromInflowBorder(0);
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
             ev->setRestartTime(AppMates::getTimeManager().time());
         }
@@ -537,7 +535,7 @@ void VehicleEVActor::_runIntersection2Section()
     _location->intersection()
         ->linkFlowRecord(from)
         ->recordOutflowFromIntersection(_vehicle, to);
-    _location->setSectionInflowTime(AppMates::getTimeManager().time());
+    _location->beginSection(AppMates::getTimeManager().time());
 
     // Intersection::_watchedVehiclesのリセット
     // Reset Intersection::_watchedVehicles
@@ -696,7 +694,6 @@ void VehicleEVActor::_finishCSArrival(VehicleEV* ev)
         if (_canLeaveIntersection() && _checkDeparture(ev))
         {
             _location->setOldDistance(0);
-            _location->setDistanceFromInflowBorder(0);
             VehicleActor::_runIntersection2Section(ExitKind::CS_DEPARTURE);
         }
         return;

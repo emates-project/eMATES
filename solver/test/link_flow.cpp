@@ -1,6 +1,7 @@
 #include "charging_fixture.hpp"
 #include "../LaneInSection.hpp"
 #include "../LinkFlowRecord.hpp"
+#include "../RoadMap.hpp"
 #include "../Section.hpp"
 #include <cfenv>
 
@@ -13,6 +14,13 @@ namespace
             setId(id);
             _location.setSectionInflowTime(entry);
             _location.setDistanceFromInflowBorder(0);
+        }
+
+        void advanceMetre()
+        {
+            _behavior.setVelocity(1. / AppMates::getTimeManager().unit());
+            _decision.setDecidedAccel(0);
+            act();
         }
     };
 }
@@ -143,5 +151,45 @@ int main()
     clock.setTime(15000);
     measure();
     check.near(flow.estimatedTravelTime(1), 10000, "zero limit retains last estimate");
+
+    // A 4 m vehicle starts at 2 m, exactly at the boundary of two windows.
+    RoadMap map;
+    app.getGVManager().resetFlag("VEHICLE_VELOCITY_HISTORY_RECORD", false);
+    road.setSpeedLimit(true, 36);
+    Car inserted("000003", clock.time());
+    inserted.setRoadMap(&map);
+    inserted.addToSection(&map, &road, lane, 2);
+    lane->renewAgentOrder();
+    check.near(inserted.distanceFromInflowBorder(), 2, "initial center");
+    check.near(inserted.location()->tripLength(), 0, "no travel at insertion");
+    check.expect(road.numUpAgents(0, 2) == 0 && road.numUpAgents(2, 1) == 1,
+                 "start inclusive, end exclusive");
+    clock.increment();
+    inserted.advanceMetre();
+    lane->renewAgentOrder();
+    measure();
+    check.near(inserted.location()->tripLength(), 1, "movement without placement");
+    check.near(inserted.behavior()->aveVelocityInSection(), .01, "section speed");
+    check.near(flow.meanVelocityInSection(), .01, "first window excludes placement");
+    check.expect(road.numUpAgents(2, 1) == 0 && road.numUpAgents(3, 1) == 1,
+                 "next window after motion");
+    clock.increment();
+    inserted.advanceMetre();
+    lane->renewAgentOrder();
+    measure();
+    check.near(flow.meanVelocityInSection(), .01, "next window uses previous center");
+    lane->clearAgents();
+
+    // Entire trip on the link within a single observation window.
+    Car through("000004", clock.time());
+    through.setRoadMap(&map);
+    through.addToSection(&map, &road, lane, 2);
+    lane->renewAgentOrder();
+    clock.setTime(clock.time() + 9700);
+    flow.recordOutflowFromSection(&through);
+    lane->clearAgents();
+    clock.increment();
+    measure();
+    check.near(flow.meanVelocityInSection(), .01, "98 m traveled before leaving");
     return check.failures == 0 ? 0 : 1;
 }

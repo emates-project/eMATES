@@ -14,7 +14,8 @@ from lane_preparation import prepare, SPANS
 
 
 class LaneBoundaryTest(unittest.TestCase):
-    def cross(self, side, family, *, speed=None, elevation=0, arrow=None, goal=4, late=False):
+    def cross(self, side, family, *, speed=None, elevation=0, arrow=None, goal=4, late=False,
+              positions=False):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare(case, side, SPANS[0][0], family, 10, goal, False)
@@ -51,6 +52,8 @@ class LaneBoundaryTest(unittest.TestCase):
             env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
             if late:
                 env["EMATES_TEST_LATE_CHANGE"] = "1"
+            if positions:
+                env["EMATES_TEST_SECTION_POSITIONS"] = "1"
             proc = subprocess.run(args, cwd=case, timeout=60, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, errors="replace", env=env)
             self.assertEqual(proc.returncode, 0, proc.stdout[-1600:])
@@ -106,6 +109,11 @@ class LaneBoundaryTest(unittest.TestCase):
                 _, states, count = self.cross("right", family, goal=3)
                 self.assertNotIn("1", states)
                 self.assertEqual(count, 0)
+
+    def test_section_positions(self):
+        for family in ("2-1", "8-1"):
+            with self.subTest(family=family):
+                self.cross("right", family, goal=3, positions=True)
 
 
 if __name__ == "__main__":
