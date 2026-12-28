@@ -67,17 +67,7 @@ public:
      */
     void addSideLane(
         amu::math::AmuInterval interval, const Lane* lane,
-        LanePosition::Type direction) override
-    {
-        if (direction == LanePosition::Left)
-        {
-            _leftLanes.insert(std::make_pair(interval, lane));
-        }
-        else if (direction == LanePosition::Right)
-        {
-            _rightLanes.insert(std::make_pair(interval, lane));
-        }
-    }
+        LanePosition::Type direction) override;
 
     /**
      * @~japanese @p lane が横のレーンとしてすでに登録されているかどうかを戻す
@@ -142,7 +132,8 @@ public:
 
     // 横移動可能な区間。各区間の座標はこのレーンの始点からの距離 [m]。
     // Adjacent lane intervals measured from the start of this lane [m].
-    const std::map<amu::math::AmuInterval, const Lane*>& sideLanes(
+    using SideLanes = std::multimap<amu::math::AmuInterval, const Lane*>;
+    const SideLanes& sideLanes(
         LanePosition::Type direction) const
     {
         return direction == LanePosition::Left ? _leftLanes : _rightLanes;
@@ -167,7 +158,7 @@ protected:
      * Multiple lanes may be contained if a lane is separated by internal
      * connectors.
      */
-    std::map<amu::math::AmuInterval, const Lane*> _rightLanes;
+    SideLanes _rightLanes;
 
     /**
      * @~japanese このレーンのひとつ左のレーンの集合
@@ -180,7 +171,7 @@ protected:
      * Multiple lanes may be contained if a lane is separated by internal
      * connectors.
      */
-    std::map<amu::math::AmuInterval, const Lane*> _leftLanes;
+    SideLanes _leftLanes;
 };
 
 #endif //__LANE_IN_SECTION_HPP__

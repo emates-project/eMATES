@@ -35,7 +35,7 @@ namespace amu
                 std::ostream& out, const AmuInterval& rhs);
 
         public:
-            AmuInterval() {};
+            AmuInterval() : _lower(0), _upper(0) {}
 
             /**
              * @~japanese 下限，上限を指定して区間を作る
@@ -80,31 +80,25 @@ namespace amu
             /**
              * @~japanese @name 比較演算子
              *
-             * 左辺の区間が右辺と重複なく小さければ真を返す
-             *
-             * @note
-             * std::mapのキーとして使うために作成
+             * 下端、上端の辞書順。重複判定は比較と分ける。
              *
              * @~english @name Comparison operator
              *
-             * Return true if the interval on the left side is less than the
-             * interval on the right side without overlap.
-             *
-             * @note
-             * Created for use as keys in std::map
+             * Order by lower then upper bound. Overlap is not key equality.
              */
             ///@{
             bool operator<(const AmuInterval& rhs) const
             {
-                return (_upper <= rhs.lower());
+                return _lower < rhs._lower
+                    || (_lower == rhs._lower && _upper < rhs._upper);
             }
             bool operator>(const AmuInterval& rhs) const
             {
-                return (_lower >= rhs.upper());
+                return rhs < *this;
             }
             bool operator==(const AmuInterval& rhs) const
             {
-                return !(_upper <= rhs.lower() || _lower >= rhs.upper());
+                return _lower == rhs._lower && _upper == rhs._upper;
             }
             ///@}
 
