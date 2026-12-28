@@ -1,4 +1,5 @@
 #include "charging_fixture.hpp"
+#include "../LaneInIntersection.hpp"
 #include "../LaneInSection.hpp"
 #include "../LinkFlowRecord.hpp"
 #include "../RoadMap.hpp"
@@ -156,6 +157,12 @@ int main()
     RoadMap map;
     app.getGVManager().resetFlag("VEHICLE_VELOCITY_HISTORY_RECORD", false);
     road.setSpeedLimit(true, 36);
+    // The moving car checks the distance to the downstream intersection.
+    Connector exit(2, AmuPoint(110, 0, 0));
+    LaneInIntersection downstream("00000102", &to, &exit,
+        new AmuLineSegment(to.point(), exit.point()), &b);
+    lane->addNextLane(&downstream);
+    lane->setNextStraightLane(&downstream);
     Car inserted("000003", clock.time());
     inserted.setRoadMap(&map);
     inserted.addToSection(&map, &road, lane, 2);
