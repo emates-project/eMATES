@@ -18,11 +18,14 @@ class NetworkReferences(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             case = Path(directory) / "Data1"
             shutil.copytree(DATA, case)
+            cache = case / "cache" / "route.txt"
+            cache.parent.mkdir(exist_ok=True)
+            cache.write_bytes(b"previous cache")
             for name, text in files.items():
                 (case / (name + ".txt")).write_text(text + "\n")
             args = [EXE, "-d", case.as_posix() + "/", "-c", "1", "-r", "1",
                     "-t", "1000", "-s", "--no-generate-random-vehicle",
-                    "--no-cache-routing-read", "--no-cache-routing-write"]
+                    "--no-cache-routing-read", "--cache-routing-write"]
             result = subprocess.run(args, cwd=case, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, timeout=10,
                                     env=dict(os.environ, OMP_NUM_THREADS="1"),
@@ -34,10 +37,12 @@ class NetworkReferences(unittest.TestCase):
                 self.assertIn(message, log)
             self.assertNotIn("is not an IntersectionBuilder", log)
             if errors:
+                self.assertEqual(cache.read_bytes(), b"previous cache")
                 self.assertNotIn("Time: 1 [s]", log)
                 self.assertFalse(any(shape.exists() for shape in shapes))
                 return
             self.assertIn("Time: 1 [s]", log)
+            self.assertIn(b"|network:", cache.read_bytes())
             for shape in shapes:
                 self.assertGreater(shape.stat().st_size, 0)
             return [shape.read_bytes() for shape in shapes]

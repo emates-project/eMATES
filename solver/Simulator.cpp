@@ -849,7 +849,9 @@ void Simulator::writeResultAtExit() const
         }
     }
 
-    if (!AppMates::getRouterManager().routingFailed()
+    // 構築中の入力エラーでは、既存のキャッシュにも触れない。
+    // A failed road-map build must leave the previous cache intact.
+    if (_roadMap && !AppMates::getRouterManager().routingFailed()
         && gv.getFlag("FLAG_CACHE_ROUTING_WRITE"))
     {
         RouteCacheWriter writer;
