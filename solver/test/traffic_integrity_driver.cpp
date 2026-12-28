@@ -21,6 +21,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <string>
 
 // Probe the actual car's parameters without modifying its state. Keep
 // contact cases reproducible even when traffic no longer produces them.
@@ -147,7 +148,7 @@ public:
         const auto end = getGVManager().getMaxTime();
         std::ofstream out("motion.csv");
         out << std::setprecision(15);
-        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing\n";
+        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts\n";
         // Leave the last tick to the regular batch finalizer.
         while (clock.time() + clock.unit() < end)
         {
@@ -157,28 +158,33 @@ public:
             {
                 const auto* loc = car->location();
                 const auto* lane = loc->lane();
-                if (!loc->section() || !lane) continue;
-                if (cars.size() == 2 && car->scene()->vMax() > 0
+                if (!lane) continue;
+                if (loc->section() && cars.size() == 2 && car->scene()->vMax() > 0
                     && !checkFollowing(car, car == cars[0] ? cars[1] : cars[0]))
                 {
                     std::cerr << "following check failed at " << clock.time()
                               << " ms for " << car->id() << std::endl;
                     return 2;
                 }
-                out << clock.time() << ',' << car->id() << ',' << loc->section()->id()
+                // Keep the intervening junction ticks, including the last one before a split.
+                out << clock.time() << ',' << car->id() << ',' << lane->parent()->id()
                     << ',' << lane->id() << ',' << loc->distance() << ','
                     << car->bodyLength() << ',' << lane->length() - loc->distance()
                     << ',' << car->velocity() * 1000 << ',' << car->accel() * 1e6 << ',';
+                std::string front;
                 for (const auto* leader : car->scene()->leaders())
                 {
                     if (leader->vlType() == VirtualLeader::VEHICLE_FRONT)
                     {
                         out << leader->distance();
+                        front = leader->annotation();
                         break;
                     }
                 }
                 out << ',' << (car->decision()->isLaneChangeActive()
-                               || std::abs(loc->error()) > 1e-7) << '\n';
+                               || std::abs(loc->error()) > 1e-7) << ',' << front
+                    << ',' << car->actor()->clearanceStops()
+                    << ',' << car->determiner()->nonpositiveGaps() << '\n';
             }
         }
         out.close();
