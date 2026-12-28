@@ -48,11 +48,18 @@ def check_passages(records, step_ms, max_mps, min_length):
             raise AssertionError(f"discharge {key} count={len(buckets[key])} {sorted(buckets[key])}")
 
 
-def fork_case(span, family="2-1", observe=True):
+def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
-        prepare(p, "right", span, family, 50, 4, False)
+        prepare(p, side, span, family, 50, 4, False)
         dedicated(p, 1, 1, True)
+        if side == "left":
+            # A 1->3 split gives the left turn its own pocket in left-hand traffic.
+            # The other two lanes connect to the through destination only.
+            (p / "network.txt").write_text(
+                "0,11,1\n1,1111,0,2\n2,311111,1,3,4\n3,11,2\n4,11,2\n")
+            (p / "intersection/000002.txt").write_text(
+                "0,201\n1,101\n2,101\n100,201\n200,101\n100,3\n200,3\n")
         (p / "unsignalizedIntersection.txt").write_text("1\n")
         s = p / "signals"
         s.mkdir()
@@ -62,7 +69,7 @@ def fork_case(span, family="2-1", observe=True):
             f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n"
                     "RIGHT_TURN_LANE_LENGTH=50\n")
         (p / "fixedGenerateTable.txt").write_text(
-            "".join(f"{t},0,4,{family},0\n" for t in (1000, 17000)))
+            f"1000,0,4,{family},0\n17000,0,{follower_goal},{family},0\n")
         (p / "trafficCounter.txt").write_text("1,1,2,-0.01,10000\n2,2,4,10,10000\n")
         args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "150000", "-s", "-L",
                 "--output-monitor-d", "--no-generate-random-vehicle",
@@ -93,6 +100,67 @@ def fork_case(span, family="2-1", observe=True):
 
 
 class TrafficIntegrity(unittest.TestCase):
+    def test_fork_queue_recognition(self):
+        for side in ("right", "left"):
+            for family in ("2-1", "8-1"):
+                for span in (59, 60, 65):
+                    with self.subTest(side=side, family=family, span=span):
+                        result = fork_case(span, family, side=side)
+                        rows, exits, passages, _ = result
+                        self.assertEqual(result[1:], fork_case(span, family, False, side=side)[1:])
+                        self.assertFalse(any(int(r["limits"]) or int(r["contacts"]) for r in rows))
+                        self.assertTrue(any(float(r["speed"]) == 0 for r in rows))
+                        self.assertTrue(any(float(r["speed"]) > 1 for r in rows))
+                        self.assertEqual([r["actual_exit"] for r in exits], ["000004"] * 2)
+                        check_motion(rows)
+                        check_passages(passages, 100, 25, 4.4)
+                        self.assertEqual(len(passages), 4)
+                        self.check_fork_approach(rows, turning=True)
+
+    def test_through_ignores_turn_queue(self):
+        for side in ("right", "left"):
+            with self.subTest(side=side):
+                rows, exits, _, _ = fork_case(60, side=side, follower_goal=3)
+                self.assertCountEqual([r["actual_exit"] for r in exits], ["000004", "000003"])
+                check_motion(rows)
+                self.check_fork_approach(rows, turning=False)
+
+    def check_fork_approach(self, rows, turning):
+        # Only two vehicles. After the leader has entered the pocket, check
+        # visibility while the follower is still upstream of junction 1.
+        leader = {int(r["ms"]): r for r in rows if r["id"] == "000000"}
+        follower = {int(r["ms"]): r for r in rows if r["id"] == "000001"}
+        upstream, approach = "000000000001", "000001000002"
+        before = [t for t, r in follower.items() if r["road"] == upstream
+                  and float(r["room"]) < 12 and t - 100 in leader
+                  and leader[t - 100]["road"] == approach]
+        self.assertTrue(before, "no upstream observations with a downstream queue")
+        for t in range(before[0], 70001, 100):
+            row = follower[t]
+            self.assertEqual(bool(row["front"]), turning, row)
+            self.assertEqual(row["leader"], "Vehicle ID:000000" if turning else "", row)
+            self.assertGreaterEqual(float(row["accel"]), -5.000001, row)
+            if not turning:
+                continue
+            # The reported gap describes pre-move positions at t - 100 ms.
+            gap = float(row["front"])
+            self.assertGreaterEqual(gap, -1e-7, row)
+            a, b = leader[t - 100], follower[t - 100]
+            if t > before[0]:
+                # The same longitudinal gap must hold through every connector.
+                expected = float(b["front"]) + 0.1 * (float(a["speed"]) - float(b["speed"]))
+                self.assertAlmostEqual(gap, expected, places=6, msg=row)
+            if (a["road"], a["lane"]) == (b["road"], b["lane"]):
+                actual = float(a["x"]) - float(b["x"]) - (
+                    float(a["length"]) + float(b["length"])) / 2
+                self.assertAlmostEqual(gap, actual, places=6, msg=row)
+        a, b = leader[70000], follower[70000]
+        self.assertEqual((a["road"], b["road"]), (approach, approach))
+        self.assertEqual(a["lane"] == b["lane"], turning)
+        if turning:
+            self.assertAlmostEqual(float(b["front"]), 2.0, delta=0.1)
+            self.assertLess(float(b["speed"]), 0.05)
+
     def test_injected_motion(self):
         def car(t, v, x, lane="a"):
             return dict(ms=t, road="r", lane=lane, id=v, length=4, x=x, room=80-x, changing=0)
@@ -133,24 +201,6 @@ class TrafficIntegrity(unittest.TestCase):
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             env=dict(os.environ, OMP_NUM_THREADS="1", EMATES_TEST_BRAKE=mode))
                         self.assertEqual(run.returncode, 0, run.stdout[-500:])
-
-    def test_queue_release(self):
-        for family in ("2-1", "8-1"):
-            for span in (59, 60, 65):
-                self.check_release(span, family)
-
-    def check_release(self, span, family):
-        with self.subTest(family=family, span=span):
-            result = fork_case(span, family)
-            rows, exits, passages, _ = result
-            self.assertEqual(result[1:], fork_case(span, family, False)[1:])
-            self.assertTrue(any(r["front"] for r in rows))
-            self.assertTrue(any(float(r["speed"]) == 0 for r in rows))
-            self.assertTrue(any(float(r["speed"]) > 1 for r in rows))
-            self.assertEqual([r["actual_exit"] for r in exits], ["000004"] * 2)
-            self.assertEqual(len(passages), 4)
-            check_motion(rows)
-            check_passages(passages, 100, 25, 4.4)
 
 
 if __name__ == "__main__":

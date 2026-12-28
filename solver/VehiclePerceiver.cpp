@@ -30,7 +30,10 @@
 #include "ped/VehiclePedExt.hpp"
 #include "ped/Zebra.hpp"
 #endif //INCLUDE_PEDESTRIANS
+#include <algorithm>
 #include <iostream>
+#include <utility>
+#include <vector>
 #include <typeinfo>
 #include <cassert>
 #include <AmuConverter.hpp>
@@ -374,6 +377,57 @@ void VehiclePerceiver::_determineDesiredVelocity()
     }
 }
 
+namespace
+{
+// 局所経路の終端より先にある単路の分岐だけを扱う。出口から接続を
+// 逆にたどる。車線変更を仮定せず、局所経路の再抽選もしない。
+// At a section fork beyond the local plan, walk back from the intended
+// exit using physical connectors only. Do not reroll a local route.
+vector<const Lane*> approachBranches(const Vehicle& vehicle, const Lane* fork)
+{
+    const auto* approach = dynamic_cast<const Section*>(fork->parent());
+    if (!approach || !approach->containsNextLane(fork)) return {};
+
+    const auto* via = approach->intersection(approach->isUp(fork));
+    const auto* from = approach->anotherIntersection(via);
+    const auto* after = vehicle.globalRoute()->next(from, via);
+    const auto* exit = after ? via->nextSection(after) : nullptr;
+    const auto* station = dynamic_cast<const CSNodeFast*>(via);
+    if (!exit || vehicle.endsRoadLegAt(via) || (station && !station->allowsPassage())
+        || exit->entryRestriction(from, via, *vehicle.body()->type()))
+    {
+        return fork->nextLanes();
+    }
+
+    // 小さな車線集合を探索待ちと訪問済みの双方に使う。
+    // Keep a small work list that doubles as the visited set.
+    auto reachable = exit->lanesFrom(via);
+    for (size_t i = 0; i < reachable.size(); ++i)
+    {
+        for (const auto* prev : reachable[i]->previousLanes())
+        {
+            if (prev == fork || (prev->parent() != via && prev->parent() != approach))
+                continue;
+            if (find(reachable.begin(), reachable.end(), prev) == reachable.end())
+            {
+                if (reachable.size() >= 512) return fork->nextLanes();
+                reachable.push_back(prev);
+            }
+        }
+    }
+    vector<const Lane*> branches;
+    for (const auto* lane : fork->nextLanes())
+    {
+        if (find(reachable.begin(), reachable.end(), lane) != reachable.end())
+            branches.push_back(lane);
+    }
+    // 未解決なら分岐のどちらに進んでも列の末尾を見落とさない。
+    // If the exit cannot be resolved yet, consider either branch.
+    if (branches.empty()) return fork->nextLanes();
+    return branches;
+}
+}
+
 //======================================================================
 void VehiclePerceiver::_searchFrontAgent(double threshold)
 {
@@ -395,82 +449,77 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
             front = _location->lane()->frontAgent(front);
         }
     }
+    double offset = -_location->distance();
+    if (!front)
+    {
+        // 閾値は次の車線の始点までの距離 [m]。高速時は制動距離も確保する。
+        // The cutoff applies to lane starts [m]. Allow for braking at high speed.
+        const double speed = _behavior->velocity(); // m/ms
+        const double brake = -_body->maxDeceleration(); // m/ms²
+        if (brake > 0)
+        {
+            threshold = max(threshold, speed * speed / (2 * brake)
+                + speed * AppMates::getTimeManager().unit()
+                + _body->bodyLength() / 2 + _body->jamDistance());
+        }
+
+        const Lane* lane = _location->lane();
+        double distance = lane->length() - _location->distance();
+        // 複数の候補がある場合だけ、未探索の枝とその始点を保存する。
+        // Allocate only for ambiguous forks. Each alternative carries its own offset.
+        vector<pair<const Lane*, double>> pending;
+        for (size_t step = 0; step < 512; ++step)
+        {
+            const Lane* next = nullptr;
+            if (lane && distance < threshold)
+            {
+                // 移動側で確定済みの次車線、続いて局所経路を優先する。
+                // Honor the movement already committed by the actor and the local plan.
+                next = lane == _location->lane() ? _location->nextLane() : nullptr;
+                if (!next) next = _localRoute->next(lane);
+                if (!next && lane->nextLanes().size() > 1)
+                {
+                    const auto branches = approachBranches(*_vehicle, lane);
+                    if (!branches.empty())
+                    {
+                        next = branches.front();
+                        for (size_t i = 1; i < branches.size(); ++i)
+                            pending.emplace_back(branches[i], distance);
+                    }
+                }
+                if (!next) next = lane->nextStraightLane();
+            }
+            if (!next)
+            {
+                if (pending.empty()) break;
+                next = pending.back().first;
+                distance = pending.back().second;
+                pending.pop_back();
+            }
+            lane = nullptr;
+            const auto* parent = next->parent();
+            if (typeid(*parent) == typeid(ODNode) || typeid(*parent) == typeid(CSNodeFast)
+                || typeid(*parent) == typeid(CSNodeNormal)) continue;
+            if (const auto* tail = next->tailAgent())
+            {
+                if (tail != _vehicle && (!front
+                    || distance + tail->distance() - tail->bodyLength() / 2
+                       < offset + front->distance() - front->bodyLength() / 2))
+                {
+                    front = tail;
+                    offset = distance;
+                }
+                continue;
+            }
+            lane = next;
+            distance += lane->length();
+        }
+    }
     if (front)
     {
-        const VirtualLeader* leader = new VirtualLeader(
-            front->distance() - _location->distance()
-                - (front->bodyLength() + _body->bodyLength()) / 2,
-            front->velocity(), VirtualLeader::VEHICLE_FRONT,
-            "Vehicle ID:" + front->id());
-        _scene->addLeader(leader);
-    }
-    /*
-     * 同一車線に先行車がいない場合は前方の車線を探索
-     *
-     * If there is no preceding car in the same lane, search it in the
-     * lanes ahead.
-     */
-    else
-    {
-        double totalDistance
-            = _location->lane()->length() - _location->distance();
-        const Lane*       lookupLane   = _location->lane();
-        const LaneBundle* lookupBundle = lookupLane->parent();
-
-        while (totalDistance < threshold)
-        {
-            /**
-             * @todo 以下の処理を関数として定義し直す.
-             */
-            // 探索がレーン束を越える場合
-            // When searching beyond laneBundle object
-            if (!(lookupBundle->containsNextLane(lookupLane)))
-            {
-                lookupBundle = lookupBundle->nextBundle(lookupLane);
-
-                // ODノードに到達したら探索を打ち切る
-                // Stop searching when reached OD node
-                if (typeid(*lookupBundle) == typeid(ODNode)
-                    || typeid(*lookupBundle) == typeid(CSNodeFast) // [EV]
-                    || typeid(*lookupBundle) == typeid(CSNodeNormal)) // [EV]
-                {
-                    break;
-                }
-            }
-
-            /*
-             * 次の探索対象車線を決定する
-             *   LocalRouteに含まれる車線を検索するが，それがない場合は
-             *   lookupLaneの直進車線とする．
-             *
-             * Find the lane to search next
-             *   Search for the lane included in LocalRoute, and if not
-             *   search for the straight ahead lane of the lookupLane.
-             */
-            const Lane* nextLane = _localRoute->next(lookupLane);
-            if (!nextLane)
-            {
-                nextLane = lookupLane->nextStraightLane();
-            }
-            lookupLane = nextLane;
-            if (!lookupLane)
-            {
-                break;
-            }
-
-            front = lookupLane->tailAgent();
-            if (front)
-            {
-                const VirtualLeader* leader = new VirtualLeader(
-                    totalDistance + front->distance()
-                        - (front->bodyLength() + _body->bodyLength()) / 2,
-                    front->velocity(), VirtualLeader::VEHICLE_FRONT,
-                    "Vehicle ID:" + front->id());
-                _scene->addLeader(leader);
-                break;
-            }
-            totalDistance += lookupLane->length();
-        }
+        _scene->addLeader(new VirtualLeader(
+            offset + front->distance() - (front->bodyLength() + _body->bodyLength()) / 2,
+            front->velocity(), VirtualLeader::VEHICLE_FRONT, "Vehicle ID:" + front->id()));
     }
 
 #ifdef VEHICLE_RECOG_MEASURE_TIME
