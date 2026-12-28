@@ -377,6 +377,17 @@ void VehicleActor::_renewVelocity()
     {
         velocity = 0.0;
     }
+    // 制動限界でも前車に重なる場合のみ、履歴・距離・仕事の計上前に制限。
+    // Last resort when ordinary braking cannot fit this tick's travel.
+    // Apply once, before velocity history, distance, detectors and EV work.
+    const double dt = AppMates::getTimeManager().unit();
+    const double room = max(0., _scene->frontClearance());
+    const bool limited = velocity * dt > room;
+    if (limited)
+    {
+        velocity = room / dt;
+        ++_clearanceStops;
+    }
     if (velocity < 1.0e-6)
     {
         velocity = 0.0;
@@ -394,6 +405,10 @@ void VehicleActor::_renewVelocity()
         {
             _behavior->setSleepDuration(1500);
         }
+    }
+    if (limited)
+    {
+        _behavior->setAccel((velocity - _behavior->velocity()) / dt);
     }
     _behavior->setVelocity(velocity);
 

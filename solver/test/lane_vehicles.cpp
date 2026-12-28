@@ -39,10 +39,20 @@ namespace
     struct CrossingSearch : VehiclePerceiver
     {
         using VehiclePerceiver::_searchPreferentialAgentInIntersection;
+        using VehiclePerceiver::_searchFrontAgent;
     };
 
     struct TurningCar : Vehicle
     {
+        void follow()
+        {
+            _scene.clear();
+            CrossingSearch search;
+            search.setVehicle(this, &_behavior, _body.get(), &_decision,
+                              &_globalRoute, &_localRoute, &_location, &_scene);
+            search._searchFrontAgent(1.);
+        }
+
         void observe(Intersection& junction, Intersection& entry, Lane& lane)
         {
             place(*this, junction, lane, 10);
@@ -132,5 +142,32 @@ int main()
                  && !lane.frontVehicle(0.) && !lane.followingVehicle(100.)
                  && !lane.frontVehicle(&a) && !lane.followingVehicle(&b),
                  "no vehicles or absent origins");
+    // Off-road queue entries retain the connector and their residual
+    // positions. Neither a waiter nor an active port hides the next car.
+    charging_test::FastPorts ports;
+    ports.fill();
+    ports.enqueue();
+    LaneInIntersection stationLane("00000201", from, &east,
+        new AmuLineSegment(from->point(), east.point()), &ports.station);
+    TurningCar passing;
+    Vehicle ahead;
+    ahead.setId("road");
+    ports.waiter.setId("queued");
+    place(passing, ports.station, stationLane, 10);
+    place(ports.waiter, ports.station, stationLane, 11);
+    place(ports.first, ports.station, stationLane, 12);
+    place(ahead, ports.station, stationLane, 30);
+    stationLane.agents() = {&passing, &ports.waiter, &ports.first, &ahead};
+    passing.follow();
+    const auto& seen = passing.scene()->leaders();
+    check.expect(seen.size() == 1 && seen[0]->annotation() == "Vehicle ID:road",
+                 "follow the vehicle beyond the parked EVs");
+    stationLane.agents().pop_back();
+    passing.follow();
+    check.expect(seen.empty(), "parked EVs leave the through lane open");
+    ports.waiter.setWaiting(false);
+    passing.follow();
+    check.expect(seen.size() == 1 && seen[0]->annotation() == "Vehicle ID:queued",
+                 "a moving EV is a physical leader again");
     return check.failures ? 1 : 0;
 }

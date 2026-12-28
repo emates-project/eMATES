@@ -7,12 +7,14 @@
  */
 #ifndef __VEHICLE_SCENE_HPP__
 #define __VEHICLE_SCENE_HPP__
+#include "VirtualLeader.hpp"
 #include <iostream>
+#include <limits>
 #include <vector>
 
 class Lane;
 class Vehicle;
-class VirtualLeader;
+
 
 //######################################################################
 /**
@@ -54,6 +56,20 @@ public:
     void addLeader(const VirtualLeader* leader)
     {
         _leaders.push_back(leader);
+        // 全車の行動前の実車間を使用する。前車の次の動きは仮定しない。
+        // The leader may stop. Never read another car's updated position
+        // during parallel actions, or treat a virtual stop as a vehicle.
+        if ((leader->vlType() == VirtualLeader::VEHICLE_FRONT
+             || leader->vlType() == VirtualLeader::LC_ADJ_LEADER)
+            && leader->distance() < _frontClearance)
+        {
+            _frontClearance = leader->distance();
+        }
+    }
+
+    double frontClearance() const
+    {
+        return _frontClearance;
     }
 
     void setAdjLeader(const Vehicle* leader, double diff)
@@ -104,6 +120,7 @@ private:
      * @~english  Virtual leaders
      */
     std::vector<const VirtualLeader*> _leaders;
+    double _frontClearance = std::numeric_limits<double>::max(); // [m]
 
     /**
      * @~japanese 希望ヘッドウェイ [ms]

@@ -89,6 +89,9 @@ public:
     // Complete a driving step, including any intermediate lanes.
     void finishMotion();
     const Vehicle* vehicle() const { return _vehicle; }
+
+    // 実車間で変位を制限した回数 / Emergency displacement limits applied.
+    unsigned long clearanceStops() const { return _clearanceStops; }
     const Lane* firstCrossedLane() const { return _crossedLane; }
 
     // 直前のステップの周期要求と、イベントを含む実行回数を区別する。
@@ -253,6 +256,7 @@ protected:
      * @~english  Whether local routing required after action
      */
     bool _requiresLocalReroute;
+    unsigned long _clearanceStops = 0;
 
 private:
     unsigned char _periodicReasons = 0;

@@ -230,7 +230,7 @@ public:
     _waiting = state;
   }
 
-  bool isWaiting()
+  bool isWaiting() const
   {
     return _waiting;
   }
