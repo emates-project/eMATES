@@ -26,7 +26,7 @@ void VehicleEVActor::planDeparture(
     // Preserve the distinction between energy-only isolation and a routing error.
     const bool isolate = !ev->strictRouting() && trial.energyOnlyFailure;
     const char* reason = trial.valid() ? "stale_charging_route" : trial.reason();
-    _reportChargingFailure(ev, reason, trial.failedSection, isolate);
+    reportChargingFailure(ev, reason, trial.failedSection, isolate);
     if (isolate)
     {
         ev->retireInfeasibleTrip(rear, front, trial);

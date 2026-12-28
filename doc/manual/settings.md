@@ -352,7 +352,7 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 
 単路入口でまだ隣車線に移れず、現在車線から目標への進路が見つからなかった場合は、同じ車線を進んで隣接する車線が現れた時点で、定期更新を待たずに局所経路を再探索します。車線変更の方向が既に決まっている場合はこの追加探索を行いません。
 
-既定・動的の両方式で、選択した入口から隣の車線へ移らないと予定方向に進めず、直進すると指定外の終端または規制区間へ進む場合に、手前から進入速度を調整します。対象は入口から1回の横移動が可能なケースです。合法な別の流出先からは目的地を維持して復帰を試みます。回復できない場合は `mandatory_turn_unreachable` を記録し、通常モードでは当該車だけを走行失敗として終了します。厳格モードでは計算を停止します。
+既定・動的の両方式で、選択した入口から隣の車線へ移らないと予定方向に進めず、直進すると指定外の終端または規制区間へ進む場合に、手前から進入速度を調整します。入口から連続して複数の車線変更が必要な場合は、直進できる場合も全回の横移動に必要な距離を見込みます。途中から現れる隣接車線はこの速度計画に含みません。合法な別の流出先からは目的地を維持して復帰を試みます。回復できない場合は `mandatory_turn_unreachable` を記録し、通常モードでは当該車だけを走行失敗として終了します。厳格モードまたは実際の通行規制に抵触する場合は計算を停止します。
 
 どちらの方式でも、安全な車間を確認した時点で両車線の残距離を再検査します。最初のステップから移動方向に応じた横速度を使い、横移動が完了する前にいずれかの車線で単路の終端に達する可能性があれば開始を見送ります（`lane_shift` の `defer`）。縦移動の見積もりには初回の決定加速度と以降の最大加速度を使います。
 
@@ -366,7 +366,7 @@ If the current lane can feed multiple entries, dynamic mode favors an entry that
 
 An adjacent lane may first become accessible some distance past the section entrance. If the current lane did not reach the planned movement and no shift direction has been chosen, dynamic mode retries local routing as soon as a new adjacent lane appears along the same lane, without waiting for the periodic update.
 
-Both planners limit the approach speed when the selected entry requires one immediate shift to reach the intended turn and continuing straight would enter a prohibited section or an unintended terminal. Recovery through a legal exit keeps the destination. If recovery fails, `mandatory_turn_unreachable` indicates that the vehicle ended its trip unsuccessfully. In strict mode the simulation stops.
+Both planners limit the approach speed when the selected entry requires one immediate shift to reach the intended turn and continuing straight would enter a prohibited section or an unintended terminal. For consecutive shifts across lanes available at entry, reserve space for all shifts even if a straight exit is legal. This speed plan excludes lanes that open farther downstream. Recovery through a legal exit keeps the destination. If recovery fails, `mandatory_turn_unreachable` indicates that the vehicle ended its trip unsuccessfully. Strict mode or an actual entry restriction stops the simulation.
 
 Once a gap is safe, both planners recheck the remaining distance on both lanes. It uses the signed lateral speed from the first step and defers the move (`lane_shift` event `defer`) if either lane could reach the section boundary before lateral completion. The forward estimate uses the decided acceleration for the first step and maximum acceleration thereafter.
 

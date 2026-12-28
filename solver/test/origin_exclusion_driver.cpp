@@ -17,6 +17,9 @@ namespace
         bool prepare(Section* section, const Lane* from, const Lane* to,
                      double position, const std::string& stage)
         {
+            // Synthetic cars bypass the family loader. The completion check
+            // needs the same m/ms² units as a configured passenger car.
+            _body->setMaxAcceleration(3e-6);
             _location.setSection(section);
             _location.setLane(from);
             _location.setDistance(position);
