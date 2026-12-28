@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 
-def run(exe, root, seed, extra=(), invalid=False):
+def run(exe, root, seed, extra=(), invalid=False, time_cost=False):
     def write(name, rows):
         (root / (name + ".txt")).write_text("\n".join(rows) + "\n")
     nodes = [0, 1, 2, 19, 21, 20, 10]
@@ -23,10 +23,11 @@ def run(exe, root, seed, extra=(), invalid=False):
     write("unsignalizedIntersection", map(str, nodes[1:-1]))
     write("vehicleFamily", ["8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,0.45,2.2,0.3,0.01,0.9,8"])
     write("fixedGenerateTable", [f"{1000+6000*i},0,10,8-1,0" for i in range(12)])
-    write("vehicleRoutingParam", ["1,0,0,0,0,0,0,0"])
+    write("vehicleRoutingParam", ["0,1,0,0,0,1,0,1" if time_cost else "1,0,0,0,0,0,0,0"])
     write("csList", ["19,1,45,ALLOW,0,0", "21,1,45,ALLOW,0,0"])
+    strategy = "WAITING_SUM_COST" if time_cost else "COST"
     write("init", ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=1",
-                   "CS_SEARCH_STRATEGY_RECV_INFO=COST", "CS_SEARCH_STRATEGY_ORDINAL=COST",
+                   f"CS_SEARCH_STRATEGY_RECV_INFO={strategy}", f"CS_SEARCH_STRATEGY_ORDINAL={strategy}",
                    "FLAG_OUTPUT_EV_VISITS=true", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true",
                    f"RESULT_RUN_INFO_FILE={os.devnull}", *extra])
     result = subprocess.run(
@@ -64,6 +65,17 @@ def simulate(seed, *extra, invalid=False):
 
 
 if __name__ == "__main__":
+    manual = Path(__file__).resolve().parents[2] / "doc/manual/charging-routing.md"
+    block, = re.findall(r"^```text\n(CS_SELECTION_RULE=TOP_K_LOGIT\n.*?)^```$",
+                        manual.read_text(encoding="utf-8"), re.M | re.S)
+    settings = block.strip().splitlines()
+    config = dict(row.split("=") for row in settings)
+    assert config["CS_LOGIT_K"] == "2"
+    t = float(config["CS_LOGIT_TEMPERATURE"])
+    assert math.isclose(1 / (1 + math.exp(-60 / t)), 0.8, abs_tol=1e-8)
+    with tempfile.TemporaryDirectory() as temporary:
+        run(Path(sys.argv[1]).resolve(), Path(temporary), 131, settings, time_cost=True)
+
     logit = ("CS_SELECTION_RULE=TOP_K_LOGIT", "CS_LOGIT_K=2", "CS_LOGIT_TEMPERATURE=200")
     for bad in ("CS_LOGIT_K=0", "CS_LOGIT_K=1.1", "CS_LOGIT_TEMPERATURE=0",
                 "CS_LOGIT_TEMPERATURE=inf", "CS_SELECTION_RULE=unknown"):
