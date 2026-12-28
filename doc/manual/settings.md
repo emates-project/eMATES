@@ -348,11 +348,15 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 
 `FLAG_DYNAMIC_LANE_LOOKAHEAD=true` で通常車・EVは進路に沿って下流を最大8単路先まで調べます。横移動1回の目安は、入口の制限速度 [m/s] ×（車線幅 [m] ÷ 横方向速度 [m/s] ＋ 反応時間 [s] ＋ 車間待ち見込み [s]）です。停止時も制限速度を使います。幅3.5 m、制限速度60 km/h、他は既定値なら約66.7 mです。横移動できる重複区間と低速・減速車の後端までの距離を調べ、下流で準備できないときは手前から車線を選びます。空きがなければ実行時の安全判定を優先します。
 
+動的方式では、安全な車間を確認した時点で両車線の残距離を再検査します。最初のステップから移動方向に応じた横速度を使い、横移動が完了する前にいずれかの車線で単路の終端に達する可能性があれば開始を見送ります（`lane_shift` の `defer`）。縦移動の見積もりには初回の決定加速度と以降の最大加速度を使います。
+
 従来の50 m判定は既定モードで使います。動的方式では目的地・充電先、入口が1車線の区間、規制、経路の循環などで先読みを打ち切ります。単路ごとに逆探索の取り出しは最大512回です。予算超過や適切な入口がない場合は直近の合法な進路を優先します。車間待ちは校正用の仮定です。実行時の車間条件は変わりません。
 
 `FLAG_TRACE_LANE_LOOKAHEAD=true` で動的方式の `lane_lookahead` に下流の単路・深さ・必要回数・距離・判定理由を記録します。距離は最も余裕が小さい入口での見積もりです。両方式の `lane_shift` には開始・完了・中断、車線、単路上の位置 [m] と時刻 [ms] を記録します。出力が多いため短い比較に使ってください。
 
 With `FLAG_DYNAMIC_LANE_LOOKAHEAD=true`, regular vehicles and EVs inspect up to eight downstream sections. Each move requires an estimated entry speed limit [m/s] × (lane width [m] / lateral speed [m/s] + reaction [s] + assumed gap wait [s]). This uses the limit even at rest. At 60 km/h with 3.5 m lanes and other defaults the estimate is 66.7 m. Overlap and the rear of a slow or braking queue limit usable space. The planner can prepare upstream while actual moves still require safe gaps.
+
+Once a gap is safe, dynamic mode rechecks the remaining distance on both lanes. It uses the signed lateral speed from the first step and defers the move (`lane_shift` event `defer`) if either lane could reach the section boundary before lateral completion. The forward estimate uses the decided acceleration for the first step and maximum acceleration thereafter.
 
 The default legacy planner keeps its 50 m threshold. Dynamic lookahead stops at destinations, charging stops, single entries, restrictions and repeated sections. If the reverse search exceeds 512 queue pops per section or no suitable entry exists, the immediate legal movement takes precedence. The gap wait is a planning assumption, separate from gap acceptance.
 
