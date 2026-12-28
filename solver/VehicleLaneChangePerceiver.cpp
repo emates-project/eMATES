@@ -192,15 +192,34 @@ void VehicleLaneChangePerceiver::_searchAdjLeaderAndFollower()
 //======================================================================
 void VehicleLaneChangePerceiver::_searchInterruptingLeader()
 {
-    const Vehicle* interruptingLeader = nullptr;
-    double         interruptingLeaderDiff;
-    const Vehicle* interruptingFollower = nullptr;
-    double         interruptingFollowerDiff;
-
     if (!(_location->section()))
     {
         return;
     }
+
+    // 中心間距離で選び、車体長を差し引くのは車間を記録するときだけ。
+    // Rank by centre separation. Subtract body lengths only for the gap.
+    struct Nearest
+    {
+        const Vehicle* car = nullptr;
+        double distance = 0;
+
+        void consider(const Vehicle* candidate, double separation)
+        {
+            if (!car || separation < distance
+                || (separation == distance && candidate->id() < car->id()))
+            {
+                car = candidate;
+                distance = separation;
+            }
+        }
+
+        double gap(double subjectLength) const
+        {
+            return car ? distance - (subjectLength + car->bodyLength()) / 2 : 0;
+        }
+    };
+    Nearest ahead, behind;
 
     // 車線変更中の車両を取得する
     // Get the cars that are changing lanes
@@ -231,65 +250,23 @@ void VehicleLaneChangePerceiver::_searchInterruptingLeader()
         if (itr->decision()->isLaneChangeRequired()
             && anotherLaneTo == _location->lane())
         {
-            /*
-             * 相手のレーンに投影したときの位置の差
-             *   相手が前方であれば正，後方であれば負
-             * 
-             * Difference in position projected onto the opponent's lane
-             *   Positive if the opponent is ahead, negative if behind. 
-             */
-            double distanceFrom = itr->location()->distance()
-                - _location->lane()->lengthOnSideLane(
-                    _location->distance(), itr->location()->lane());
-
-            // _interruptingLeader の判定
-            // Judgment of _interruptingLeader
-            if (distanceFrom > 0)
+            // 現在位置を自車のレーンに投影する。distanceTo は前ステップの値。
+            // Project current positions onto our lane. distanceTo can be stale.
+            const double offset = itr->location()->lane()->lengthOnSideLane(
+                itr->location()->distance(), _location->lane()) - _location->distance();
+            if (offset > 0)
             {
-                if (!interruptingLeader
-                    || distanceFrom
-                        < interruptingLeader->behavior()->distanceTo())
-                {
-                    interruptingLeader     = itr;
-                    interruptingLeaderDiff = distanceFrom
-                        - (_body->bodyLength() + itr->body()->bodyLength()) / 2;
-                }
+                ahead.consider(itr, offset);
             }
-            // _interruptingFollower の判定
-            // Judgment of _interruptingFollower
             else
             {
-                if (!interruptingFollower
-                    || distanceFrom
-                        > interruptingFollower->behavior()->distanceTo())
-                {
-                    interruptingFollower     = itr;
-                    interruptingFollowerDiff = -distanceFrom
-                        - (_body->bodyLength() + itr->body()->bodyLength()) / 2;
-                }
+                behind.consider(itr, -offset);
             }
         }
     }
 
-    if (!interruptingLeader)
-    {
-        _scene->setInterruptingLeader(nullptr, 0);
-    }
-    else
-    {
-        _scene->setInterruptingLeader(
-            interruptingLeader, interruptingLeaderDiff);
-    }
-
-    if (!interruptingFollower)
-    {
-        _scene->setInterruptingFollower(nullptr, 0);
-    }
-    else
-    {
-        _scene->setInterruptingFollower(
-            interruptingFollower, interruptingFollowerDiff);
-    }
+    _scene->setInterruptingLeader(ahead.car, ahead.gap(_body->bodyLength()));
+    _scene->setInterruptingFollower(behind.car, behind.gap(_body->bodyLength()));
 }
 
 //======================================================================

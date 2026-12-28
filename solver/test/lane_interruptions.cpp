@@ -1,0 +1,105 @@
+#include "charging_fixture.hpp"
+#include "../LaneInSection.hpp"
+#include "../Section.hpp"
+#include <algorithm>
+#include <array>
+
+namespace
+{
+    struct Car : Vehicle
+    {
+        Car(const char* id, Section& road, Lane& lane, double position)
+        {
+            setId(id);
+            _location.setSection(&road);
+            _location.setLane(&lane);
+            _location.setDistance(position);
+            _body->setBodyLength(4);
+            _behavior.setVelocity(0.01); // 36 km/h
+        }
+
+        void request(Lane& target, double distanceTo, double utility)
+        {
+            _decision.setIsLaneChangeRequired(true);
+            _behavior.setLaneTo(&target);
+            _behavior.setDistanceTo(distanceTo);
+            _localRoute.setTargetUtility(utility);
+        }
+
+        void observe()
+        {
+            _scene.clear();
+            _scene.setDesiredHeadway(1400);
+            _lcPerceiver.perceive();
+        }
+    };
+}
+
+int main()
+{
+    AppMates app(3600000);
+    charging_test::initialize(app);
+    charging_test::Checks check;
+    using namespace amu::geometry;
+    Intersection a("000001", "11", nullptr), b("000002", "11", nullptr);
+    a.setRDTable(nullptr);
+    b.setRDTable(nullptr);
+    a.setNext(&b);
+    b.setNext(&a);
+    Section road("000001000002", &a, &b, nullptr);
+    Connector from(0, AmuPoint(0, 0, 0)), to(1, AmuPoint(200, 0, 0));
+    LaneInSection lane("00000101", &from, &to,
+                       new AmuLineSegment(from.point(), to.point()), &road);
+    Car subject("000000", road, lane, 100);
+    for (double shift : {0., 20.})
+    {
+        // Same world positions, with and without an offset in lane origins.
+        Connector start(2, AmuPoint(shift, 3, 0)), end(3, AmuPoint(200, 3, 0));
+        LaneInSection side("00000202", &start, &end,
+                           new AmuLineSegment(start.point(), end.point()), &road);
+        Car front("000001", road, side, 110 - shift);
+        Car rear("000002", road, side, 90 - shift);
+        Car farFront("000003", road, side, 130 - shift);
+        Car farRear("000004", road, side, 70 - shift);
+        // In the shifted case the previous target position is stale.
+        front.request(lane, 110 - shift, 0.5);
+        rear.request(lane, 90 - shift, 0.5);
+        farFront.request(lane, 130 - shift, 0.25);
+        farRear.request(lane, 70 - shift, 0.25);
+        Car* cars[] = {&front, &rear, &farFront, &farRear};
+        std::array<int, 4> order = {{0, 1, 2, 3}};
+        do
+        {
+            for (int i : order) road.addWatchedVehicle(cars[i]);
+            subject.observe();
+            const auto& scene = *subject.scene();
+            check.expect(scene.interruptingLeader() == &front, "nearest ahead");
+            check.expect(scene.interruptingFollower() == &rear, "nearest behind");
+            check.near(scene.interruptingLeaderDiff(), 6, "front gap [m]");
+            check.near(scene.interruptingFollowerDiff(), 6, "rear gap [m]");
+            check.near(scene.desiredHeadway(), 1050, "desired headway [ms]");
+            for (auto* car : cars) road.eraseWatchedVehicle(car);
+        }
+        while (std::next_permutation(order.begin(), order.end()));
+
+        // Equal longitudinal offsets on opposite sides use the vehicle ID.
+        Connector leftStart(4, AmuPoint(0, -3, 0)), leftEnd(5, AmuPoint(200, -3, 0));
+        LaneInSection other("00000303", &leftStart, &leftEnd,
+                            new AmuLineSegment(leftStart.point(), leftEnd.point()), &road);
+        Car tied("000005", road, other, 110);
+        tied.request(lane, 110, 0.25);
+        for (bool reverse : {false, true})
+        {
+            road.addWatchedVehicle(reverse ? &front : &tied);
+            road.addWatchedVehicle(reverse ? &tied : &front);
+            subject.observe();
+            check.expect(subject.scene()->interruptingLeader() == &front, "same offset");
+            road.eraseWatchedVehicle(&front);
+            road.eraseWatchedVehicle(&tied);
+        }
+    }
+    subject.observe();
+    check.expect(!subject.scene()->interruptingLeader()
+                 && !subject.scene()->interruptingFollower(), "empty watch list");
+    return check.failures ? 1 : 0;
+}
