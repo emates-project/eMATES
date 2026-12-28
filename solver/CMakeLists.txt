@@ -579,6 +579,15 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_zlib(lane-vehicles-test)
     add_test(NAME lane-vehicles COMMAND lane-vehicles-test)
     set_tests_properties(lane-vehicles PROPERTIES LABELS "short;routing" TIMEOUT 30)
+
+    add_executable(side-intervals-test test/side_intervals.cpp)
+    target_link_libraries(side-intervals-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(side-intervals-test)
+    UseModules_target_link_libraries_for_xsadd(side-intervals-test)
+    UseModules_target_link_libraries_for_zlib(side-intervals-test)
+    add_test(NAME side-intervals COMMAND side-intervals-test)
+    set_tests_properties(side-intervals PROPERTIES LABELS "short;routing" TIMEOUT 30)
+
     add_test(NAME lane-lookahead
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_preparation.py"
               $<TARGET_FILE:advmates-calc> --case lookahead)
