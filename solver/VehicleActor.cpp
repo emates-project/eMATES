@@ -33,6 +33,10 @@
 #include "ped/VehiclePedExt.hpp"
 #endif //INCLUDE_PEDESTRIANS
 #include <cassert>
+#include <cstdlib>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 using namespace std;
 
@@ -65,22 +69,21 @@ void VehicleActor::setVehicle(
 void VehicleActor::_beginMotionStep()
 {
     _crossedLane = nullptr;
+    _passedCounters.clear();
     _periodicReasons = 0;
     _localReroutes = 0;
     _location->setOldDistance(_location->distance());
 }
 
-void VehicleActor::_crossLaneEnd()
-{
-    _crossedLane = _location->lane();
-    _location->addDistance(-_crossedLane->length());
-}
-
-//======================================================================
 void VehicleActor::act()
 {
     _beginMotionStep();
+    _driveStep();
+}
 
+//======================================================================
+void VehicleActor::_driveStep()
+{
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 加速度および速度の更新
     // Update acceleration and velocity
@@ -119,15 +122,96 @@ void VehicleActor::act()
     /**
      * @todo 2次精度にする
      */
-    double gain = _vehicle->velocity() * AppMates::getTimeManager().unit();
+    const double gain = _vehicle->velocity() * AppMates::getTimeManager().unit();
     if (_vehicle->strictRouting() && !_canAdvance(gain))
     {
         return;
     }
+#ifdef _OPENMP
+    // 複数のレーン束にまたがる通過記録と経路更新を他車の行動と混在させない。
+    // A second crossing can write a different bundle's flow records and
+    // require a route update. Finish those rare steps after parallel actions.
+    const auto* next = _location->nextLane();
+    const double remaining = _location->distance() + gain - _location->lane()->length();
+    if (remaining >= 0 && next && remaining >= next->length() && omp_in_parallel())
+    {
+        const_cast<RoadMap*>(_location->roadMap())->queueMotion(this);
+        return;
+    }
+#endif
+    finishMotion();
+}
+
+//======================================================================
+void VehicleActor::finishMotion()
+{
+    const double gain = _vehicle->velocity() * AppMates::getTimeManager().unit();
     _location->addDistance(gain);
     _location->addDistanceFromInflowBorder(gain);
     _location->addTripLength(gain);
 
+    while (true)
+    {
+        const auto* fromSection = _location->section();
+        const bool enterCS = _updateLane();
+        if (_vehicle->routingFailed()) return;
+        if (!_crossedLane) break;
+
+        auto* lane = const_cast<Lane*>(_location->lane());
+        lane->setLastArrivalTime(AppMates::getTimeManager().time());
+        const bool arrived = fromSection && _location->intersection()
+            && _vehicle->endsRoadLegAt(_location->intersection());
+        if (enterCS || arrived || _location->distance() < lane->length())
+        {
+            lane->registerAgentToAdd(_vehicle);
+            break;
+        }
+
+        // 単路進入などで次のレーンが未決定なら、残距離の消費前に入口で探索。
+        // A new section normally waits for postact. Resolve it at the
+        // entrance before spending the remaining distance in this step.
+        if (_location->section() && (_requiresLocalReroute || _requiresReroute))
+        {
+            const double carried = _location->distance();
+            _location->setDistance(0);
+            _applyReroutes();
+            if (_vehicle->routingFailed()) return;
+            _location->setDistance(carried);
+        }
+        if (!_location->nextLane() || _location->nextLane() == lane
+            || !(_location->distance() - lane->length() < _location->distance()))
+        {
+            // 不正な車線列で無限に進めないようにする。
+            // Do not loop forever on a broken chain or a non-progressing length.
+            cerr << "ERROR: cannot traverse lane " << lane->id() << " in "
+                 << lane->parent()->id() << " for vehicle " << _vehicle->id() << endl;
+            exit(EXIT_FAILURE);
+        }
+        if (_vehicle->strictRouting() && !_canAdvance(0)) return;
+    }
+
+#ifdef INCLUDE_PEDESTRIANS
+    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+    /*
+     * 上流で停止できず進入してしまう予定の横断歩道レーンへの登録
+     *
+     * Registration to the crosswalk lane that this vehicle will enter
+     * without being able to stop upstream.
+     */
+    if (_vehicle->pedExt()->requiresNotification())
+    {
+        _vehicle->pedExt()->notifyCrosswalkLane();
+    }
+#endif //INCLUDE_PEDESTRIANS
+
+    _requestPeriodicLocalReroute();
+}
+
+//======================================================================
+// 一度に境界一つ。構内に入ったときは残距離で通過させない。
+// Process at most one boundary. Station admission ends this road movement.
+bool VehicleActor::_updateLane()
+{
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // レーンへの登録
     // Registration to lane
@@ -178,7 +262,11 @@ void VehicleActor::act()
         //--------------------------------------------------------------
         // 次の車線に移る
         // Move to next lane
-        _crossLaneEnd();
+        const auto* lane = _location->lane();
+        const double start = _crossedLane ? 0 : _location->oldDistance();
+        lane->counters(&_passedCounters, start, lane->length());
+        if (!_crossedLane) _crossedLane = lane;
+        _location->addDistance(-lane->length());
 
         // VehicleLocationの_lane, _intersection, _sectionの更新
         // Update _lane, _intersection, _section of VehicleLocation
@@ -219,31 +307,11 @@ void VehicleActor::act()
             {
                 // 単路部から交差点へ
                 // From section to intersection
-                _location->setDistanceFromInflowBorder(0);
-                _runSection2Intersection();
+                return _runSection2Intersection();
             }
         }
-
-        const_cast<Lane*>(_location->lane())->registerAgentToAdd(_vehicle);
-        const_cast<Lane*>(_location->lane())
-            ->setLastArrivalTime(AppMates::getTimeManager().time());
     }
-
-#ifdef INCLUDE_PEDESTRIANS
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 上流で停止できず進入してしまう予定の横断歩道レーンへの登録
-     *
-     * Registration to the crosswalk lane that this vehicle will enter
-     * without being able to stop upstream.
-     */
-    if (_vehicle->pedExt()->requiresNotification())
-    {
-        _vehicle->pedExt()->notifyCrosswalkLane();
-    }
-#endif //INCLUDE_PEDESTRIANS
-
-    _requestPeriodicLocalReroute();
+    return false;
 }
 
 //======================================================================
@@ -515,8 +583,9 @@ void VehicleActor::_runSection2Section()
 }
 
 //======================================================================
-void VehicleActor::_runSection2Intersection()
+bool VehicleActor::_runSection2Intersection()
 {
+    _location->setDistanceFromInflowBorder(0);
     _location->setIntersection(
         _location->section()->nextIntersection(_location->lane()));
 
@@ -595,6 +664,7 @@ void VehicleActor::_runSection2Intersection()
             _location->setNextLane(_location->lane()->nextStraightLane());
         }
     }
+    return false;
 }
 
 //======================================================================
@@ -674,13 +744,16 @@ void VehicleActor::unnotify()
 //======================================================================
 void VehicleActor::postact()
 {
-    if (_vehicle->routingFailed())
-    {
-        return;
-    }
-    // 感知器への通知
-    // Notification to traffic counters
     _notifyTrafficCounter();
+    if (!_vehicle->routingFailed())
+    {
+        _applyReroutes();
+    }
+}
+
+//======================================================================
+void VehicleActor::_applyReroutes()
+{
 
     // 経路の再探索
     // Rerouting
@@ -737,18 +810,16 @@ void VehicleActor::postact()
 //======================================================================
 void VehicleActor::_notifyTrafficCounter()
 {
-    vector<TrafficCounterComponent*> counters;
-    // 各車線の座標で (始点, 終点] を調べ、停止・再発進時の重複を防ぐ。
-    // Use (start, end] in each lane's own coordinates, including on restart.
-    double start = _location->oldDistance();
-    if (_crossedLane)
+    // 各車線の (始点, 終点] を通過順に一度だけ数える。
+    // Each lane contributes its own (start, end] interval in travel order.
+    // 流出時の探索失敗では、完走した車線だけを記録する。
+    // If the exit plan failed, the residual on the proposed lane was not driven.
+    if (!_vehicle->routingFailed())
     {
-        _crossedLane->counters(&counters, start, _crossedLane->length());
-        start = 0;
+        const double start = _crossedLane ? 0 : _location->oldDistance();
+        _location->lane()->counters(&_passedCounters, start, _location->distance());
     }
-    _location->lane()->counters(&counters, start, _location->distance());
-
-    for (auto itr : counters)
+    for (auto* itr : _passedCounters)
     {
         itr->recordPassedVehicle(_vehicle);
     }

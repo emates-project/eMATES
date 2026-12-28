@@ -50,9 +50,8 @@ void VehicleEVActor::act()
     // 待機・給電などで走行しないステップも前回の通過を引き継がない。
     // Start a fresh interval even on waiting and charging steps.
     _beginMotionStep();
-    VehicleEV*                   ev   = static_cast<VehicleEV*>(_vehicle);
+    auto* ev = static_cast<VehicleEV*>(_vehicle);
     ev->beginEnergyStep();
-    const VehicleEVBodyProperty* body = static_cast<const VehicleEVBodyProperty*>(_body);
     // 充電中の処理
     /**
      * @todo 最終的には _onCharging を false に戻して再出発させる必要がある
@@ -96,214 +95,78 @@ void VehicleEVActor::act()
         return;
     }
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 加速度および速度の更新
-    // Update acceleration and velocity
-    _behavior->setAccel(_decision->decidedAccel());
-    _renewVelocity();
+    _driveStep();
+}
 
-    // 速度履歴の保存
-    // Record velocity history
-    if (AppMates::getGVManager()
-            .getFlag("VEHICLE_VELOCITY_HISTORY_RECORD")
-            && (AppMates::getTimeManager().step()
-                - _location->startingStep())
-            % (int)AppMates::getGVManager().getNumeric(
-                "VEHICLE_VELOCITY_HISTORY_INTERVAL")
-            == 0)
-    {
-        _renewVelocityHistory();
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 休止状態タイマのカウントダウン
-    // Countdown timer for inactive state
-    if (_behavior->sleepDuration()>0)
-    {
-        _behavior->addSleepDuration(-AppMates::getTimeManager().unit());
-    }
-    // 休止状態の開始
-    // Start inactive state
-    else if (_decision->shouldSleep())
-    {
-        _behavior->setSleepDuration(1500);
-        _decision->setShouldSleep(false);
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 距離の更新
-    // Update distance
-    /**
-     * @todo 2次精度にする
-     */
-    double gain
-        = ev->velocity() * AppMates::getTimeManager().unit();
-    if (_vehicle->strictRouting() && !_canAdvance(gain))
-    {
-        return;
-    }
-    _location->addDistance(gain);
-    _location->addDistanceFromInflowBorder(gain);
-    _location->addTripLength(gain);
-
-    // 境界を越えるステップは開始時にいた側へ全量を割り当てる。
-    // A boundary step belongs entirely to the leg occupied at the start.
-    const auto* section = _location->section();
-    const auto* junction = _location->intersection();
-    const auto* previous = _location->prevIntersection();
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // レーンへの登録
-    // Registration to lane
-    const bool reachedLaneEnd = _location->distance() >= _location->lane()->length();
+//======================================================================
+bool VehicleEVActor::_runSection2Intersection()
+{
+    auto* ev = static_cast<VehicleEV*>(_vehicle);
+    const auto* frontIntersection = _location->section()->nextIntersection(_location->lane());
     bool enterCS = false;
-    if (!reachedLaneEnd)
+    if (frontIntersection == ev->targetCS() && !ev->skipsChargingAdmission())
     {
-        //--------------------------------------------------------------
-        /*
-         * 車両がレーンの終点に達していない場合は同一レーンに登録する
-         *
-         * Register in the same lane if the car has not reached the end
-         * of the lane.
-         */
-        const_cast<Lane*>(_location->lane())->putAgent(_vehicle);
-
-        /*
-         * 加えて，車両が単路部にいる場合で，次の交差点まで50m以内で，
-         * 次に右左折するときはウィンカーを点ける
-         *
-         * Additionally, turn on the blinker if the car is on a section,
-         * is within 50m to the next intersection, and will turn left or
-         * right.
-         */
-        if (_location->section())
+        // A normal CS is also a destination. Recheck on arrival
+        // even when the selection strategy ignored charging time.
+        if (auto* normal = dynamic_cast<const CSNodeNormal*>(frontIntersection))
         {
-            if (_location->section()
-                    ->distanceToNext(_location->lane(),
-                        _location->distance())<=50
-                    && (_localRoute->turning().value()
-                        != _blinker->direction()))
-            {
-                if (_localRoute->turning() == RD::LEFT)
-                {
-                    _blinker->setLeft();
-                }
-                else if (_localRoute->turning() == RD::RIGHT)
-                {
-                    _blinker->setRight();
-                }
-                else
-                {
-                    _blinker->setNone();
-                }
-            }
-        }
-
-    }
-    else
-    {
-        //--------------------------------------------------------------
-        // 次の車線に移る
-        // Move to next lane
-        _crossLaneEnd();
-
-        // VehicleLocationの_lane, _intersection, _sectionの更新
-        // Update _lane, _intersection, _section of VehicleLocation
-        if (!_location->section())
-        {
-            assert(_location->intersection());
-
-            // 単路部内の停止回数をクリア
-            // Clear the number of pausing in section
-            _behavior->setNumPausing(0);
-
-            if (_location->intersection()
-                    ->containsLane(_location->nextLane()))
-            {
-                // 交差点内の次の車線へ
-                // To the next lane in the intersection
-                _runIntersection2Intersection();
-            }
-            else
-            {
-                // 交差点から単路部へ
-                // From intersection to section
-                _runIntersection2Section();
-                if (_blinker->direction()!=Blinker::NONE)
-                {
-                    _blinker->setNone();
-                }
-            }
+            const double seconds = normal->chargingTimeForRouting(ev);
+            enterCS = seconds > 0 && std::isfinite(seconds);
         }
         else
         {
-            // ここまで、Vehicleの処理と同じ。
-            // [EV]
-            Intersection* frontIntersection = _location->section()->intersection(
-                    _location->section()->isUp( _location->lane() )
-                    );
-            if (_location->section()
-                    ->containsLane(_location->nextLane()))
-            {
-                // 単路部内の次の車線へ
-                // To the next lane in the section
-                _runSection2Section();
-            }
-            else
-            {
-                if (frontIntersection == ev->targetCS() && !ev->skipsChargingAdmission())
-                {
-                    // A normal CS is also a destination. Recheck on arrival
-                    // even when the selection strategy ignored charging time.
-                    if (auto* normal = dynamic_cast<CSNodeNormal*>(frontIntersection))
-                    {
-                        const double seconds = normal->chargingTimeForRouting(ev);
-                        enterCS = seconds > 0 && std::isfinite(seconds);
-                    }
-                    else
-                    {
-                        enterCS = typeid(*frontIntersection) == typeid(CSNodeFast);
-                    }
-                }
-                // 経路の差し替え前に、実際に到達した施設だけを記録する。
-                // Record physical arrivals before any route replacement, including CS departures.
-                if (frontIntersection && typeid(*frontIntersection) == typeid(CSNodeFast))
-                {
-                    ev->recordFastStationArrival(frontIntersection);
-                }
-                if (enterCS)
-                {
-                    // 単路からCSへ
-                    _runSection2CS();
-                }
-                else
-                {
-                    // 単路部から交差点へ
-                    // From section to intersection
-                    _location->setDistanceFromInflowBorder(0);
-                    _runSection2Intersection();
-                }
-            }
+            enterCS = typeid(*frontIntersection) == typeid(CSNodeFast);
         }
     }
-
-    const double workJ = ev_energy::wheelWork(
-        *body, _behavior->velocity(), _behavior->accel(),
-        _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
-
-    // 待機列・充電中の車両はこの走行ステップを通らない。
-    // Queued and charging EVs return before this driving step.
-    ev->applyDrivingEnergy(workJ);
-
-    if (_recordsEnergy)
+    // 経路の差し替え前に、実際に到達した施設だけを記録する。
+    // Record physical arrivals before any route replacement, including CS departures.
+    if (frontIntersection && typeid(*frontIntersection) == typeid(CSNodeFast))
     {
-        const auto step = ev->stepEnergy();
-        _leg.propulsionJ += step.drive.propulsionJ;
-        _leg.auxiliaryJ += step.drive.auxiliaryJ;
-        _leg.acceptedRegenJ += step.acceptedRegenJ();
-        _leg.unmetJ += step.change.unmetJ;
-        _leg.netJ += step.netRoadJ();
+        ev->recordFastStationArrival(frontIntersection);
+    }
+    if (enterCS)
+    {
+        _runSection2CS();
+        return true;
+    }
+    return VehicleActor::_runSection2Intersection();
+}
 
+//======================================================================
+bool VehicleEVActor::_updateLane()
+{
+    auto* ev = static_cast<VehicleEV*>(_vehicle);
+    const auto* body = static_cast<const VehicleEVBodyProperty*>(_body);
+    const auto* section = _location->section();
+    const auto* junction = _location->intersection();
+    const auto* previous = _location->prevIntersection();
+    const bool first = !_crossedLane;
+    const bool enterCS = VehicleActor::_updateLane();
+
+    // 境界数によらず走行電力量は一度だけ計算し、開始時の区間へ割り当てる。
+    // Apply driving work once using the first transition's grade, as for
+    // a single crossing. Only the leg containing that sample can close.
+    if (first)
+    {
+        const double workJ = ev_energy::wheelWork(
+            *body, _behavior->velocity(), _behavior->accel(),
+            _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
+        ev->applyDrivingEnergy(workJ);
+        if (_recordsEnergy)
+        {
+            _hasLegSample = true;
+            const auto step = ev->stepEnergy();
+            _leg.propulsionJ += step.drive.propulsionJ;
+            _leg.auxiliaryJ += step.drive.auxiliaryJ;
+            _leg.acceptedRegenJ += step.acceptedRegenJ();
+            _leg.unmetJ += step.change.unmetJ;
+            _leg.netJ += step.netRoadJ();
+        }
+    }
+    // 同じステップ内で通り抜けた区間は未観測。実測の正味 0 J とは区別する。
+    // A leg entered and exited in this tick has no sample, unlike measured 0 J.
+    if (_hasLegSample)
+    {
         if (section && _location->intersection())
         {
             // CS入庫と終点到着も単路の完走。入庫自体は交差点通過ではない。
@@ -312,12 +175,14 @@ void VehicleEVActor::act()
             end->linkFlowRecord(end->direction(section))
                 ->completeEnergyLeg(*body->type(), EVLinkEnergy::SectionKey, _leg);
             _leg = {};
+            _hasLegSample = false;
         }
         else if (junction && _location->section())
         {
             junction->linkFlowRecord(junction->direction(previous))
                 ->completeEnergyLeg(*body->type(), junction->direction(_location->section()), _leg);
             _leg = {};
+            _hasLegSample = false;
         }
     }
 
@@ -328,37 +193,13 @@ void VehicleEVActor::act()
         _finishCSArrival(ev);
     }
 
-    // 失敗車を除き、入庫・出発後の車線に一度だけ登録する。
-    // Register only the final lane after admission or departure, unless routing failed.
-    if (reachedLaneEnd && !ev->routingFailed())
-    {
-        const_cast<Lane*>(_location->lane())->registerAgentToAdd(_vehicle);
-        const_cast<Lane*>(_location->lane())
-            ->setLastArrivalTime(AppMates::getTimeManager().time());
-    }
-
-#ifdef INCLUDE_PEDESTRIANS
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 上流で停止できず進入してしまう予定の横断歩道レーンへの登録
-     *
-     * Registration to the crosswalk lane that this vehicle will enter
-     * without being able to stop upstream.
-     */
-    if (!ev->routingFailed() && ev->pedExt()->requiresNotification())
-    {
-        ev->pedExt()->notifyCrosswalkLane();
-    }
-#endif //INCLUDE_PEDESTRIANS
-
-    _requestPeriodicLocalReroute();
-
-    // 閾値未満で要求し、後続の判断地点で評価する。同値は含めない。
-    // Request below the configured trigger. Evaluation waits for a decision point.
-    if (ev->threshold() && !ev->isRunningToCharge())
+    // このステップ中に次の交差点流出に達しても初回の判断を逃さない。
+    // A second crossing in this step may already be the next decision point.
+    if (first && ev->threshold() && !ev->isRunningToCharge())
     {
         ev->setRunningToCharge(true);
     }
+    return enterCS;
 }
 
 //======================================================================
