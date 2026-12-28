@@ -9,6 +9,7 @@
 #include "Config.hpp"
 #include "Section.hpp"
 #include <cassert>
+#include <cmath>
 #include <iostream>
 
 using namespace std;
@@ -21,7 +22,7 @@ namespace
     // 平面上で求めた交点を、標高に依存しない車線上の距離に戻す。
     // Convert the XY projection to arc length on the actual 3D lane.
     bool projectedDistance(const Lane* lane, const AmuLineSegment& line,
-                           double& distance)
+                           double& distance, double* lateral = nullptr)
     {
         auto flat = lane->lineSegment()->z0();
         AmuPoint point;
@@ -30,6 +31,7 @@ namespace
             return false;
         }
         distance = flat.pointBegin().distance(point) * (lane->length() / flat.length());
+        if (lateral) *lateral = line.pointBegin().distance(point);
         return distance >= 0 && distance < lane->length();
     }
 }
@@ -40,6 +42,24 @@ LaneInSection::LaneInSection(
     AmuLineSegment* ptLineSegment, LaneBundle* parent)
     : Lane(id, ptBegin, ptEnd, ptLineSegment, parent)
 {
+}
+
+//==============================================================================
+void LaneInSection::addSideLane(AmuInterval interval, const Lane* lane,
+                                LP::Type direction)
+{
+    if (!lane || (direction != LP::Left && direction != LP::Right)
+        || !std::isfinite(interval.lower()) || !std::isfinite(interval.upper())
+        || interval.lower() >= interval.upper()) return;
+
+    // 同一区間の候補はレーンID順に保持し、同じ登録は一度だけ行う。
+    // Keep distinct neighbors with identical extents in lane ID order.
+    auto& neighbors = direction == LP::Left ? _leftLanes : _rightLanes;
+    const auto range = neighbors.equal_range(interval);
+    auto pos = range.first;
+    while (pos != range.second && pos->second->id() < lane->id()) ++pos;
+    if (pos != range.second && pos->second->id() == lane->id()) return;
+    neighbors.emplace_hint(pos, interval, lane);
 }
 
 //==============================================================================
@@ -86,6 +106,7 @@ void LaneInSection::getSideLaneDistance(
     double originDistance, LP::Type direction, const Lane** result_sideLane,
     double* result_distance) const
 {
+    *result_sideLane = nullptr;
     if (direction == LP::Center || originDistance > this->length())
     {
         return;
@@ -120,16 +141,23 @@ void LaneInSection::getSideLaneDistance(
               beginPoint + searchVector * SEARCH_SIDE_LANE_LINE_LENGTH)
               .z0();
 
-    // 横レーンの取得
-    // Get side lane
+    // 区間は始点を含み終点を含まない。重複部では横方向に最も近い車線を使う。
+    // Use [begin, end). Prefer the closest valid projection at an overlap,
+    // then the lane ID for ties, independently of registration order.
     const auto& neighbors = direction == LP::Left ? _leftLanes : _rightLanes;
+    double nearest = 0;
     for (const auto& candidate : neighbors)
     {
-        if (candidate.first.includes(originDistance)
-            && projectedDistance(candidate.second, searchLine, *result_distance))
+        if (candidate.first.lower() > originDistance) break;
+        if (originDistance >= candidate.first.upper()) continue;
+        double distance, lateral;
+        if (projectedDistance(candidate.second, searchLine, distance, &lateral)
+            && (!*result_sideLane || lateral < nearest
+                || (lateral == nearest && candidate.second->id() < (*result_sideLane)->id())))
         {
             *result_sideLane = candidate.second;
-            return;
+            *result_distance = distance;
+            nearest = lateral;
         }
     }
 }
@@ -165,51 +193,23 @@ double LaneInSection::lengthOnSideLane(
 //==============================================================================
 const Lane* LaneInSection::rightLane(double distance) const
 {
-    for (auto itr : _rightLanes)
-    {
-        if (itr.first.includes(distance))
-        {
-            return itr.second;
-        }
-    }
-    return nullptr;
+    return sideLane(LP::Right, distance);
 }
 
 //==============================================================================
 const Lane* LaneInSection::leftLane(double distance) const
 {
-    for (auto itr : _leftLanes)
-    {
-        if (itr.first.includes(distance))
-        {
-            return itr.second;
-        }
-    }
-    return nullptr;
+    return sideLane(LP::Left, distance);
 }
 
 //==============================================================================
 const Lane* LaneInSection::sideLane(LP::Type direction, double distance) const
 {
-    if (direction == LP::Left)
-    {
-        return leftLane(distance);
-    }
-    else if (direction == LP::Right)
-    {
-        return rightLane(distance);
-    }
-    else if (direction == LP::Center)
-    {
-        return nullptr;
-    }
-    else
-    {
-        ostringstream sse;
-        sse << "LaneInSection[" << _id << "(@" << _parent->id()
-            << ")]::sideLane - bad direction specified." << endl;
-        exit(EXIT_FAILURE);
-    }
+    if (direction == LP::Center || sideLanes(direction).empty()) return nullptr;
+    const Lane* lane = nullptr;
+    double projected;
+    getSideLaneDistance(distance, direction, &lane, &projected);
+    return lane;
 }
 
 //==============================================================================
