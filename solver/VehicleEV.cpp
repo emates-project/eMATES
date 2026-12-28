@@ -861,6 +861,13 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     bool energyOnly = true;
     bool exhaustedShortfalls = true;
     const Section* directShortfall = nullptr;
+    // 通過できない行き止まりの急速CSでは、他候補へ抜けられない。
+    // A committed dead-end stop can bar every through route to another target.
+    const auto* stop = front == targetCS() && front != _globalRoute.goal()
+        ? dynamic_cast<const CSNodeFast*>(front) : nullptr;
+    bool blockedAlternatives = scored && !strictRouting() && !_deferred && stop
+        && stop->deadend() && !stop->allowsPassage() && stop->availableForCharging();
+    const Section* stopShortfall = nullptr;
     bool unreachableStops = !strictRouting() && !_deferred
         && (!targetCS() || targetCS() == _globalRoute.goal());
     bool onlyPastStops = bool(_reachedFastStations);
@@ -948,6 +955,19 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         const bool exhausted = shortfall && trial.roadFound && trial.energyChecked
             && trial.alternatives == Scope::Exhausted;
         exhaustedShortfalls = exhaustedShortfalls && exhausted;
+        if (blockedAlternatives)
+        {
+            if (cs == stop)
+            {
+                if (exhausted && trial.failedSection == _location.section()
+                    && trial.failedSection == rear->nextSection(front))
+                    stopShortfall = trial.failedSection;
+            }
+            else
+            {
+                blockedAlternatives = trial.status == Status::NoRoute && !trial.roadFound;
+            }
+        }
         if (cs == _globalRoute.goal())
         {
             if (exhausted) directShortfall = trial.failedSection;
@@ -981,7 +1001,8 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         bestCost = MAX_COST;
         // 物理的に全案が不足なら下で現経路も検査する。料金・域外の棄却は区別する。
         // Check the live route below on energy failures, never on pricing or external rejection.
-        if (evaluated->options.empty() && !energyOnly && !checkTerminal)
+        if (evaluated->options.empty() && !energyOnly && !checkTerminal
+            && !(blockedAlternatives && stopShortfall))
         {
             if (best.valid()) best.status = Status::Unavailable;
             logAction(*this, "selected", {});
@@ -1050,6 +1071,13 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         {
             // 直行と現経路の不足を別々に確認し、経路なしだけで電力量不足としない。
             // NoRoute on its own is never evidence of insufficient energy.
+            if (blockedAlternatives && stopShortfall
+                && current.status == Status::BatteryInfeasible
+                && current.failedSection == stopShortfall)
+            {
+                energyOnly = true;
+                best.alternatives = Scope::Exhausted;
+            }
             if (!energyOnly && checkTerminal
                 && current.status == Status::BatteryInfeasible && current.failedSection
                 && ((lastLeg && current.failedSection == directShortfall)

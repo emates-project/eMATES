@@ -464,6 +464,65 @@ class ChargingFailureIsolationTest(ChargingCase):
                 self.assertLess(int(ev["recorded_ms"]), int(car["recorded_ms"]))
         return ev, log
 
+    def test_committed_fast_station_spur(self):
+        # The EV chooses 19 at 1. After accelerating from the 40 km/h
+        # approach, it reassesses at 2, already committed to 2 -> 19.
+        # Without service, 19 -> 22 ends at a stub, not at destination 10.
+        # Seed 131 starts at 65% SoC, with one percentage point to spare.
+        for mode in ("default", "logit", "actions", "forbid", "enough",
+                     "strict", "allow", "unavailable", "invalid"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                extra = ("CS_SELECTION_RULE=TOP_K_LOGIT", "CS_LOGIT_K=2",
+                         "CS_LOGIT_TEMPERATURE=43.28") if mode == "logit" else ()
+                write = prepare_case(case, 60, "EV_CHARGING_TRIGGER_SOC=0.65",
+                                     "EV_ROUTING_RESERVE_SOC=0.64", "RECEIVE_WAITING_INFO_RATE=1",
+                                     "FLAG_OUTPUT_EV_VISITS=true", "RUN_INFO_INTERVAL_MS=60000",
+                                     f"FLAG_STRICT_ROUTING={str(mode == 'strict').lower()}",
+                                     f"FLAG_COMPARE_CHARGING_ACTIONS={str(mode == 'actions').lower()}",
+                                     *extra)
+                x = 4050 if mode == "enough" else 4250
+                write("network", "0,11,1", "1,1111,0,2", "2,111111,1,10,19", "10,11,2",
+                      "19,1111,2,22", "22,11,19")
+                write("mapPosition", "0,0,0,0", f"1,{x},0,0", f"2,{x+400},0,0",
+                      f"19,{x+500},0,0", f"10,{x+400},-2200,0", f"22,{x+600},0,0")
+                write("unsignalizedIntersection", "1", "2", "19")
+                write("fixedGenerateTable", "1000,0,10,8-1,0", "3000,0,10,2-0,0")
+                write("speedLimit", "0,1,40")
+                write("csList", {"forbid": "19,1,45,FORBID", "allow": "19,1,45,ALLOW,0,0",
+                                 "unavailable": "19,0,45", "invalid": "19,1,45,FORBID,1,0"}
+                      .get(mode, "19,1,45"))
+                if mode == "invalid":
+                    proc = self.simulate_case(case, 1800000, seed=131)
+                    self.assertEqual(proc.returncode, 1)
+                    self.assertIn("forbidden passage requires zero metres and seconds", proc.stdout)
+                    self.assertNotIn("isolated charging plan failures:", proc.stdout)
+                    continue
+                ev, log = self.check_pair(case, 1800000, "000010", seed=131,
+                                          strict=mode == "strict", forbidden=mode in ("allow", "unavailable"))
+                if mode == "unavailable":
+                    self.assertIn("no feasible charging plan: vehicle=000000 reason=unavailable", log)
+                    continue
+                self.assertIn("selected CS Veh: 000000 CS: 000019", log)
+                self.assertIn("rejected CS veh 000000 CS 000010 reason=no_route", log)
+                if mode == "enough":
+                    self.assertEqual((ev["status"], ev["actual_exit"]), ("exited", "000010"))
+                    self.assertEqual(log.count("entered CS Veh: 000000"), 1)
+                    continue
+                self.assertEqual(ev["status"], "routing_failed")
+                self.assertIn("CS 000019 first_path=battery_infeasible "
+                              "section=000002000019 alternatives=exhausted", log)
+                self.assertNotIn("entered CS Veh: 000000", log)
+                if mode in ("allow", "strict"):
+                    self.assertIn("ERROR: no feasible charging plan: vehicle=000000 reason=no_route", log)
+                else:
+                    self.assertRegex(log, r"WARNING: no feasible charging plan: vehicle=000000 "
+                                     r"reason=battery_infeasible remaining_j=\S+ section=000002000019 ")
+                    with (case / "result" / "evVisits.csv").open() as stream:
+                        visit, = csv.DictReader(stream)
+                    self.assertEqual((visit["state"], visit["cs_id"]), ("unvisited", ""))
+                    self.assertGreater(float(visit["recorded_soc"]), .64)
+
     def test_missed_turn(self):
         # Only the innermost of three lanes can turn towards station 4.
         # Missing 2 -> 5 adds 4 km and invalidates the old charging route.
