@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from traffic_counter import rows, simulate
+from traffic_counter import DATA1_PASSENGER_FRACTION, rows, simulate
 
 
 class SpeedLimitCase(unittest.TestCase):
@@ -50,7 +50,8 @@ class LinkFlowTest(SpeedLimitCase):
         self.assertLess(int(detail[0]), 140000)
         summary, = rows((result / "inst/lnfs000001.txt").read_text())
         self.assertEqual(int(summary[0]), 140000)
-        self.assertAlmostEqual(float(summary[1]) * 140 / 3600, 1, delta=1e-4)
+        self.assertAlmostEqual(float(summary[1]) * 140 / 3600, DATA1_PASSENGER_FRACTION,
+                               delta=1e-4)
 
     def test_coincident_updates(self):
         first = "40000,200000,1,0,20"
@@ -81,8 +82,9 @@ class LinkFlowTest(SpeedLimitCase):
                 # update. Integrate veh/h over actual, unequal windows.
                 volume = sum(float(r[1]) * (int(r[0]) - start) / 3600000
                              for start, r in zip([0] + times[:-1], a))
-                self.assertLess(abs(volume - 1), 1e-4)
-                self.assertAlmostEqual(float(a[0][1]), 3600000 / times[0], delta=1e-4)
+                self.assertAlmostEqual(volume, DATA1_PASSENGER_FRACTION, delta=1e-4)
+                self.assertAlmostEqual(float(a[0][1]),
+                                       DATA1_PASSENGER_FRACTION * 3600000 / times[0], delta=1e-4)
                 # Empty later windows report the limit of each incoming road.
                 if len(times) > 1:
                     self.assertEqual(float(a[-1][3]), 20)
@@ -146,7 +148,8 @@ class SpeedWindowTest(SpeedLimitCase):
         self.assertLess(int(detail[0]), 120000)
         summary, = rows((result / "inst/lnfs000001.txt").read_text())
         self.assertEqual(int(summary[0]), 120000)
-        self.assertAlmostEqual(float(summary[1]) * 120 / 3600, 1, delta=1e-4)
+        self.assertAlmostEqual(float(summary[1]) * 120 / 3600, DATA1_PASSENGER_FRACTION,
+                               delta=1e-4)
         self.run_case(limits, departures=(), checks=(
             "119900,1,0,40", "119900,2,0,60", "120000,1,0,60", "120000,2,0,30"))
 

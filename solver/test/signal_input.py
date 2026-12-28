@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+from traffic_counter import DATA1_PASSENGER_FRACTION
+
 
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data1"
 GREEN, YELLOW = (DATA / "signals/defaultInter4.msa").read_text().splitlines()[1:3]
@@ -64,9 +66,15 @@ class SignalInputTest(unittest.TestCase):
                         if row and not row.startswith("#")]
                 self.assertEqual([int(row[0]) for row in rows], list(observations))
                 if one_car:
+                    # The detail counts a passage. The summary integrates the
+                    # distance actually driven from the initial center position.
+                    detail = case / "result/inst/lnfd000001.txt"
+                    passed = [r for r in detail.read_text().splitlines()
+                              if r and not r.startswith("#")]
+                    self.assertEqual(len(passed), 1)
                     record, = rows
                     self.assertAlmostEqual(float(record[1]) * int(record[0]) / 3600000,
-                                           1, delta=1e-4)
+                                           DATA1_PASSENGER_FRACTION, delta=1e-4)
 
     def test_valid_splits(self):
         self.simulate("0 60000 100 100", aspects(GREEN), expected=[32] * 10)
