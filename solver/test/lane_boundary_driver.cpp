@@ -9,6 +9,7 @@
 #include "../TimeManager.hpp"
 #include "../Vehicle.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 
@@ -24,6 +25,8 @@ namespace
             const auto* junction = map->intersection("000002");
             const Lane* approach = nullptr;
             const Lane* connector = nullptr;
+            const bool positions = std::getenv("EMATES_TEST_SECTION_POSITIONS");
+            bool stepped = false;
             while (clock.time() + clock.unit() < getGVManager().getMaxTime())
             {
                 if (!_simulator->run(clock.time() + clock.unit())) return false;
@@ -32,6 +35,35 @@ namespace
                 if (cars.size() != 1) return false;
                 auto* car = cars.front();
                 const auto* loc = car->location();
+                if (positions && loc->section() == map->section("000000000001"))
+                {
+                    const double center = car->bodyLength() / 2 + loc->tripLength();
+                    if (std::abs(loc->distance() - center) > 1e-8
+                        || std::abs(loc->distanceFromInflowBorder() - center) > 1e-8)
+                        return false;
+                }
+                if (positions && loc->intersection() == map->intersection("000001")
+                    && !loc->intersection()->containsLane(loc->nextLane()))
+                {
+                    // Prescribe the last 0.2 m of the connector, then advance
+                    // by two 1 m steps independently of the following model.
+                    const double trip = loc->tripLength();
+                    const_cast<VehicleLocation*>(loc)->setDistance(loc->lane()->length() - .2);
+                    for (int step = 1; step <= 2; ++step)
+                    {
+                        clock.increment();
+                        map->renewRetainedAgentInformation();
+                        const_cast<VehicleBehavior*>(car->behavior())->setVelocity(1. / clock.unit());
+                        const_cast<VehicleDecision*>(car->decision())->setDecidedAccel(0);
+                        car->act();
+                        car->postact();
+                        if (!loc->section() || std::abs(loc->distance() - (step - .2)) > 1e-8
+                            || std::abs(loc->distanceFromInflowBorder() - loc->distance()) > 1e-8
+                            || std::abs(loc->tripLength() - (trip + step)) > 1e-8
+                            || loc->placementOffset() != 0) return false;
+                    }
+                    stepped = true;
+                }
                 if (loc->section() && loc->section()->id() == "000001000002")
                 {
                     if (!approach && std::getenv("EMATES_TEST_LATE_CHANGE"))
@@ -70,7 +102,7 @@ namespace
                             }
                         }
                     }
-                    return count == 1 && onConnector;
+                    return count == 1 && onConnector && (!positions || stepped);
                 }
             }
             return false;

@@ -33,8 +33,13 @@ class TerminalSectionTest(unittest.TestCase):
             (case / "csList.txt").write_text("19,2,60\n20,2,60\n")
             (case / "fixedGenerateTable.txt").write_text("1000,0,4,8-1,0\n")
             (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0,0\n")
+            # Bracket the first decision's entry offset independently of the
+            # route cost. The first two detectors fire on entry, the third later.
+            (case / "trafficCounter.txt").write_text(
+                "1,1,2,0.01,10000\n2,1,2,0.772,10000\n3,1,2,0.774,10000\n")
             proc = subprocess.run(
-                [EXE, "-d", tmp + "/", "-r", "105", "-t", "150000", "-s", "-m", "-L",
+                [EXE, "-d", tmp + "/", "-r", "105", "-t", "150000", "-s", "-L",
+                 "--output-monitor-d", "--no-output-monitor-s",
                  "--no-generate-random-vehicle", "--gen-ev", "--no-cache-routing-read",
                  "--no-cache-routing-write"], cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"),
                 timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -44,7 +49,15 @@ class TerminalSectionTest(unittest.TestCase):
             roads = {int(n): float(c) for n, c in re.findall(
                 r"search CS veh \d+ CS (\d+) .*? Road (\S+) PassCost 0\b", first)}
             self.assertEqual(set(roads), {4, 19, 20})
-            self.assertAlmostEqual(roads[4], 339.750, delta=0.001)
+            times = []
+            for sensor in (1, 2, 3):
+                path = case / "result" / "inst" / f"trcd{sensor:06d}.txt"
+                stamp, = [int(s.split(",")[0]) for s in path.read_text().splitlines()
+                          if s and not s.startswith("#")]
+                times.append(stamp)
+            self.assertEqual(times[0], times[1], times)
+            self.assertLess(times[1], times[2], times)
+            self.assertAlmostEqual(roads[4], 339.750 - 0.773, delta=0.001)
             for station in (19, 20):
                 self.assertAlmostEqual(roads[station] - roads[4], 388.748, delta=0.002)
 
