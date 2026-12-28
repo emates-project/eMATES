@@ -481,6 +481,7 @@ if(BUILD_MATES_CALC)
       set_tests_properties(${name} PROPERTIES LABELS "short;network" TIMEOUT 30)
     endfunction()
     add_road_test(intersection-lifetime)
+    add_road_test(build-director)
 
     add_executable(counter-step-driver ${MATES_CALC_SRCS} test/counter_step_driver.cpp)
     target_link_libraries(counter-step-driver ${LIBMATES} m)
