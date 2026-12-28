@@ -38,11 +38,15 @@ def events(log, tag):
 class LaneHorizon(unittest.TestCase):
     def run_case(self, span=59, *, dynamic=True, speed=60, width=2, first_turn=1,
                  branch=False, family="2-1", goal=4, seed=1, demand=(1000,),
-                 red=False, gap=None, intermediate=False, invalid=False):
+                 red=False, gap=None, intermediate=False, invalid=False, approach_fork=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prepare(root, "right", span, family, 50, goal, False)
             dedicated(root, width, first_turn, branch)
+            if approach_fork:
+                (root / "network.txt").write_text(
+                    "0,11,1\n1,2122,0,2\n2,221111,1,4,3\n3,11,2\n4,11,2\n")
+                (root / "intersection/000001.txt").write_text("0,103\n1,102\n100,2\n101,2\n")
             if intermediate:
                 # A -> 5 -> B, retaining the same two parallel through lanes.
                 (root / "network.txt").write_text(
@@ -153,6 +157,74 @@ class LaneHorizon(unittest.TestCase):
                 self.assertEqual((row["status"], row["actual_exit"]), ("exited", "000004"))
                 for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
                     self.assertEqual(row[key], "0", row)
+
+    def test_direct_entry_for_opposite_movements(self):
+        # Each lane at A can feed either lane of A-B. At B the left lane
+        # goes only straight to 3 and the right lane turns only to 4. Two
+        # side-by-side vehicles cannot safely swap lanes once they leave A.
+        for (family, seed), span in itertools.product((("2-1", 11), ("8-1", 1)), (59, 200)):
+            with self.subTest(family=family, span=span), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prepare(root, "right", span, family, 50, 4, False)
+                dedicated(root, 2, 1, False)
+                (root / "intersection/000001.txt").write_text(
+                    "0,102\n0,103\n1,102\n1,103\n100,3\n101,2\n")
+                (root / "fixedGenerateTable.txt").write_text(
+                    f"1000,0,3,{family},0\n1000,0,4,{family},0\n")
+                with (root / "init.txt").open("a") as f:
+                    f.write("SPEED_LIMIT_SECTION=60\nFLAG_TRACE_LANE_LOOKAHEAD=true\n"
+                            "FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n")
+                (root / "trafficCounter.txt").write_text("1,0,1,-5,10000\n2,1,2,5,10000\n")
+                args = [EXE, "-d", tmp + "/", "-r", str(seed), "-t", "175000", "-s", "-L",
+                        "--output-monitor-d", "--no-output-monitor-s", "--no-generate-random-vehicle",
+                        "--no-cache-routing-read", "--no-cache-routing-write"]
+                if family == "8-1":
+                    args.append("--gen-ev")
+                proc = subprocess.run(args, cwd=root, timeout=60, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, errors="replace",
+                                      env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"))
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1600:])
+                self.assertNotIn("enters intersection while lane changing", proc.stdout)
+                result = root / "result"
+                with (result / "routeObservations.csv").open(newline="") as f:
+                    rows = list(csv.DictReader(f))
+                lanes = {"000003": "00030100", "000004": "00020101"}
+                self.assertCountEqual([r["requested_goal"] for r in rows], lanes.keys())
+                for row in rows:
+                    goal = row["requested_goal"]
+                    self.assertEqual((row["vehicle_type"], row["status"], row["final_goal"],
+                                      row["actual_exit"]), (family, "exited", goal, goal), row)
+                    for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+                        self.assertEqual(row[key], "0", row)
+                self.assertEqual(events(proc.stdout, "lane_shift"), [])
+                for site in (1, 2):
+                    lines = (result / "inst" / f"trcd{site:06d}.txt").read_text().splitlines()
+                    seen = [line.split(",") for line in lines if line and not line.startswith("#")]
+                    self.assertCountEqual([s[2] for s in seen], [r["vehicle_id"] for r in rows])
+                    if site == 1:
+                        self.assertEqual(len({s[0] for s in seen}), 1)
+                        self.assertEqual(len({s[1] for s in seen}), 2)
+                    else:
+                        self.assertEqual({s[2]: s[1] for s in seen},
+                                         {r["vehicle_id"]: lanes[r["requested_goal"]] for r in rows})
+
+    def test_no_direct_entry_from_current_lane(self):
+        # A preserves lane order. The only legal connector from the
+        # current lane must remain usable, followed by a change on A-B.
+        for family in ("2-1", "8-1"):
+            with self.subTest(family=family):
+                _, shifts, _ = self.run_case(200, family=family, seed=1, goal=4)
+                self.check_shift(shifts, DOWNSTREAM)
+
+    def test_fork_inside_approach(self):
+        # The approach starts with a single lane. Its two continuations
+        # through A lead to different dedicated movements at B.
+        for family, goal in itertools.product(("2-1", "8-1"), (3, 4)):
+            with self.subTest(family=family, goal=goal):
+                _, shifts, counters = self.run_case(200, family=family, goal=goal, approach_fork=True)
+                self.assertEqual(counters[0][0][1], "00019000")
+                self.assertEqual(counters[1][0][1], "90000100" if goal == 3 else "90000101")
+                self.assertEqual(shifts, [])
 
     def test_legacy_boundary(self):
         for span, family, goal in itertools.product((58, 59), ("2-1", "8-1"), (3, 4)):

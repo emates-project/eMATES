@@ -29,6 +29,7 @@
 #include <sstream>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #ifdef INCLUDE_TRAMS
 #include "tram/VehicleTram.hpp"
@@ -63,6 +64,35 @@ double clearLength(const Lane* lane, double creep)
         return max(0.0, tail->distance() - tail->bodyLength() / 2);
     }
     return lane->length();
+}
+
+// 現在車線から横移動なしで届く場合に限り、下流での横移動を省く。
+// Only favor a direct entry if it needs no extra lane change upstream.
+bool canEnterDirectly(const Vehicle& vehicle, const vector<const Lane*>& entries)
+{
+    const auto* current = vehicle.location()->lane();
+    const auto* approach = vehicle.location()->section();
+    // 単路内に分岐があっても、その先の交差点を参照する。
+    // Internal splits may precede the junction on this approach.
+    const auto* junction = approach->intersection(approach->isUp(current));
+    vector<const Lane*> pending(entries);
+    unordered_set<const Lane*> seen;
+    size_t remaining = 512;
+    while (!pending.empty() && remaining-- > 0)
+    {
+        const auto* lane = pending.back();
+        pending.pop_back();
+        for (const auto* prev : lane->previousLanes())
+        {
+            if (prev == current) return true;
+            if ((prev->parent() == approach || prev->parent() == junction)
+                && seen.insert(prev).second)
+            {
+                pending.push_back(prev);
+            }
+        }
+    }
+    return false;
 }
 
 // 接続はコスト0、横移動は1として、次の交差点を通れる車線から逆探索する。
@@ -142,6 +172,7 @@ vector<const Lane*> preparedEntries(
     }
 
     vector<const Lane*> accepted;
+    vector<const Lane*> direct;
     Preparation worst;
     bool disconnected = false;
     for (const auto* entry : entries)
@@ -156,6 +187,7 @@ vector<const Lane*> preparedEntries(
         if (!plan.changes || (move > 0 && plan.slack >= 0))
         {
             accepted.push_back(entry);
+            if (depth == 1 && !plan.changes) direct.push_back(entry);
         }
         if (plan.slack < worst.slack
             || (plan.slack == worst.slack && plan.changes > worst.changes))
@@ -178,6 +210,13 @@ vector<const Lane*> preparedEntries(
             << " reason=" << reason << '\n';
 #pragma omp critical(out_critical)
         cout << out.str();
+    }
+    // 次の単路の入口に限る。遠方の候補を削って上流の準備を強制しない。
+    // Break ties only at the next entry. Preserve all feasible choices farther ahead.
+    if (!direct.empty() && direct.size() < accepted.size()
+        && canEnterDirectly(vehicle, direct))
+    {
+        return direct;
     }
     // 全候補が不足したときは直近の合法な交差点通過を優先する。
     // If no entry suffices, preserve the immediate legal movement.
