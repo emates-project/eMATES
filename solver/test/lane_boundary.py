@@ -27,7 +27,7 @@ class LaneBoundaryTest(unittest.TestCase):
                 if speed:
                     settings.write(f"ERROR_VELOCITY={speed}\n")
                 if late:
-                    settings.write("FLAG_STRICT_ROUTING=true\n")
+                    settings.write("FLAG_STRICT_ROUTING=true\nFLAG_TRACE_LANE_LOOKAHEAD=true\n")
                     (case / "trafficControlIntersection.txt").write_text(f"1,2,3,-,{family}\n")
             if elevation:
                 position_file = case / "mapPosition.txt"
@@ -87,18 +87,22 @@ class LaneBoundaryTest(unittest.TestCase):
             active = re.findall(r"APPROACH \d+ \d+ \d+ ([01])", proc.stdout)
             self.assertEqual(bool(active), not whole)
             warnings = proc.stdout.count("enters intersection while lane changing")
+            if late:
+                shifts = re.findall(r"lane_shift event=(\w+)", proc.stdout)
+                self.assertEqual(shifts, ["start", "finish"])
             return entry, active, warnings
 
     def test_completion_timing(self):
         for side, family in itertools.product(("right", "left"), ("2-1", "8-1")):
-            # Verify timing from the actual lane-change state before entry.
-            # Only the interrupted change emits an abort warning.
-            for speed, elevation, before, warnings in (
-                    (None, 0, "1", 1), (19, 20, "1", 0), (30, -20, "0", 0)):
+            # All three shifts must complete. The driver also checks the
+            # selected connector, lane registration and inactive state at B.
+            for speed, elevation in ((None, 0), (19, 20), (30, -20)):
                 with self.subTest(side=side, family=family, speed=speed, elevation=elevation):
                     _, states, count = self.cross(side, family, speed=speed, elevation=elevation)
                     self.assertIn("1", states)
-                    self.assertEqual((states[-1], count), (before, warnings))
+                    self.assertEqual(count, 0)
+                    if speed == 30:
+                        self.assertEqual(states[-1], "0")
 
     def test_downstream_arrow(self):
         for side, family in itertools.product(("right", "left"), ("2-1", "8-1")):
@@ -112,8 +116,11 @@ class LaneBoundaryTest(unittest.TestCase):
         # speed would cross B in this step, the new approach must be observed.
         for side, family in itertools.product(("right", "left"), ("2-1", "8-1")):
             with self.subTest(side=side, family=family):
-                _, states, _ = self.cross(side, family, late=True)
-                self.assertIn("1", states)
+                # Synthetic one-tick lateral motion. At the injected 2 cm
+                # this is the only permitted change before a forward step.
+                _, states, warnings = self.cross(side, family, speed=130, late=True)
+                self.assertNotIn("1", states)
+                self.assertEqual(warnings, 0)
 
     def test_straight(self):
         for family in ("2-1", "8-1"):

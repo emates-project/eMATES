@@ -188,6 +188,16 @@ class LaneHorizon(unittest.TestCase):
                 self.mandatory_turn(20, family, impossible=True)
                 self.mandatory_turn(20, family, impossible=True, strict=True)
 
+    def test_default_mandatory_turn(self):
+        for side, family, span in itertools.product(("right", "left"), ("2-1", "8-1"),
+                                                   (20, 30, 58)):
+            with self.subTest(side=side, family=family, span=span):
+                self.mandatory_turn(span, family, dynamic=False, side=side)
+        for family in ("2-1", "8-1"):
+            with self.subTest(family=family):
+                self.mandatory_turn(20, family, dynamic=False, through=True)
+                self.mandatory_turn(20, family, dynamic=False, impossible=True)
+
     def test_short_approach_before_straight_connector(self):
         # At 1 both incoming lanes feed the same side of 1 -> 6. Junction
         # 6 preserves that lane. A legal change on 6 -> 2 still reaches 4.

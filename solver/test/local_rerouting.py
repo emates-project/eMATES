@@ -22,7 +22,9 @@ class LocalReroutingTest(unittest.TestCase):
             # The first 400 m approach has no junction within the 22 s sample.
             # The turn case needs a lane change on the second section.
             goal = 4 if changing else 3
-            prepare_branch(root, 58)
+            # Allow the slow shift to start before the 31 s periodic tick
+            # without triggering mandatory approach braking on a short link.
+            prepare_branch(root, 120 if changing else 58)
             (root / "init.txt").write_text("NUM_THREAD=1\nTHRESHOLD_VEHICLE_LANESHIFT=10\n")
             if family == "8-1":
                 (root / "csList.txt").write_text("")

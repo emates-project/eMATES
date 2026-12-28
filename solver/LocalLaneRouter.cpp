@@ -389,7 +389,7 @@ void LocalLaneRouter::localReroute(
     {
         decideTargetLane(section, lane, distance);
     }
-    if (nextIntersection && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    if (nextIntersection)
     {
         _prepareMandatoryTurn(section, frontIntersection, nextIntersection);
     }
