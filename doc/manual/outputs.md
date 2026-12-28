@@ -216,6 +216,10 @@ Events are flushed per vehicle. Sort by `time_ms` for chronology across vehicles
 
 A candidate log can report `no_route` for a station already passed on a final road without a return path. The trip can still end with `battery_infeasible` based on the direct and current route checks.
 
+単一接続の終点への最終単路では、未訪問の急速CSにも同じ区別が適用されます。予定経路からの逸脱後は実際の流出先での判定と不足区間を参照してください。[判定条件](charging-routing.md)を参照してください。
+
+The distinction also applies to unvisited fast stations on the last section to a single-connection destination. After a missed turn, use the diagnosis and deficient section from the actual exit. See [decision criteria](charging-routing.md).
+
 通常モードで[予測電力量の不足だけで走行を打ち切ったEV](charging-routing.md)は、`routing_failed`（`actual_exit` は空欄）とイベント `routing_stopped`（`battery_infeasible`、探索上限で判定未完了の場合は `search_incomplete`）を各1回記録する。`vehicleTrip.txt` は8列で、4列目は `******`、5列目は打ち切りまでの経過時間 [ms]。観測が無効でも、該当車があれば終了時の標準エラーに `WARNING: isolated charging plan failures: N` と台数を表示する。計算が正常終了してもこの台数を確認する。
 
 In normal mode an EV removed [solely for a predicted energy shortfall](charging-routing.md) has one `routing_failed` outcome (blank `actual_exit`) and one `routing_stopped` event (`battery_infeasible`, or `search_incomplete` when the search limit leaves reachability unresolved). Its eight-field trip row has `******` in field 4 and elapsed time to removal [ms] in field 5. Check stderr even on success. If any such trips occurred, the final warning reports `WARNING: isolated charging plan failures: N` even with observations disabled.

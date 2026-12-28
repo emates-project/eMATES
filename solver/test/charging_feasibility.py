@@ -438,6 +438,120 @@ class ChargingFeasibilityTest(ChargingCase):
         self.assertEqual(count(warm, (1, 2, 3, 10)), 2)
 
 
+class ChargingFailureIsolationTest(ChargingCase):
+    def check_pair(self, case, duration, goal, *, seed=1, strict=False, forbidden=False):
+        # A genuine restriction or a strict run must stop both vehicles.
+        if strict or forbidden:
+            proc = self.simulate_case(case, duration, seed=seed)
+            log = proc.stdout
+            self.assertEqual(proc.returncode, 1, log[-2000:])
+            self.assertIn("ERROR: strict routing stopped:" if strict else
+                          "ERROR: routing stopped:", log)
+            self.assertNotIn("WARNING: isolated charging plan failures:", log)
+            with (case / "result" / "routeObservations.csv").open() as stream:
+                obs = list(csv.DictReader(stream))
+        else:
+            obs, log = self.check_run(case, duration, seed=seed)
+        ev, car = sorted(obs, key=lambda o: o["vehicle_id"])
+        self.assertEqual((ev["vehicle_type"], car["vehicle_type"][:2]), ("8-1", "2-"))
+        self.assertEqual((ev["final_goal"], car["final_goal"]), (goal, goal))
+        if strict or forbidden:
+            self.assertEqual((ev["status"], car["status"]), ("routing_failed", "interrupted"))
+            self.assertEqual(ev["recorded_ms"], car["recorded_ms"])
+        else:
+            self.assertEqual((car["status"], car["actual_exit"]), ("exited", goal))
+            if ev["status"] == "routing_failed":
+                self.assertLess(int(ev["recorded_ms"]), int(car["recorded_ms"]))
+        return ev, log
+
+    def test_missed_turn(self):
+        # Only the innermost of three lanes can turn towards station 4.
+        # Missing 2 -> 5 adds 4 km and invalidates the old charging route.
+        for spacing, logit, strict, forbidden in (
+                (20, False, False, False), (20, True, False, False),
+                (20, False, True, False), (20, False, False, True),
+                (45, False, False, False)):
+            with self.subTest(spacing=spacing, logit=logit, strict=strict, forbidden=forbidden), \
+                    tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                extra = ("CS_SELECTION_RULE=TOP_K_LOGIT", "CS_LOGIT_K=2",
+                         "CS_LOGIT_TEMPERATURE=43.28") if logit else ()
+                write = prepare_case(case, .5, "FLAG_PROACTIVE_CHARGING=true",
+                                     "EV_ROUTING_RESERVE_SOC=0.19", "RECEIVE_WAITING_INFO_RATE=1",
+                                     "RUN_INFO_INTERVAL_MS=60000",
+                                     f"FLAG_STRICT_ROUTING={str(strict).lower()}", *extra)
+                with (case / "vehicleFamily.txt").open("a") as stream:
+                    stream.write("2-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0\n")
+                write("network", "0,11,1", "1,113311,0,2,9", "9,11,1", "2,331111,1,5,3",
+                      "3,1111,2,8", "8,1111,3,5", "5,111111,2,4,8", "4,1111,5,7",
+                      "7,1111,4,6", "6,11,7")
+                x = spacing
+                write("mapPosition", "0,-400,0,0", "1,0,0,0", f"2,{x},0,0", f"3,{x+2000},0,0",
+                      f"8,{x+2000},-200,0", f"5,{x},-200,0", f"4,{x},-300,0",
+                      f"7,{x},-2700,0", f"6,{x},-2800,0", "9,0,300,0")
+                (case / "intersection").mkdir()
+                write("intersection/000001", "0,105", "200,104", "200,103", "100,1", "101,1", "102,201")
+                write("intersection/000002", "0,201", "1,201", "2,201", "2,101", "100,5",
+                      "100,201", "200,3", "200,4", "200,5", "200,101")
+                write("unsignalizedIntersection", "1", "2", "3", "4", "5", "7", "8")
+                write("csList", "4,1,45,ALLOW,0,0")
+                write("fixedGenerateTable", "1000,0,6,8-1,0", "3000,0,6,2-1,0")
+                write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
+                if forbidden:
+                    write("trafficControlSection", "2,3,-,8-1")
+                ev, log = self.check_pair(case, 800000, "000006", strict=strict, forbidden=forbidden)
+                self.assertIn("selected CS Veh: 000000 CS: 000004", log)
+                if forbidden:
+                    self.assertIn("no feasible charging plan: vehicle=000000 reason=section", log)
+                elif spacing == 45:
+                    self.assertEqual((ev["status"], ev["actual_exit"]), ("exited", "000006"))
+                    self.assertIn("entered CS Veh: 000000", log)
+                else:
+                    self.assertEqual(ev["status"], "routing_failed")
+                    for cs in ("000004", "000006"):
+                        self.assertIn(f"CS {cs} first_path=battery_infeasible "
+                                      "section=000002000003 alternatives=exhausted", log)
+                    if not strict:
+                        self.assertRegex(log, r"WARNING: no feasible charging plan: vehicle=000000 "
+                                         r"reason=battery_infeasible remaining_j=\S+ section=000002000003 ")
+
+    def test_last_section(self):
+        # Seed 131 starts at 20% with a 19% reserve. Once on 1 -> 10,
+        # unvisited station 19 is inaccessible. Only the last 100 m remain.
+        for gap, strict, actions, normal in (
+                (4500, False, False, True), (4550, False, False, True),
+                (4700, False, False, True), (4700, True, False, True),
+                (4700, False, True, True), (4700, False, False, False)):
+            with self.subTest(gap=gap, strict=strict, actions=actions, normal=normal), \
+                    tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, 60, "EV_ROUTING_RESERVE_SOC=0.19",
+                                     "FLAG_OUTPUT_EV_VISITS=true", "RECEIVE_WAITING_INFO_RATE=1",
+                                     "RUN_INFO_INTERVAL_MS=60000",
+                                     f"FLAG_STRICT_ROUTING={str(strict).lower()}",
+                                     f"FLAG_COMPARE_CHARGING_ACTIONS={str(actions).lower()}")
+                write("network", "0,11,1", "1,111111,0,10,19", "10,11,1", "19,1111,1,22", "22,11,19")
+                write("mapPosition", "0,0,0,0", f"1,{gap},0,0", f"19,{gap},100,0",
+                      f"10,{gap+100},0,0", f"22,{gap},200,0")
+                write("unsignalizedIntersection", "1", "19")
+                write("fixedGenerateTable", "1000,0,10,8-1,0", "3000,0,10,2-0,0")
+                write("csList", "19,1,45", "10,1,5" if normal else "")
+                ev, log = self.check_pair(case, 450000, "000010", strict=strict, seed=131)
+                self.assertIn("rejected CS veh 000000 CS 000019 reason=no_route", log)
+                if gap == 4500:
+                    with (case / "result" / "evVisits.csv").open() as stream:
+                        visit, = csv.DictReader(stream)
+                    self.assertEqual((visit["cs_id"], visit["state"]), ("000010", "charging"))
+                    self.assertGreaterEqual(float(visit["entry_soc"]), .19)
+                    self.assertEqual(ev["status"], "unfinished")
+                else:
+                    self.assertEqual(ev["status"], "routing_failed")
+                    self.assertIn("rejected CS veh 000000 CS 000010 reason=battery_infeasible", log)
+                    if not strict:
+                        self.assertRegex(log, r"WARNING: no feasible charging plan: vehicle=000000 "
+                                         r"reason=battery_infeasible remaining_j=\S+ section=000001000010 ")
+
+
 class ChargingAlternativesTest(ChargingCase):
     def test_external_window_at_departure(self):
         # The planned exit fits the first window. With actual service it falls

@@ -619,7 +619,10 @@ if(BUILD_MATES_CALC)
     add_test(NAME charging-feasibility-alternatives
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
               $<TARGET_FILE:advmates-calc> ChargingAlternativesTest)
-    set_tests_properties(charging-feasibility charging-feasibility-alternatives
+    add_test(NAME charging-failure-isolation
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/charging_feasibility.py"
+              $<TARGET_FILE:advmates-calc> ChargingFailureIsolationTest)
+    set_tests_properties(charging-feasibility charging-feasibility-alternatives charging-failure-isolation
       PROPERTIES LABELS "short;charging;energy" TIMEOUT 240)
     add_solver_scenario(routing-ranks)
     add_test(NAME station-access
