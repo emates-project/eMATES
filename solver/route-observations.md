@@ -78,3 +78,14 @@ In normal mode, when [predicted energy shortage is the only cause](../doc/manual
 同じ交差点への進入中に同じ緩和候補を連続して選んでも1回とする。実進入は、実際の方向と車種に対して転向と流出単路の規制を調べ、両方禁止でも1回とする。探索確率は通行規制に含めない。違反車両数は `prohibited_entries > 0` の車両行を数える。警告行数や候補の選択回数とは異なる。
 
 Consecutive selections of the same relaxed candidate on one approach count once. Each actual entry is checked against turn and outgoing section restrictions for that vehicle type. A movement prohibited by both counts once. Routing probabilities are excluded. Count vehicle rows with `prohibited_entries > 0` to measure affected vehicles. Warning lines and candidate choices measure different things.
+
+## 車線変更と再通過 / Lane shifts and repeated links
+
+`FLAG_TRACE_LANE_LOOKAHEAD=true` で、退出時または計算終了時に標準出力へ以下の行を追加する。既定は無効。CSV の設定とは独立で、車両 ID と通過順 `order` で照合する。
+
+Set `FLAG_TRACE_LANE_LOOKAHEAD=true` to emit these lines on removal or shutdown. This trace defaults to off and is independent of CSV output. Join records by vehicle ID and passage `order`.
+
+- `lane_opportunity` は同じ進路・車線への連続した要求をまとめる。車間待ち `gap_waits`、残距離不足 `deferred`、隣接車線の利用不可 `unavailable` を区別する。必須変更が始まらず、充電計画を保ったまま予定と違う方向に流出すると `missed=1`。開始後の中断は `state=aborted`。流出直後の再探索は `recovery` に記録する。
+- `lane_opportunity` groups repeated requests for the same movement. It counts gap waits, insufficient room and unavailable adjacent lanes separately. A required shift that never started and led to a different exit under the same charging plan sets `missed=1`. An interrupted shift has `state=aborted`. See `recovery` for the immediate rerouting result.
+- `lane_traversal` は `from` → `via` の流入ごとに記録する。`actual` は次の流出先、`exit` は最終退出先で、未確認は `-`。同方向の前回流入からの経過時間 `return_ms` は感知器通過間隔と異なる場合がある。`context` は充電訪問、経由地の進行、前回の必須変更未開始などの観測情報で、因果関係を確定しない。
+- `lane_traversal` records each entry onto `from` → `via`. The next movement is `actual` and the final exit is `exit`. Unknown values use `-`. Elapsed time since the previous same-direction entry (`return_ms`) can differ from detector intervals. Repeat `context` reports observed charging visits, waypoint progress or a preceding missed shift without assigning causality.

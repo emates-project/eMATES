@@ -10,6 +10,7 @@
 #include "../FileManager.hpp"
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
+#include "../LaneTraversalTrace.hpp"
 #include "../ObjectManager.hpp"
 #include "../RoadMap.hpp"
 #include "../RouterManager.hpp"
@@ -23,6 +24,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <sstream>
 #include <vector>
 
 using namespace std;
@@ -201,6 +203,14 @@ void VehicleTripWriter::prepareRouteObservations()
 void VehicleTripWriter::writeRouteObservation(
     Vehicle* vehicle, const Intersection* exitNode)
 {
+    if (const auto* trace = vehicle->laneTrace())
+    {
+        ostringstream out;
+        trace->write(out, vehicle->id(), nodeId(vehicle->globalRoute()->goal()),
+                     exitNode ? exitNode->id() : "-");
+#pragma omp critical(out_critical)
+        cout << out.str();
+    }
     // 退出時または計算終了時に1回だけ、経路観測の設定と独立に記録する。
     // Record once on removal or at shutdown, independently of route observations.
     if (exitNode && AppMates::getGVManager().getFlag("FLAG_USE_EV_EXTERNAL_CS"))

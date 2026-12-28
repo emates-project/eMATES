@@ -19,6 +19,7 @@
 #include "VehicleDecision.hpp"
 #include "VehicleLocation.hpp"
 #include "VehicleScene.hpp"
+#include "LaneTraversalTrace.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -66,6 +67,7 @@ void VehicleLaneChangeActor::_startLaneChange()
     if (!nextLane || !(_behavior->distanceTo() >= 0
                        && _behavior->distanceTo() < nextLane->length()))
     {
+        if (auto* trace = _vehicle->laneTrace()) trace->change("unavailable");
         _decision->setIsLaneChangeExecutable(false);
         return;
     }
@@ -185,6 +187,7 @@ void VehicleLaneChangeActor::_traceLaneChange(const char* event) const
     {
         return;
     }
+    if (auto* trace = _vehicle->laneTrace()) trace->change(event);
     ostringstream out;
     out << "lane_shift event=" << event << " vehicle=" << _vehicle->id()
         << " section=" << _location->section()->id()

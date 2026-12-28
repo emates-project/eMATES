@@ -358,7 +358,7 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 
 従来の50 m判定は既定モードで使います。動的方式では目的地・充電先、入口が1車線の区間、規制、経路の循環などで先読みを打ち切ります。単路ごとに逆探索の取り出しは最大512回です。予算超過や適切な入口がない場合は直近の合法な進路を優先します。車間待ちは校正用の仮定です。実行時の車間条件は変わりません。
 
-`FLAG_TRACE_LANE_LOOKAHEAD=true` で動的方式の `lane_lookahead` に下流の単路・深さ・必要回数・距離・判定理由を記録します。距離は最も余裕が小さい入口での見積もりです。両方式の `lane_shift` には開始・完了・中断、車線、単路上の位置 [m] と時刻 [ms] を記録します。出力が多いため短い比較に使ってください。
+`FLAG_TRACE_LANE_LOOKAHEAD=true` で動的方式の `lane_lookahead` に下流の単路・深さ・必要回数・距離・判定理由を記録します。距離は最も余裕が小さい入口での見積もりです。両方式の `lane_shift` には開始・完了・中断、車線、単路上の位置 [m] と時刻 [ms] を記録します。退出時または計算終了時には、[車線変更の要求と区間の再通過](../../solver/route-observations.md)を `lane_opportunity` と `lane_traversal` に出力します。出力が多いため短い比較に使ってください。
 
 With `FLAG_DYNAMIC_LANE_LOOKAHEAD=true`, regular vehicles and EVs inspect up to eight downstream sections. Each move requires an estimated entry speed limit [m/s] × (lane width [m] / lateral speed [m/s] + reaction [s] + assumed gap wait [s]). This uses the limit even at rest. At 60 km/h with 3.5 m lanes and other defaults the estimate is 66.7 m. Overlap and the rear of a slow or braking queue limit usable space. The planner can prepare upstream while actual moves still require safe gaps.
 
@@ -372,7 +372,7 @@ Once a gap is safe, both planners recheck the remaining distance on both lanes. 
 
 The default legacy planner keeps its 50 m threshold. Dynamic lookahead stops at destinations, charging stops, single entries, restrictions and repeated sections. If the reverse search exceeds 512 queue pops per section or no suitable entry exists, the immediate legal movement takes precedence. The gap wait is a planning assumption, separate from gap acceptance.
 
-For short diagnostics enable `FLAG_TRACE_LANE_LOOKAHEAD=true`. Dynamic `lane_lookahead` records include section, depth, required moves, estimated distances for the tightest entry and reason. Both modes emit `lane_shift` records with start, finish or abort, lane, distance [m] and time [ms].
+For short diagnostics enable `FLAG_TRACE_LANE_LOOKAHEAD=true`. Dynamic `lane_lookahead` records include section, depth, required moves, estimated distances for the tightest entry and reason. Both modes emit `lane_shift` records with start, finish or abort, lane, distance [m] and time [ms]. See [lane change requests and repeated links](../../solver/route-observations.md) for `lane_opportunity` and `lane_traversal` records emitted on exit or shutdown.
 
 ## 道路と速度 / Roads and speeds
 

@@ -598,6 +598,7 @@ void VehicleActor::_finishIntersectionExit()
 
     _location->setPrevLane(_location->lane());
     _location->setLane(_location->nextLane());
+    if (_vehicle->laneTrace()) _vehicle->traceSectionEntry();
 
     // postact() 内で localReroute する
     // localReroute in postact()

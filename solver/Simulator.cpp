@@ -841,7 +841,7 @@ void Simulator::writeResultAtExit() const
              << _roadMap->isolatedTripCount() << endl;
     }
     if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS") || gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY")
-        || gv.getFlag("FLAG_OUTPUT_EV_VISITS"))
+        || gv.getFlag("FLAG_OUTPUT_EV_VISITS") || gv.getFlag("FLAG_TRACE_LANE_LOOKAHEAD"))
     {
         for (auto* vehicle : AppMates::getObjectManager().vehicles())
         {
