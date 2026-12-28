@@ -29,6 +29,7 @@
 #include <AmuLineSegment.hpp>
 #include <AmuPoint.hpp>
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <string>
 
@@ -1015,7 +1016,7 @@ protected:
      * @~japanese 境界方向間の相対方向テーブル
      * @~english  Relative direction table between border directions
      */
-    RelativeDirectionTable* _rdTable;
+    std::unique_ptr<RelativeDirectionTable> _rdTable;
 
     /**
      * @~japanese 隣接交差点
@@ -1181,7 +1182,9 @@ public:
 
     void setRDTable(RelativeDirectionTable* rdTable)
     {
-        _rdTable = rdTable;
+        // 方向表は交差点が所有する。同じ表の再設定では解放しない。
+        // Take ownership once, including when a builder passes the same table twice.
+        if (rdTable != _rdTable.get()) _rdTable.reset(rdTable);
     }
 
     Signal* signal() const
