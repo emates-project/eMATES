@@ -36,6 +36,7 @@ List each node's neighbors counterclockwise. Concatenate one inbound and one out
 In `sectionStruct.txt`, left and right are viewed from the lower node ID toward the higher ID. OD endpoints and stations ignore per-node files. For other junctions, use these optional blocks in order.
 
 1. 流入方向を行、流出方向を列とする N 行 N 列の方向表。 / An N × N matrix with incoming rows and outgoing columns. Use `s` 直進 / straight, `l` 左折 / left, `r` 右折 / right, `t` 転回 / U-turn on the diagonal.
+   大文字と小文字を区別しません。未知の記号、対角成分の転回以外の値、行数不足、各行の列数の過不足は入力エラーです。 / Symbols are case-insensitive. Unknown symbols, non-U-turn diagonal entries, missing rows and rows of the wrong width are input errors.
 2. 交差点中央部の全車線について `inConnector,outConnector`。番号は方向番号 × 100 ＋ 各境界内の番号です。 / Supply one pair of local connector IDs for every lane in the center of the junction. Each ID equals direction index × 100 + index on that border.
 3. `vertex` の行に続けて交差点中心からの相対座標 `x,y,z` を2N行。 / A line containing `vertex`, then 2N rows of `x,y,z` offsets from the junction center.
 

@@ -57,8 +57,7 @@ bool IntersectionBuilder::_readLaneConnectionFromFile(ifstream* fin)
 
         // 相対方向テーブルの指定であれば読み飛ばす
         // Skip if relative direction table specification
-        if (tokens[0] == "s" || tokens[0] == "t" || tokens[0] == "l"
-            || tokens[0] == "r")
+        if (_stoRD(tokens[0]) != RD::NONE)
         {
             continue;
         }
