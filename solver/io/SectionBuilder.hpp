@@ -16,6 +16,7 @@
 #ifdef INCLUDE_TRAMS
 #include "../tram/SectionBuilderTramExt.hpp"
 #endif //INCLUDE_TRAMS
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -172,15 +173,16 @@ private:
      * @~japanese
      * 内部コネクタを追加して分岐するレーンを作成する
      *
-     * 分岐の方向を @p direction で指定する．
+     * 共通の分岐点から分岐する方向を @p directions で指定する．
      * 
      * @~english
      * Add internal connectors to create branching lanes
      *
-     * Specify branch direction by @p direction.
+     * Specify the directions from the same split by @p directions.
      */
     void _generateBranchedLane(
-        int dir, int n, int offset, LanePosition::Type direction);
+        int dir, int n, int offset,
+        std::initializer_list<LanePosition::Type> directions);
 
     /**
      * @~japanese

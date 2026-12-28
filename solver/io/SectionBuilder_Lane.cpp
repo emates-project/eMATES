@@ -65,12 +65,12 @@ bool SectionBuilder::_generateLanes()
              *   ID number is applicable.
              */
 #ifdef RIGHT_HAND_TRAFFIC
-            _generateBranchedLane(i, 0, 1, LP::Left);
+            _generateBranchedLane(i, 0, 1, {LP::Left});
             _generateSimpleLanes(i, 1, _section->numIn(i), 1);
 #else
             _generateSimpleLanes(i, 0, _section->numIn(i) - 1, 0);
             _generateBranchedLane(
-                i, _section->numIn(i) - 1, 0, LP::Right);
+                i, _section->numIn(i) - 1, 0, {LP::Right});
 #endif
         }
         else if (
@@ -86,10 +86,17 @@ bool SectionBuilder::_generateLanes()
              *   internal connectors.
              * - Same process for left-hand and right-hand traffic.
              */
-            _generateBranchedLane(i, 0, 1, LP::Left);
+            // 1→3では最内・最外が同じレーンなので左右を同時に分岐する．
+            // For 1 to 3, both sides branch from the same through lane.
+            if (_section->numIn(i) == 1)
+            {
+                _generateBranchedLane(i, 0, 1, {LP::Left, LP::Right});
+                continue;
+            }
+            _generateBranchedLane(i, 0, 1, {LP::Left});
             _generateSimpleLanes(i, 1, _section->numIn(i) - 1, 1);
             _generateBranchedLane(
-                i, _section->numIn(i) - 1, 1, LP::Right);
+                i, _section->numIn(i) - 1, 1, {LP::Right});
         }
         else
         {
@@ -141,11 +148,10 @@ void SectionBuilder::_generateSimpleLanes(
 
 //======================================================================
 void SectionBuilder::_generateBranchedLane(
-    int dir, int n, int offset, LP::Type direction)
+    int dir, int n, int offset, initializer_list<LP::Type> directions)
 {
     int sum        = _section->numIn(dir) + _section->numOut(dir);
     int dirAnother = (dir + 1) % 2;
-    int branchDir  = direction == LP::Left ? -1 : 1;
 
     Intersection* interBegin = _section->intersection(dir);
     Intersection* interEnd   = _section->intersection(dirAnother);
@@ -157,95 +163,45 @@ void SectionBuilder::_generateBranchedLane(
     int idIntBegin = dir * 100 + sum - 1 - n;
     int idIntEnd1  = dirAnother * 100 + n + offset;
 
-    /*
-     * 分岐したレーンの終点ID
-     *   左に分岐なら1小さく，右に分岐なら1大きくなる
-     *
-     * End point ID number of the branched lane
-     *   Decrease by 1 if branching to the left, increase by 1
-     *   if branching to the right
-     */
-    int idIntEnd2 = dirAnother * 100 + n + offset + branchDir;
-
     const Connector* pointBegin = borderBegin->connector(sum - 1 - n);
     const Connector* pointEnd1  = borderEnd->connector(n + offset);
-    const Connector* pointEnd2
-        = borderEnd->connector(n + offset + branchDir);
-    assert(pointBegin && pointEnd1 && pointEnd2);
+    assert(pointBegin && pointEnd1);
 
-    // 分岐点から流出点までの距離
-    // Distance from branch point to outflow point
+    const double length = pointBegin->point().distance(pointEnd1->point());
     double distanceM = _branchLaneLength[dirAnother];
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    /*
-     * 単路部の長さと対向車線の分岐の有無によって場合分けする
-     *
-     * Differentiate depending on the section length and whether or not
-     * the opposite lane branches.
-     */
-    double length = pointBegin->point().distance(pointEnd1->point());
-    bool   isAnotherBranched
-        = (_section->numOut(dir) > _section->numIn(dirAnother));
-
-    if (length < distanceM && !isAnotherBranched)
+    if (_section->numOut(dir) > _section->numIn(dirAnother))
     {
-        /*
-         * [1] 短い単路部，対向分岐なし
-         *       始点から分岐
-         *
-         * [1] Short section, no opposite branch:
-         *       Branch from start point
-         */
-        int idInt1 = idIntBegin * 10000 + idIntEnd1;
-        _generateLane(idInt1, pointBegin, pointEnd1);
-        int idInt2 = idIntBegin * 10000 + idIntEnd2;
-#ifdef POLYLINE_BRANCH_LANE
-        _generatePolylineBranchLane(
-            idInt2, pointBegin, pointEnd2, pointEnd1);
-#else //POLYLINE_BRANCH_LANE not defined
-        _generateLane(idInt2, pointBegin, pointEnd2);
-#endif
-        return;
-    }
-
-    if (isAnotherBranched)
-    {
-        /*
-         * [2] 短い単路部，対向分岐あり
-         *       中点から分岐
-         *
-         * [2] Short section, opposite branch exists:
-         *       Branch from midpoint
-         *
-         * [4] 長い単路部，対向分岐あり
-         *       中点より下流で分岐
-         *
-         * [4] Long section, opposite branch exists:
-         *       Branch downstream from midpoint 
-         */
+        // 対向側も分岐する場合は中点以降で分岐する．
+        // With opposing branches the split must be at or past halfway.
         distanceM = min(distanceM, length / 2);
     }
-    /*
-     * [3] 長い単路部，対向分岐なし
-     *       指定した距離で分岐
-     *
-     * [3] Long section, no opposite branch:
-     *       Branch at given distance
-     */
-    int              idIntM;
-    const Connector* pointM = _createInternalConnector(
-        pointBegin->point(), pointEnd1->point(), distanceM, &idIntM);
-    int idInt0 = idIntBegin * 10000 + idIntM;
-    _generateLane(idInt0, pointBegin, pointM);
-    int idInt1 = idIntM * 10000 + idIntEnd1;
-    _generateLane(idInt1, pointM, pointEnd1);
-    int idInt2 = idIntM * 10000 + idIntEnd2;
+
+    // 端点と重なる分岐点は設けず，短い単路部と同様に始点から分岐する．
+    // As on a short section, split at the start if either segment would
+    // vanish within the coordinate tolerance (metres).
+    constexpr double toleranceM = 1e-6;
+    const Connector* split = pointBegin;
+    int splitId = idIntBegin;
+    if (distanceM > toleranceM && length - distanceM > toleranceM)
+    {
+        split = _createInternalConnector(
+            pointBegin->point(), pointEnd1->point(), distanceM, &splitId);
+        _generateLane(idIntBegin * 10000 + splitId, pointBegin, split);
+    }
+
+    _generateLane(splitId * 10000 + idIntEnd1, split, pointEnd1);
+    for (auto direction : directions)
+    {
+        int index = n + offset + (direction == LP::Left ? -1 : 1);
+        const Connector* end = borderEnd->connector(index);
+        assert(end);
+        int id = splitId * 10000 + dirAnother * 100 + index;
 #ifdef POLYLINE_BRANCH_LANE
-    _generatePolylineBranchLane(idInt2, pointM, pointEnd2, pointEnd1);
-#else //POLYLINE_BRANCH_LANE not defined
-    _generateLane(idInt2, pointM, pointEnd2);
+        _generatePolylineBranchLane(id, split, end, pointEnd1);
+#else
+        _generateLane(id, split, end);
 #endif
+    }
 }
 
 //======================================================================
