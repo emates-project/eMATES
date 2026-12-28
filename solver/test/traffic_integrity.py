@@ -121,6 +121,8 @@ class TrafficIntegrity(unittest.TestCase):
                 rows, exits, passages, _ = result
                 self.assertEqual(result[1:], fork_case(65, family, False)[1:])
                 self.assertTrue(any(r["front"] for r in rows))
+                self.assertTrue(any(float(r["speed"]) == 0 for r in rows))
+                self.assertTrue(any(float(r["speed"]) > 1 for r in rows))
                 self.assertEqual([r["actual_exit"] for r in exits], ["000004"] * 2)
                 self.assertEqual(len(passages), 4)
                 check_motion(rows)

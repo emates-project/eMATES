@@ -58,6 +58,12 @@ public:
      */
     virtual void determine();
 
+    // 実前車との非正車間の検出回数 / Real nonpositive gap observations.
+    unsigned long nonpositiveGaps() const
+    {
+        return _nonpositiveGaps;
+    }
+
 protected:
     /**
      * @~japanese VirtualLeader をもとに加速度を決定する
@@ -114,6 +120,7 @@ protected:
      * @~english  Owner
      */
     Vehicle* _vehicle;
+    unsigned long _nonpositiveGaps = 0;
 
     //==================================================================
     /**

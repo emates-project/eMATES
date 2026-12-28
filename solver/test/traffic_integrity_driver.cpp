@@ -7,11 +7,51 @@
 #include "../Simulator.hpp"
 #include "../TimeManager.hpp"
 #include "../Vehicle.hpp"
+#include "../VehicleDeterminer.hpp"
+#include "../VehicleLaneChangeDeterminer.hpp"
 #include "../VirtualLeader.hpp"
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
+
+// Probe the actual car's parameters without modifying its state. Keep
+// contact cases reproducible even when traffic no longer produces them.
+static bool checkFollowing(const Vehicle* car, const Vehicle* other)
+{
+    const auto* d = car->determiner();
+    const auto* body = car->body();
+    const double brake = body->maxDeceleration();
+    const double h = car->scene()->desiredHeadway();
+    const double v = car->velocity();
+    for (double dv : {0., v})
+    {
+        const double s = d->calcSafetyDistance(v, dv, h);
+        for (double gap : {-4., 0., 1e-300, 1e-8, 30.})
+        {
+            const double actual = d->calcAcceleration(gap, dv, h);
+            const double predicted = d->calcAcceleration(gap, s);
+            if (!std::isfinite(actual) || !std::isfinite(predicted)
+                || actual < brake || actual > body->maxAcceleration()
+                || (gap <= 0 && (actual != brake || predicted != brake)))
+                return false;
+            if (gap == 30.)
+            {
+                const double free = 1 - std::pow(v / car->scene()->vMax(), 4);
+                const double ratio = std::pow(s / gap, 2);
+                if (std::abs(actual - std::max(brake,
+                        body->maxAcceleration() * std::min(free, 1 - ratio))) > 1e-15
+                    || std::abs(predicted - body->maxAcceleration() * (free - ratio)) > 1e-15)
+                    return false;
+            }
+        }
+    }
+    const auto* lc = other->laneChangeDeterminer();
+    return !lc->isGapAcceptable(0, other, car)
+        && !lc->isGapAcceptable(-4, other, car)
+        && (v > 0 || lc->isGapAcceptable(3, other, car));
+}
 
 class TrafficDriver : public AppCalc
 {
@@ -27,11 +67,19 @@ public:
         while (clock.time() + clock.unit() < end)
         {
             if (!_simulator->run(clock.time() + clock.unit())) return 2;
-            for (const auto* car : getObjectManager().vehicles())
+            const auto& cars = getObjectManager().vehicles();
+            for (const auto* car : cars)
             {
                 const auto* loc = car->location();
                 const auto* lane = loc->lane();
                 if (!loc->section() || !lane) continue;
+                if (cars.size() == 2 && car->scene()->vMax() > 0
+                    && !checkFollowing(car, car == cars[0] ? cars[1] : cars[0]))
+                {
+                    std::cerr << "following check failed at " << clock.time()
+                              << " ms for " << car->id() << std::endl;
+                    return 2;
+                }
                 out << clock.time() << ',' << car->id() << ',' << loc->section()->id()
                     << ',' << lane->id() << ',' << loc->distance() << ','
                     << car->bodyLength() << ',' << lane->length() - loc->distance()
