@@ -32,6 +32,18 @@ using namespace std;
 using namespace amu::geometry;
 using namespace amu::string_operator;
 
+namespace
+{
+bool isLaneConnection(const vector<string>& tokens)
+{
+    const auto isId = [](const string& value) {
+        return !value.empty()
+               && value.find_first_not_of("0123456789") == string::npos;
+    };
+    return tokens.size() == 2 && isId(tokens[0]) && isId(tokens[1]);
+}
+}
+
 //==============================================================================
 IntersectionBuilder::IntersectionBuilder(RoadMapBuilder* roadMapBuilder)
     : LaneBundleBuilder(roadMapBuilder)
@@ -122,8 +134,12 @@ bool IntersectionBuilder::setInternalInfo(ifstream* fin)
     if (fin && _includesRDTable(fin))
     {
         _rdTable = _buildRDTableFromFile(fin);
+        if (!_rdTable)
+        {
+            return false;
+        }
     }
-    if (!_rdTable)
+    else
     {
         _rdTable = _buildDefaultRDTable();
     }
@@ -202,36 +218,23 @@ bool IntersectionBuilder::_includesRDTable(ifstream* fin)
      * directions, lane connections, and roadway vertexes. One of them
      * may be omitted, but the order must not be changed.
      */
-    bool result = false;
-
-    // 読み込み前の位置を保存する
-    // Save position before loading
-    skipEmptyLine(fin);
     ifstream::pos_type pos = fin->tellg();
-
-    string line;
-    getline(*fin, line);
-    vector<string> tokens;
-    getTokens(&tokens, line, ',');
-    transform(tokens[0].begin(), tokens[0].end(), tokens[0].begin(), ::tolower);
-
-    /*
-     * 相対方向テーブルが指定されているのであれば，1カラム目が
-     * {s,t,l,r} のいずれか
-     *
-     * If a relative direction table is given, the first column is
-     * either {s,t,l,r}.
-     */
-    if (tokens[0] == "s" || tokens[0] == "t" || tokens[0] == "l"
-        || tokens[0] == "r")
-    {
-        result = true;
-    }
-
-    // 読み込み前の位置に戻す
-    // Restore position before loading
+    string             line;
+    vector<string>     tokens;
+    const bool         hasRow = getTokens(fin, &line, &tokens, ',');
+    fin->clear();
     fin->seekg(pos);
-    return result;
+
+    // 先頭セルの誤記も検出するため、後続のブロックだけを除外する。
+    // Exclude only the later blocks so an invalid first cell is diagnosed.
+    if (!hasRow || isLaneConnection(tokens))
+    {
+        return false;
+    }
+    transform(
+        tokens[0].begin(), tokens[0].end(), tokens[0].begin(),
+        [](unsigned char c) { return std::tolower(c); });
+    return tokens.size() != 1 || tokens[0] != "vertex";
 }
 
 //==============================================================================
@@ -256,8 +259,7 @@ bool IntersectionBuilder::_includesLaneConnection(ifstream* fin)
 
         // 相対方向テーブルの指定は読み飛ばす
         // Skip if relative direction table specification
-        if (tokens[0] == "s" || tokens[0] == "t" || tokens[0] == "l"
-            || tokens[0] == "r")
+        if (_stoRD(tokens[0]) != RD::NONE)
         {
             continue;
         }
@@ -280,10 +282,7 @@ bool IntersectionBuilder::_includesLaneConnection(ifstream* fin)
          * If it consists of 2 columns and only the numbers in each
          * column, consider it as a lane connection specification.
          */
-        else if (
-            tokens.size() == 2
-            && all_of(tokens[0].cbegin(), tokens[0].cend(), ::isdigit)
-            && all_of(tokens[1].cbegin(), tokens[1].cend(), ::isdigit))
+        else if (isLaneConnection(tokens))
         {
             result = true;
             break;

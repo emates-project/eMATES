@@ -10,20 +10,22 @@
 #include <AmuStringOperator.hpp>
 #include <AmuVector.hpp>
 #include <cassert>
+#include <cctype>
 #include <cfloat>
 #include <iostream>
+#include <memory>
 
 using namespace std;
 using namespace amu::math;
-using amu::string_operator::getAdjustString;
 using amu::string_operator::getTokens;
 
 //======================================================================
 RelativeDirectionTable* IntersectionBuilder::_buildRDTableFromFile(
     ifstream* fin)
 {
-    vector<vector<string> > vecRD;
-    unsigned int            numNext = _inter->numNexts();
+    const unsigned int numNext = _inter->numNexts();
+    unique_ptr<RelativeDirectionTableCustom> table(
+        new RelativeDirectionTableCustom(numNext));
 
     // 読み込み前の位置を保存する
     // Save position before loading
@@ -33,57 +35,36 @@ RelativeDirectionTable* IntersectionBuilder::_buildRDTableFromFile(
     {
         string         line;
         vector<string> tokens;
-        if (!getTokens(fin, &line, &tokens, ','))
+        if (!getTokens(fin, &line, &tokens, ',') || tokens.size() != numNext)
         {
-            break;
+            cerr << "ERROR: file(" << _inter->id()
+                 << ".txt), relative direction row " << i + 1
+                 << " requires " << numNext << " values, got "
+                 << tokens.size() << "." << endl;
+            return nullptr;
         }
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 不正な行の処理
-        // Invalid line handling
-        if (tokens.size() != numNext)
-        {
-            cerr << "ERROR: file(" << _inter->id() << ".txt), " << i + 1
-                 << "th border must contain " << numNext
-                 << " values for relative directions." << endl;
-            exit(EXIT_FAILURE);
-        }
-
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 正常な行の処理
-        // Valid line handling
-        vector<string> tmpvec;
-        for (unsigned int j = 0; j < tokens.size(); j++)
-        {
-            assert(
-                tokens[j] == "s" || tokens[j] == "t" || tokens[j] == "l"
-                || tokens[j] == "r");
-            if (i == j)
-            {
-                assert(tokens[j] == "t");
-            }
-            tmpvec.push_back(tokens[j]);
-        }
-        vecRD.push_back(tmpvec);
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 相対方向テーブルの生成と値の代入
-    // Generate relative direction table and assign values
-    RelativeDirectionTableCustom* tmpRDTable
-        = new RelativeDirectionTableCustom(numNext);
-    for (unsigned int i = 0; i < numNext; i++)
-    {
         for (unsigned int j = 0; j < numNext; j++)
         {
-            tmpRDTable->setItem(i, j, _stoRD(vecRD[i][j]));
+            const RD_t direction = _stoRD(tokens[j]);
+            if (direction == RD::NONE || (i == j && direction != RD::BACK))
+            {
+                cerr << "ERROR: file(" << _inter->id()
+                     << ".txt), relative direction row " << i + 1
+                     << ", column " << j + 1 << ": expected "
+                     << (i == j ? "t on diagonal" : "s, t, l or r")
+                     << ", got '" << tokens[j] << "'." << endl;
+                return nullptr;
+            }
+            table->setItem(i, j, direction);
         }
     }
 
     // 読み込み前の位置に戻す
     // Restore position before loading
+    fin->clear();
     fin->seekg(pos);
-    return tmpRDTable;
+    return table.release();
 }
 
 //======================================================================
@@ -181,24 +162,21 @@ RelativeDirectionTable* IntersectionBuilder::_buildDefaultRDTable()
 //======================================================================
 RD_t IntersectionBuilder::_stoRD(const string& str)
 {
-    if (str == "s")
+    if (str.size() != 1)
     {
+        return RD::NONE;
+    }
+    switch (std::tolower(static_cast<unsigned char>(str[0])))
+    {
+    case 's':
         return RD::STRAIGHT;
-    }
-    else if (str == "t")
-    {
+    case 't':
         return RD::BACK;
-    }
-    else if (str == "l")
-    {
+    case 'l':
         return RD::LEFT;
-    }
-    else if (str == "r")
-    {
+    case 'r':
         return RD::RIGHT;
-    }
-    else
-    {
+    default:
         return RD::NONE;
     }
 }
