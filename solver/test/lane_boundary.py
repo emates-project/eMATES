@@ -26,10 +26,10 @@ class LaneBoundaryTest(unittest.TestCase):
                     settings.write("FLAG_STRICT_ROUTING=true\n")
                     (case / "trafficControlIntersection.txt").write_text(f"1,2,3,-,{family}\n")
             if elevation:
-                positions = case / "mapPosition.txt"
+                position_file = case / "mapPosition.txt"
                 rows = [s.rsplit(",", 1)[0] + f",{elevation}"
-                        for s in positions.read_text().splitlines()]
-                positions.write_text("\n".join(rows) + "\n")
+                        for s in position_file.read_text().splitlines()]
+                position_file.write_text("\n".join(rows) + "\n")
             if arrow:
                 # The approach to A is straight. The red light at B allows
                 # only the indicated movement until 45 s.
