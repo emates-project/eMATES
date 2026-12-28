@@ -38,11 +38,15 @@ def events(log, tag):
 class LaneHorizon(unittest.TestCase):
     def run_case(self, span=59, *, dynamic=True, speed=60, width=2, first_turn=1,
                  branch=False, family="2-1", goal=4, seed=1, demand=(1000,),
-                 red=False, gap=None, intermediate=False, invalid=False, approach_fork=False):
+                 red=False, gap=None, intermediate=False, invalid=False, approach_fork=False,
+                 approach_y=0):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prepare(root, "right", span, family, 50, goal, False)
             dedicated(root, width, first_turn, branch)
+            if approach_y:
+                positions = root / "mapPosition.txt"
+                positions.write_text(positions.read_text().replace("0,-400,0,0", f"0,-400,{approach_y},0"))
             if approach_fork:
                 (root / "network.txt").write_text(
                     "0,11,1\n1,2122,0,2\n2,221111,1,4,3\n3,11,2\n4,11,2\n")
@@ -58,6 +62,8 @@ class LaneHorizon(unittest.TestCase):
                 (root / "unsignalizedIntersection.txt").write_text("1\n2\n5\n")
             with (root / "init.txt").open("a") as f:
                 f.write(f"SPEED_LIMIT_SECTION={speed}\nFLAG_TRACE_LANE_LOOKAHEAD=true\n")
+                if approach_y:
+                    f.write(f"SPEED_LIMIT_INTERSECTION={speed}\n")
                 if dynamic:
                     f.write("FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n")
                 if gap is not None:
@@ -225,6 +231,29 @@ class LaneHorizon(unittest.TestCase):
                 self.assertEqual(counters[0][0][1], "00019000")
                 self.assertEqual(counters[1][0][1], "90000100" if goal == 3 else "90000101")
                 self.assertEqual(shifts, [])
+
+    def test_side_lane_opens_after_entry(self):
+        # The bend at A puts the entry point just before the first overlap
+        # with the right lane. No new intersection or lane boundary is crossed
+        # when the right lane becomes available. Waiting for a periodic tick
+        # either misses B (100 m) or leaves too little space to shift (115 m).
+        cases = ((100, 6000, True), (115, 6000, True),
+                 (150, 1000, True), (150, 1000, False))
+        for family, case in itertools.product(("2-1", "8-1"), cases):
+            span, release, dynamic = case
+            with self.subTest(family=family, case=case):
+                _, shifts, counters = self.run_case(
+                    span, family=family, speed=80, approach_y=-110,
+                    demand=(release,), dynamic=dynamic)
+                self.assertEqual(counters[1][0][1], "00030100")
+                self.check_shift(shifts, DOWNSTREAM)
+                start = float(shifts[0]["distance_m"])
+                if dynamic:
+                    self.assertGreater(start, 0)
+                    self.assertLess(start, 5)
+                else:
+                    # Legacy mode keeps its periodic reassessment.
+                    self.assertGreater(start, 50)
 
     def test_legacy_boundary(self):
         for span, family, goal in itertools.product((58, 59), ("2-1", "8-1"), (3, 4)):
