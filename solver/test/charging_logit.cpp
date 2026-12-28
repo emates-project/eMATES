@@ -76,5 +76,19 @@ int main()
     const Options none {{Kind::External, "X", maxCost, 0}};
     const int before = calls;
     if (draw(finalists(none, 1), 1, 100, sample) || before != calls) return 13;
+    // Manual calibration example. Re-expressing all costs and T in minutes
+    // preserves the initial odds. A separate direct option changes the share.
+    const Options fast {{Kind::Fast, "A", 600, 0}, {Kind::Fast, "B", 660, 1}};
+    const double t = 60 / std::log(4.);
+    const auto pair = finalists(fast, 2);
+    const auto low = [&](double temp) { return probabilities(pair, 2, temp)[0]; };
+    if (std::abs(low(43.280851) - .8) > 1e-8 || std::abs(low(t) - .8) > 1e-12
+        || !(low(30) > low(t) && low(t) > low(60) && low(60) > low(120))) return 14;
+    if (std::abs(probabilities(top, 2, t / 60)[0] - low(t)) > 1e-12) return 15;
+    auto withDirect = fast;
+    withDirect.push_back({Kind::Direct, "", 600, 2});
+    const auto three = probabilities(finalists(withDirect, 2), 2, t);
+    if (three.size() != 3 || std::abs(three[0] - 4./9) > 1e-12
+        || std::abs(three[1] - 1./9) > 1e-12 || three[0] != three[2]) return 16;
     return 0;
 }

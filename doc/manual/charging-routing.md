@@ -64,6 +64,41 @@ An ineligible EV uses the fallback. It also applies before the first observation
 
 Both settings are checked at startup, even at reception rates of 0 or 1. Empty or unknown names stop the run.
 
+## CS 選択のばらつき / Dispersion in station choice
+
+費用を使う戦略で、実行可能な急速 CS の上位 2 施設を比較する例です。`vehicleRoutingParam.txt` に `0,1,0,0,0,1,0,1` を指定し、`WAITING_SUM_COST` で走行・給電・待ちをそれぞれ秒換算します。次の値を `init.txt` に記入します。
+
+For a cost-based strategy, this example compares the two best feasible fast stations. Use `0,1,0,0,0,1,0,1` in `vehicleRoutingParam.txt` with `WAITING_SUM_COST` to weight driving, charging and waiting equally in seconds. Add the following lines to `init.txt`.
+
+```text
+CS_SELECTION_RULE=TOP_K_LOGIT
+CS_LOGIT_K=2
+CS_LOGIT_TEMPERATURE=43.280851
+```
+
+既定は `ARGMIN` です。`TOP_K_LOGIT` の温度 T は一般化費用と同じ単位で、候補 i の重みは `exp(-(C_i - C_min) / T)` です。温度が高いほど費用差に鈍感になります。全費用を同じ倍率で換算するときは、温度と切替改善幅も同じ倍率にします。円建てで比較するときの温度は円です。
+
+The default rule is `ARGMIN`. For `TOP_K_LOGIT`, the weight of option i is `exp(-(C_i - C_min) / T)`, where T has the same units as generalized cost. Higher T reduces sensitivity to cost differences. If you scale all costs by a constant, scale T and the minimum switch gain by the same factor. In a yen-based comparison T is in yen.
+
+初回判断で選択肢がちょうど 2 つ、費用差が Δ > 0 の場合、安い方の確率 p は `1 / (1 + exp(-Δ/T))` です。目標の p が 0.5 より大きく 1 未満なら `T = Δ / ln(p / (1 - p))` で逆算できます。60 秒差で 80% を想定すると T は約 43.28 秒です。等費用ではどの温度でも 50% ずつです。
+
+For an initial choice between exactly two options with cost gap Δ > 0, the cheaper option has probability `p = 1 / (1 + exp(-Δ/T))`. For a target between 0.5 and 1, use `T = Δ / ln(p / (1 - p))`. At a 60 s gap, a target of 80% gives T ≈ 43.28 s. Equal costs give 50% each at every positive temperature.
+
+| 温度 T / Temperature | 60 秒差で低費用側を選ぶ確率 / Probability at a 60 s gap |
+|---:|---:|
+| 30 | 88.1% |
+| 43.280851 | 80.0% |
+| 60 | 73.1% |
+| 120 | 62.2% |
+
+`K` は急速 CS の枠数です。境界で同額の施設は残り枠を均等に分けます。直行・目的地・域外等の案は別枠なので、K=2 でも選択肢が 3 つ以上になる場合があります。到達不能な候補は抽選されません。目標維持や切替制限がある場合、実入庫の比率は初回確率と異なります。
+
+K limits fast stations. Ties at the cutoff share the remaining slots equally. Direct, destination and external options have separate slots, so K=2 can still yield more than two choices. Unreachable options are excluded. Target retention and switching rules can make admission shares differ from initial probabilities.
+
+実測との比較には、判断時点で利用できた費用と候補集合を使います。まず初回選択で温度を推定し、別の時間帯や OD で選択率、待ち時間の 95 パーセンタイル、目標変更回数、未到達台数を確認します。隣接するシードでは車両別の乱数列が重なることがあります。反復ごとに十分離したシードを記録し、方式間は同じシードで比較してください。
+
+Calibrate T using the choices and costs available at the initial decision. Validate on held-out time periods or OD pairs using choice shares, 95th-percentile waits, target changes and non-arrivals. Adjacent seeds can reuse vehicle-level random streams. Record well-separated seeds for repeated runs and pair the same seeds across methods.
+
 ## ステップごとの電池収支 / Battery balance per step
 
 車両の行動後に `VehicleEV::stepEnergy()` で当該ステップの収支 [J] を取得できます。`Road` は信号停止や入庫までの走行を含み、`netRoadJ()` は確定した電池増分の符号を反転した値です。回生超過時は負になります。`Station` は充電時の交流入力・電池受入・損失、`None` は待機・接続準備などで、どちらも道路の標本には含めません。
