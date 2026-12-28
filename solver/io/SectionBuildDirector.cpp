@@ -200,6 +200,13 @@ bool SectionBuildDirector::_setUpWidthAndPermission(bool readsFile)
 
         // 1番目および2番目のカラムは交差点の識別番号
         // First and second columns are intersection ID numbers
+        if (!RoadMapBuilder::validIntersectionId(tokens[0])
+            || !RoadMapBuilder::validIntersectionId(tokens[1]))
+        {
+            cerr << "WARNING: section struct - invalid endpoint IDs: "
+                 << line << endl;
+            continue;
+        }
         string beginInterId = formatId(tokens[0], NUM_FIGURE_FOR_INTERSECTION);
         string endInterId   = formatId(tokens[1], NUM_FIGURE_FOR_INTERSECTION);
 
@@ -219,7 +226,7 @@ bool SectionBuildDirector::_setUpWidthAndPermission(bool readsFile)
             _roadMapBuilder->sectionBuilder(id));
         if (!builder)
         {
-            cerr << "Error: section struct" << " - section builder[" << id
+            cerr << "WARNING: section struct" << " - section builder[" << id
                  << "] does not exist." << endl;
             continue;
         }

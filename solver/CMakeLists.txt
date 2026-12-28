@@ -482,6 +482,11 @@ if(BUILD_MATES_CALC)
     endfunction()
     add_road_test(intersection-lifetime)
     add_road_test(build-director)
+    add_road_test(network-lookup)
+    add_test(NAME network-references
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/network_references.py"
+              $<TARGET_FILE:advmates-calc> -v)
+    set_tests_properties(network-references PROPERTIES LABELS "short;network" TIMEOUT 90)
 
     add_executable(counter-step-driver ${MATES_CALC_SRCS} test/counter_step_driver.cpp)
     target_link_libraries(counter-step-driver ${LIBMATES} m)
