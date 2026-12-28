@@ -29,6 +29,24 @@ using namespace std;
 using namespace amu::geometry;
 using namespace amu::math;
 
+namespace
+{
+    // EV などの派生車も含め、走査方向で最初の車両を返す。
+    // Include subclasses such as EVs in either traversal direction.
+    template <typename Iterator>
+    const Vehicle* firstVehicle(Iterator it, Iterator end)
+    {
+        for (; it != end; ++it)
+        {
+            if (const auto* car = dynamic_cast<const Vehicle*>(*it))
+            {
+                return car;
+            }
+        }
+        return nullptr;
+    }
+}
+
 //==============================================================================
 Lane::Lane(
     const string& id, const Connector* ptBegin, const Connector* ptEnd,
@@ -189,20 +207,7 @@ const ObjectInLane* Lane::headAgent() const
 //==============================================================================
 const Vehicle* Lane::headVehicle() const
 {
-    const Vehicle* head = nullptr;
-    if (!_agents.empty())
-    {
-        vector<ObjectInLane*>::const_reverse_iterator itr;
-        for (itr = _agents.rbegin(); itr != _agents.rend(); itr++)
-        {
-            head = dynamic_cast<Vehicle*>(*itr);
-            if (head)
-            {
-                return head;
-            }
-        }
-    }
-    return head;
+    return firstVehicle(_agents.rbegin(), _agents.rend());
 }
 
 //==============================================================================
@@ -221,20 +226,7 @@ const ObjectInLane* Lane::tailAgent() const
 //==============================================================================
 const Vehicle* Lane::tailVehicle() const
 {
-    Vehicle* tail = nullptr;
-    if (!_agents.empty())
-    {
-        vector<ObjectInLane*>::const_iterator itr;
-        for (itr = _agents.begin(); itr != _agents.end(); itr++)
-        {
-            tail = dynamic_cast<Vehicle*>(*itr);
-            if (tail)
-            {
-                break;
-            }
-        }
-    }
-    return tail;
+    return firstVehicle(_agents.begin(), _agents.end());
 }
 
 //==============================================================================
@@ -255,12 +247,8 @@ const ObjectInLane* Lane::frontAgent(const ObjectInLane* agent) const
 //==============================================================================
 const Vehicle* Lane::frontVehicle(const ObjectInLane* agent) const
 {
-    const ObjectInLane* front = frontAgent(agent);
-    while (front && typeid(*front) != typeid(Vehicle))
-    {
-        front = frontAgent(front);
-    }
-    return dynamic_cast<Vehicle*>(const_cast<ObjectInLane*>(front));
+    auto it = find(_agents.begin(), _agents.end(), agent);
+    return it == _agents.end() ? nullptr : firstVehicle(++it, _agents.end());
 }
 
 //==============================================================================
@@ -293,12 +281,13 @@ const ObjectInLane* Lane::frontAgent(double distance) const
 //==============================================================================
 const Vehicle* Lane::frontVehicle(double distance) const
 {
-    const ObjectInLane* front = frontAgent(distance);
-    while (front && typeid(*front) != typeid(Vehicle))
+    if (distance > _lineSegment->length())
     {
-        front = frontAgent(front);
+        return nullptr;
     }
-    return dynamic_cast<Vehicle*>(const_cast<ObjectInLane*>(front));
+    auto it = find_if(_agents.begin(), _agents.end(),
+                      [distance](const ObjectInLane* a) { return a->distance() >= distance; });
+    return firstVehicle(it, _agents.end());
 }
 
 //==============================================================================
@@ -378,12 +367,8 @@ const ObjectInLane* Lane::followingAgent(const ObjectInLane* agent) const
 //==============================================================================
 const Vehicle* Lane::followingVehicle(const ObjectInLane* agent) const
 {
-    const ObjectInLane* follower = followingAgent(agent);
-    while (follower && typeid(*follower) != typeid(Vehicle))
-    {
-        follower = followingAgent(follower);
-    }
-    return dynamic_cast<Vehicle*>(const_cast<ObjectInLane*>(follower));
+    auto it = find(_agents.rbegin(), _agents.rend(), agent);
+    return it == _agents.rend() ? nullptr : firstVehicle(++it, _agents.rend());
 }
 
 //==============================================================================
@@ -412,12 +397,9 @@ const ObjectInLane* Lane::followingAgent(double distance) const
 //==============================================================================
 const Vehicle* Lane::followingVehicle(double distance) const
 {
-    const ObjectInLane* follower = followingAgent(distance);
-    while (follower && typeid(*follower) != typeid(Vehicle))
-    {
-        follower = followingAgent(follower);
-    }
-    return dynamic_cast<Vehicle*>(const_cast<ObjectInLane*>(follower));
+    auto it = find_if(_agents.rbegin(), _agents.rend(),
+                      [distance](const ObjectInLane* a) { return a->distance() < distance; });
+    return firstVehicle(it, _agents.rend());
 }
 
 //==============================================================================
