@@ -593,6 +593,10 @@ if(BUILD_MATES_CALC)
       PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(lane-boundary)
     set_tests_properties(lane-boundary PROPERTIES LABELS "short;routing" TIMEOUT 240)
+    add_test(NAME lane-horizon
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_horizon.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(lane-horizon PROPERTIES LABELS "short;routing" TIMEOUT 180)
     add_solver_scenario(station-flow)
     add_solver_scenario(charging-routes)
     add_solver_scenario(charging-schedule)

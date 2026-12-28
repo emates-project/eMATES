@@ -140,6 +140,14 @@ public:
     virtual const Lane* sideLane(
         LanePosition::Type direction, double distance) const override;
 
+    // 横移動可能な区間。各区間の座標はこのレーンの始点からの距離 [m]。
+    // Adjacent lane intervals measured from the start of this lane [m].
+    const std::map<amu::math::AmuInterval, const Lane*>& sideLanes(
+        LanePosition::Type direction) const
+    {
+        return direction == LanePosition::Left ? _leftLanes : _rightLanes;
+    }
+
     /**
      * @~japanese レーンの属性を @p out に出力する
      * @~english  Output lane attributes to @p out 

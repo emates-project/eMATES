@@ -6,6 +6,8 @@
  * @file LocalLaneRouter.cpp
  */
 #include "LocalLaneRouter.hpp"
+#include "AppMates.hpp"
+#include "GVManager.hpp"
 #include "LaneRoutePreference.hpp"
 #include "CSNodeFast.hpp" // [EV]
 #include "CSNodeNormal.hpp" // [EV]
@@ -22,9 +24,12 @@
 #include <algorithm>
 #include <deque>
 #include <cfloat>
+#include <cmath>
 #include <iterator>
+#include <sstream>
 #include <typeinfo>
 #include <unordered_map>
+#include <utility>
 #ifdef INCLUDE_TRAMS
 #include "tram/VehicleTram.hpp"
 #include "tram/TramLaneInIntersection.hpp"
@@ -34,6 +39,151 @@
 
 using namespace std;
 using LP = LanePosition;
+
+namespace
+{
+// 次の横移動を開始できる最後の位置と、一連の移動に残る最小余裕 [m]。
+// Latest start on this lane and minimum slack across the remaining moves [m].
+struct Preparation
+{
+    int changes = 0;
+    double latest = DBL_MAX;
+    double slack = DBL_MAX;
+    bool queued = false;
+};
+
+// 入口側の低速・減速車の後端までを見込む。実行時の車間判定とは独立。
+// Only plan up to the rear of a slow or braking tail. Actual gaps are
+// still checked by VehicleLaneChangeDeterminer at the time of the move.
+double clearLength(const Lane* lane, double creep)
+{
+    const auto* tail = lane->tailAgent();
+    if (tail && (tail->velocity() < creep || tail->accel() < 0))
+    {
+        return max(0.0, tail->distance() - tail->bodyLength() / 2);
+    }
+    return lane->length();
+}
+
+// 接続はコスト0、横移動は1として、次の交差点を通れる車線から逆探索する。
+// Reverse 0-1 search. Follow connectors at zero cost and count each side move.
+vector<const Lane*> preparedEntries(
+    const Vehicle& vehicle, const Section* section, const Intersection* via,
+    const vector<const Lane*>& entries, const vector<const Lane*>& goals,
+    size_t depth)
+{
+    const auto& gv = AppMates::getGVManager();
+    // 停止中も下流の制限速度を使う。速度情報がなければ横移動を先送りしない。
+    // Plan at the downstream speed limit even when stopped. Missing speeds
+    // do not justify postponing a maneuver.
+    const double speed = entries.front()->speedLimit() / 3.6;
+    const double lateral = gv.getNumeric("ERROR_VELOCITY") / 3.6;
+    const double creep = gv.getNumeric("VELOCITY_CREEP") / 3600;
+    const double distance = speed > 0 && lateral > 0 && section->laneWidth() > 0
+        ? speed * (section->laneWidth() / lateral
+                   + max(0.0, gv.getNumeric("REACTION_TIME_VEHICLE"))
+                   + gv.getNumeric("LANE_LOOKAHEAD_GAP_SECONDS"))
+        : 0;
+    const double move = std::isfinite(distance) ? distance : 0;
+    unordered_map<const Lane*, Preparation> plans;
+    deque<const Lane*> pending(goals.begin(), goals.end());
+    for (const auto* goal : goals)
+    {
+        plans.emplace(goal, Preparation{});
+    }
+    // Cap work even for cyclic or unusually dense connector graphs.
+    size_t remaining = 512;
+    while (!pending.empty())
+    {
+        if (remaining-- == 0) return entries;
+        const auto* lane = pending.front();
+        pending.pop_front();
+        const auto plan = plans.at(lane);
+        for (const auto* prev : lane->previousLanes())
+        {
+            if (prev->parent() != section && prev->parent() != via) continue;
+            const auto it = plans.find(prev);
+            if (it != plans.end() && it->second.changes <= plan.changes) continue;
+            plans[prev] = plan;
+            // An internal connector is crossed without a lateral move.
+            plans[prev].latest = prev->length();
+            pending.push_front(prev);
+        }
+        if (lane->parent() != section) continue;
+        const auto* segment = dynamic_cast<const LaneInSection*>(lane);
+        if (!segment) continue;
+        for (const auto side : {LP::Left, LP::Right})
+        {
+            for (const auto& neighbor : segment->sideLanes(side))
+            {
+                const auto* source = neighbor.second;
+                const auto it = plans.find(source);
+                if (it != plans.end() && it->second.changes <= plan.changes) continue;
+                // Count only the actual overlap. A turn pocket may start
+                // partway along a longer lane, with its own distance origin.
+                const double begin = neighbor.first.lower();
+                const double end = min(neighbor.first.upper(), plan.latest);
+                const double offset = max(0.0, source->lineSegment()
+                    ->calcFootOfPerpendicularLength(lane->lineSegment()->pointBegin()));
+                const double room = min(end - begin, source->length() - offset);
+                const double usable = min({room, clearLength(lane, creep) - begin,
+                                           clearLength(source, creep) - offset});
+                Preparation candidate = plan;
+                ++candidate.changes;
+                candidate.latest = offset + usable - move;
+                candidate.slack = min(plan.slack, usable - move);
+                candidate.queued = plan.queued || usable < room;
+                if (it != plans.end() && it->second.changes == candidate.changes
+                    && it->second.slack >= candidate.slack) continue;
+                plans[source] = candidate;
+                pending.push_back(source);
+            }
+        }
+    }
+
+    vector<const Lane*> accepted;
+    Preparation worst;
+    bool disconnected = false;
+    for (const auto* entry : entries)
+    {
+        const auto it = plans.find(entry);
+        if (it == plans.end())
+        {
+            disconnected = true;
+            continue;
+        }
+        const auto& plan = it->second;
+        if (!plan.changes || (move > 0 && plan.slack >= 0))
+        {
+            accepted.push_back(entry);
+        }
+        if (plan.slack < worst.slack
+            || (plan.slack == worst.slack && plan.changes > worst.changes))
+        {
+            worst = plan;
+        }
+    }
+    if (gv.getFlag("FLAG_TRACE_LANE_LOOKAHEAD"))
+    {
+        const char* reason = disconnected || (worst.changes && !(move > 0))
+            ? "unavailable" : !worst.changes ? "aligned"
+            : worst.slack >= 0 ? "enough" : worst.queued ? "queue" : "short";
+        const double required = worst.changes * move;
+        ostringstream out;
+        out << "lane_lookahead vehicle=" << vehicle.id()
+            << " section=" << section->id() << " depth=" << depth
+            << " changes=" << worst.changes << " speed_mps=" << speed
+            << " required_m=" << required << " available_m="
+            << (worst.changes ? max(0.0, required + worst.slack) : 0)
+            << " reason=" << reason << '\n';
+#pragma omp critical(out_critical)
+        cout << out.str();
+    }
+    // 全候補が不足したときは直近の合法な交差点通過を優先する。
+    // If no entry suffices, preserve the immediate legal movement.
+    return accepted.empty() ? entries : accepted;
+}
+} // namespace
 
 //==============================================================================
 void LocalLaneRouter::setVehicle(
@@ -408,6 +558,47 @@ bool LocalLaneRouter::_decideGoalLanes(
     // Section sequence to be passed to farGoalLanes
     vector<const Section*> farWays;
     farWays.push_back(nextSection);
+
+    if (AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD")
+#ifdef INCLUDE_TRAMS
+        && !dynamic_cast<const VehicleTram*>(_vehicle)
+#endif
+    )
+    {
+        // 進入する車線を選べる単路だけが、さらに上流の車線選択に影響する。
+        // Propagate constraints through at most eight downstream sections.
+        // A single entry leaves no upstream lane choice to optimize.
+        vector<vector<const Lane*>> entries{nextSection->lanesFrom(prevIntersection)};
+        vector<const Intersection*> junctions;
+        while (farWays.size() <= 8 && entries.back().size() > 1
+               && !_vehicle->endsRoadLegAt(nextIntersection))
+        {
+            const auto* after = _globalRoute->next(prevIntersection, nextIntersection);
+            if (!after) break;
+            const auto* next = nextIntersection->nextSection(after);
+            const auto* station = dynamic_cast<const CSNodeFast*>(nextIntersection);
+            if (!next || next == section || (station && !station->allowsPassage())
+                || find(farWays.begin(), farWays.end(), next) != farWays.end()
+                || next->entryRestriction(
+                    prevIntersection, nextIntersection, *_vehicle->body()->type()))
+                break;
+            auto exits = next->lanesFrom(nextIntersection);
+            if (exits.empty()) break;
+            junctions.push_back(nextIntersection);
+            entries.emplace_back(std::move(exits));
+            farWays.push_back(next);
+            prevIntersection = nextIntersection;
+            nextIntersection = after;
+        }
+        result_goalLanes = std::move(entries.back());
+        for (size_t depth = junctions.size(); depth > 0; --depth)
+        {
+            const size_t i = depth - 1;
+            result_goalLanes = preparedEntries(
+                *_vehicle, farWays[i], junctions[i], entries[i], result_goalLanes, depth);
+        }
+        return !result_goalLanes.empty();
+    }
 
     // 車線変更可能な単路部に到達するまで探索する
     // Search until reaching section where lane-change is executable

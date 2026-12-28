@@ -1,0 +1,187 @@
+"""Check that the optional lookahead prepares for a constrained turn safely."""
+
+import csv
+import itertools
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from lane_preparation import prepare
+
+
+UPSTREAM = "000000000001"
+DOWNSTREAM = "000001000002"
+
+
+def dedicated(root, width, first_turn, branch):
+    # Preserve lane order through A. Only lanes from first_turn (zero based)
+    # to the right can turn at B. A branch adds a short pocket next to lane 1.
+    n = width
+    m = n + int(branch)
+    (root / "network.txt").write_text(
+        f"0,{n}{n},1\n1,{n}{n}{n}{n},0,2\n2,{m}{n}1111,1,4,3\n3,11,2\n4,11,2\n")
+    through = [f"{base+i},{100-base+2*n-1-i}" for base in (0, 100) for i in range(n)]
+    fork = ([f"{i},201" for i in range(m-1)] + [f"{i},101" for i in range(first_turn, m)]
+            + ["100,201", "200,101"] + [f"{j},{m+i}" for i in range(n) for j in (100, 200)])
+    (root / "intersection/000001.txt").write_text("\n".join(through) + "\n")
+    (root / "intersection/000002.txt").write_text("\n".join(fork) + "\n")
+
+
+def events(log, tag):
+    return [dict(token.split("=", 1) for token in line.split()[1:])
+            for line in log.splitlines() if line.startswith(tag + " ")]
+
+
+class LaneHorizon(unittest.TestCase):
+    def run_case(self, span=59, *, dynamic=True, speed=60, width=2, first_turn=1,
+                 branch=False, family="2-1", goal=4, seed=1, demand=(1000,),
+                 red=False, gap=None, intermediate=False, invalid=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prepare(root, "right", span, family, 50, goal, False)
+            dedicated(root, width, first_turn, branch)
+            if intermediate:
+                # A -> 5 -> B, retaining the same two parallel through lanes.
+                (root / "network.txt").write_text(
+                    "0,22,1\n1,2222,0,5\n2,221111,5,4,3\n3,11,2\n4,11,2\n5,2222,1,2\n")
+                with (root / "mapPosition.txt").open("a") as positions:
+                    positions.write("5,59,0,0\n")
+                through = (root / "intersection/000001.txt").read_text()
+                (root / "intersection/000005.txt").write_text(through)
+                (root / "unsignalizedIntersection.txt").write_text("1\n2\n5\n")
+            with (root / "init.txt").open("a") as f:
+                f.write(f"SPEED_LIMIT_SECTION={speed}\nFLAG_TRACE_LANE_LOOKAHEAD=true\n")
+                if dynamic:
+                    f.write("FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n")
+                if gap is not None:
+                    f.write(f"LANE_LOOKAHEAD_GAP_SECONDS={gap}\n")
+            (root / "fixedGenerateTable.txt").write_text(
+                "".join(f"{ms},0,{goal},{family},0\n" for ms in demand))
+            if red:
+                (root / "unsignalizedIntersection.txt").write_text("1\n")
+                signals = root / "signals"
+                signals.mkdir()
+                (signals / "000002.msf").write_text("0 86400000 180000 85000 95000\n")
+                (signals / "000002.msa").write_text("2\n2 0 0 2 0 0 2 0 0\n1 0 0 2 0 0 2 0 0\n")
+            # Independently observe the lanes near departure and just before A.
+            (root / "trafficCounter.txt").write_text("1,0,1,5,10000\n2,0,1,-5,10000\n")
+            args = [EXE, "-d", tmp + "/", "-r", str(seed), "-t", "175000", "-s", "-L",
+                    "--output-monitor-d", "--no-output-monitor-s", "--no-generate-random-vehicle",
+                    "--no-cache-routing-read", "--no-cache-routing-write"]
+            if family == "8-1":
+                args.append("--gen-ev")
+            proc = subprocess.run(args, cwd=root, timeout=60, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, errors="replace",
+                                  env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"))
+            if invalid:
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(f"LANE_LOOKAHEAD_GAP_SECONDS={gap}", proc.stdout)
+                return
+            self.assertEqual(proc.returncode, 0, proc.stdout[-1600:])
+            result = root / "result"
+            with (result / "routeObservations.csv").open(newline="") as f:
+                rows = list(csv.DictReader(f))
+            self.assertEqual(len(rows), len(demand))
+            for row in rows:
+                self.assertEqual((row["status"], row["actual_exit"]), ("exited", f"{goal:06d}"), row)
+                for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+                    self.assertEqual(row[key], "0", row)
+            counters = []
+            for site in (1, 2):
+                lines = (result / "inst" / f"trcd{site:06d}.txt").read_text().splitlines()
+                counters.append([line.split(",") for line in lines if line and not line.startswith("#")])
+                self.assertEqual(len(counters[-1]), len(demand))
+            plans = events(proc.stdout, "lane_lookahead")
+            if dynamic:
+                self.assertTrue(plans, proc.stdout[-1500:])
+                if not intermediate:
+                    self.assertEqual({(p["section"], p["depth"]) for p in plans}, {(DOWNSTREAM, "1")})
+            shifts = events(proc.stdout, "lane_shift")
+            self.assertNotIn("abort", [s["event"] for s in shifts])
+            return plans, shifts, counters
+
+    def check_shift(self, shifts, section):
+        self.assertEqual([s["event"] for s in shifts], ["start", "finish"])
+        self.assertEqual([s["section"] for s in shifts], [section, section])
+        self.assertLess(float(shifts[0]["distance_m"]), float(shifts[1]["distance_m"]))
+
+    def test_legacy_boundary(self):
+        for span, family, goal in itertools.product((58, 59), ("2-1", "8-1"), (3, 4)):
+            with self.subTest(span=span, family=family, goal=goal):
+                # Start on the wrong side for the requested movement.
+                options = dict(family=family, goal=goal, seed=1 if goal == 4 else 2)
+                _, old, _ = self.run_case(span, dynamic=False, **options)
+                self.check_shift(old, UPSTREAM if span == 58 else DOWNSTREAM)
+                plans, new, _ = self.run_case(span, **options)
+                self.assertEqual(plans[0]["reason"], "short")
+                self.assertAlmostEqual(float(plans[0]["available_m"]), span - 8.5, places=1)
+                self.check_shift(new, UPSTREAM)
+
+    def test_distance_and_gap(self):
+        # All four lanes connect through A. Vary the number of shifts needed
+        # from the outermost lane at B without changing the road geometry.
+        for speed in (30, 60):
+            distances = []
+            for count in range(4):
+                with self.subTest(speed=speed, count=count):
+                    plans, shifts, _ = self.run_case(width=4, first_turn=count, speed=speed)
+                    p = plans[0]
+                    self.assertEqual(int(p["changes"]), count, p)
+                    distances.append(float(p["required_m"]))
+                    if not count:
+                        self.assertEqual(shifts, [])
+            self.assertEqual(distances[0], 0)
+            self.assertTrue(all(x < y for x, y in zip(distances, distances[1:])), distances)
+        slow, shifts, _ = self.run_case(speed=30)
+        self.check_shift(shifts, DOWNSTREAM)
+        fast, shifts, _ = self.run_case()
+        self.check_shift(shifts, UPSTREAM)
+        self.assertLess(float(slow[0]["required_m"]), float(fast[0]["required_m"]))
+        gap, shifts, _ = self.run_case(100, gap=5)
+        self.assertEqual(gap[0]["reason"], "short")
+        self.check_shift(shifts, UPSTREAM)
+
+    def test_invalid_gap(self):
+        self.run_case(gap=-1, invalid=True)
+
+    def test_branch(self):
+        # The turn pocket appears partway through A-B. The branch is a
+        # longitudinal continuation of lane 1, not a second lateral move.
+        # The 30 m pocket itself is too short for a late lateral move.
+        plans, shifts, _ = self.run_case(100, branch=True, first_turn=2)
+        self.assertEqual(int(plans[0]["changes"]), 1)
+        self.assertLess(float(plans[0]["available_m"]), float(plans[0]["required_m"]))
+        self.check_shift(shifts, UPSTREAM)
+
+    def test_two_sections(self):
+        plans, shifts, _ = self.run_case(118, intermediate=True)
+        short = {(p["section"], p["depth"]) for p in plans if p["reason"] == "short"}
+        self.assertIn(("000002000005", "2"), short)
+        self.assertIn(("000001000005", "1"), short)
+        self.check_shift(shifts, UPSTREAM)
+
+    def test_queue(self):
+        free, shifts, _ = self.run_case(100)
+        self.assertEqual(free[0]["reason"], "enough")
+        self.check_shift(shifts, DOWNSTREAM)
+        plans, _, _ = self.run_case(100, demand=range(1000, 38500, 2500), red=True)
+        self.assertIn("queue", {p["reason"] for p in plans})
+
+    def test_gap_acceptance(self):
+        # Two simultaneous releases occupy both lanes at identical speed.
+        # The second vehicle has to wait before moving into the occupied lane.
+        _, shifts, counters = self.run_case(demand=(1000, 1000), red=True)
+        self.assertEqual(len({r[1] for r in counters[0]}), 2)
+        self.assertEqual(len({r[0] for r in counters[0]}), 1)
+        self.assertEqual(len({r[1] for r in counters[1]}), 1)
+        self.assertGreater(int(counters[1][1][0]) - int(counters[1][0][0]), 1000)
+        self.check_shift(shifts, UPSTREAM)
+        self.assertEqual(shifts[0]["vehicle"], counters[1][1][2])
+
+
+if __name__ == "__main__":
+    EXE = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

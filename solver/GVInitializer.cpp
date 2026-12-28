@@ -365,6 +365,12 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Vehicles threshold for judging whether to shift lanes [m]
     gv.setNewNumeric("THRESHOLD_VEHICLE_LANESHIFT", 50);
 
+    // 下流の車線接続と横移動時間に基づく先読み・車間待ちの見込み [s]
+    // Optional downstream lane planning and assumed gap wait per move [s].
+    gv.setNewFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD", false);
+    gv.setNewFlag("FLAG_TRACE_LANE_LOOKAHEAD", false);
+    gv.setNewNumeric("LANE_LOOKAHEAD_GAP_SECONDS", 2);
+
     // 普通車(PASSENGER)の最大加速度，減速度 [m/(s^2)]
     // PASSENGERs maximum acceleration and deceleration [m/(s^2)]
     gv.setNewNumeric("MAX_ACCELERATION_PASSENGER", 3.0);
