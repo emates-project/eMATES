@@ -272,6 +272,27 @@ void VehicleActor::_requestPeriodicLocalReroute()
     {
         _requiresLocalReroute = true;
     }
+
+    // 進入直後は隣接区間の手前で、横移動先をまだ探索できないことがある。
+    // A lane may start before its overlap with the adjacent lane. When no
+    // path was found, retry at the opening instead of waiting for a clock tick.
+    if (!_crossedLane && !_requiresLocalReroute
+        && _localRouter->routeMatch(LanePosition::Center) != LocalLaneRouter::RouteMatch::Reached
+        && _localRoute->targetDirection() == LanePosition::Center
+        && _location->distance() > _location->oldDistance()
+        && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    {
+        const auto* lane = _location->lane();
+        for (auto side : {LanePosition::Left, LanePosition::Right})
+        {
+            const auto* adjacent = lane->sideLane(side, _location->distance());
+            if (adjacent && adjacent != lane->sideLane(side, _location->oldDistance()))
+            {
+                _requiresLocalReroute = true;
+                break;
+            }
+        }
+    }
 }
 
 //======================================================================
