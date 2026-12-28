@@ -483,6 +483,7 @@ if(BUILD_MATES_CALC)
     add_road_test(intersection-lifetime)
     add_road_test(build-director)
     add_road_test(network-lookup)
+    add_road_test(section-branches)
     add_test(NAME network-references
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/network_references.py"
               $<TARGET_FILE:advmates-calc> -v)
