@@ -88,6 +88,7 @@ public:
     // 一度だけ走行状態を更新し、必要なら複数車線を通過する。
     // Complete a driving step, including any intermediate lanes.
     void finishMotion();
+    const Vehicle* vehicle() const { return _vehicle; }
     const Lane* firstCrossedLane() const { return _crossedLane; }
 
     // 直前のステップの周期要求と、イベントを含む実行回数を区別する。

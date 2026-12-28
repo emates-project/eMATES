@@ -256,6 +256,15 @@ void RoadMap::queueMotion(VehicleActor* actor)
 
 void RoadMap::finishQueuedMotions()
 {
+    // 完了順をワーカースレッドの到着順に依存させない。
+    // Multiple simultaneous crossings must not depend on worker arrival order.
+    if (_queuedMotions.size() > 1)
+    {
+        std::sort(_queuedMotions.begin(), _queuedMotions.end(),
+                  [](const VehicleActor* a, const VehicleActor* b) {
+                      return a->vehicle()->id() < b->vehicle()->id();
+                  });
+    }
     for (auto* actor : _queuedMotions) actor->finishMotion();
     _queuedMotions.clear();
 }
