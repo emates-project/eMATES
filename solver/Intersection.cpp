@@ -130,8 +130,6 @@ Intersection::~Intersection()
     }
     _borders.clear();
 
-    delete _rdTable;
-
     if (_routeCacheContainer)
     {
         delete _routeCacheContainer;
