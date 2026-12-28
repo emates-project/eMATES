@@ -744,14 +744,11 @@ void VehicleActor::unnotify()
 //======================================================================
 void VehicleActor::postact()
 {
-    if (_vehicle->routingFailed())
-    {
-        return;
-    }
-    // 感知器への通知
-    // Notification to traffic counters
     _notifyTrafficCounter();
-    _applyReroutes();
+    if (!_vehicle->routingFailed())
+    {
+        _applyReroutes();
+    }
 }
 
 //======================================================================
@@ -815,8 +812,13 @@ void VehicleActor::_notifyTrafficCounter()
 {
     // 各車線の (始点, 終点] を通過順に一度だけ数える。
     // Each lane contributes its own (start, end] interval in travel order.
-    const double start = _crossedLane ? 0 : _location->oldDistance();
-    _location->lane()->counters(&_passedCounters, start, _location->distance());
+    // 流出時の探索失敗では、完走した車線だけを記録する。
+    // If the exit plan failed, the residual on the proposed lane was not driven.
+    if (!_vehicle->routingFailed())
+    {
+        const double start = _crossedLane ? 0 : _location->oldDistance();
+        _location->lane()->counters(&_passedCounters, start, _location->distance());
+    }
     for (auto* itr : _passedCounters)
     {
         itr->recordPassedVehicle(_vehicle);

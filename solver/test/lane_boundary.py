@@ -15,11 +15,15 @@ from lane_preparation import prepare, SPANS
 
 class LaneBoundaryTest(unittest.TestCase):
     def cross(self, side, family, *, speed=None, elevation=0, arrow=None, goal=4, late=False,
-              positions=False, whole=False):
+              positions=False, whole=False, decision=None):
         with tempfile.TemporaryDirectory() as tmp:
             case = Path(tmp)
             prepare(case, side, SPANS[0][0], family, 10, goal, False)
             with (case / "init.txt").open("a") as settings:
+                if decision:
+                    settings.write("FLAG_OUTPUT_EV_LINK_ENERGY=true\n")
+                    if decision == "shortfall":
+                        settings.write("EV_ROUTING_RESERVE_SOC=0.199999\n")
                 if speed:
                     settings.write(f"ERROR_VELOCITY={speed}\n")
                 if late:
@@ -52,6 +56,8 @@ class LaneBoundaryTest(unittest.TestCase):
             env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
             if late:
                 env["EMATES_TEST_LATE_CHANGE"] = "1"
+            if decision:
+                env["EMATES_TEST_WHOLE_TURN"] = decision
             if whole:
                 env["EMATES_TEST_WHOLE_SECTION"] = "1"
             if positions:
@@ -59,6 +65,8 @@ class LaneBoundaryTest(unittest.TestCase):
             proc = subprocess.run(args, cwd=case, timeout=60, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, errors="replace", env=env)
             self.assertEqual(proc.returncode, 0, proc.stdout[-1600:])
+            if decision:
+                return
             result = case / "result"
             with (result / "routeObservations.csv").open(newline="") as f:
                 row, = csv.DictReader(f)
@@ -113,6 +121,11 @@ class LaneBoundaryTest(unittest.TestCase):
                 _, states, count = self.cross("right", family, goal=3)
                 self.assertNotIn("1", states)
                 self.assertEqual(count, 0)
+
+    def test_decision_after_trigger(self):
+        for outcome in ("direct", "shortfall"):
+            with self.subTest(outcome=outcome):
+                self.cross("right", "8-1", goal=3, decision=outcome)
 
     def test_whole_section(self):
         for family in ("2-1", "8-1"):

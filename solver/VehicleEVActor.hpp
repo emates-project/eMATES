@@ -41,11 +41,11 @@ public:
     void _runSection2CS();
 
 private:
-    void finishMotion() override;
     bool _updateLane() override;
     bool _runSection2Intersection() override;
     const bool _recordsEnergy;
     EVLinkEnergy::Totals _leg;
+    bool _hasLegSample = false;
     void _finishCSArrival(VehicleEV* ev);
     bool _checkDeparture(VehicleEV* ev);
     static void _reportChargingFailure(

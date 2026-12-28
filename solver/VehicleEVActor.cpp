@@ -99,19 +99,6 @@ void VehicleEVActor::act()
 }
 
 //======================================================================
-void VehicleEVActor::finishMotion()
-{
-    VehicleActor::finishMotion();
-    auto* ev = static_cast<VehicleEV*>(_vehicle);
-    // 閾値未満で要求し、後続の判断地点で評価する。同値は含めない。
-    // Request below the configured trigger. Evaluation waits for a decision point.
-    if (ev->threshold() && !ev->isRunningToCharge())
-    {
-        ev->setRunningToCharge(true);
-    }
-}
-
-//======================================================================
 bool VehicleEVActor::_runSection2Intersection()
 {
     auto* ev = static_cast<VehicleEV*>(_vehicle);
@@ -158,7 +145,7 @@ bool VehicleEVActor::_updateLane()
 
     // 境界数によらず走行電力量は一度だけ計算し、開始時の区間へ割り当てる。
     // Apply driving work once using the first transition's grade, as for
-    // a single crossing. Later boundaries only close the intervening legs.
+    // a single crossing. Only the leg containing that sample can close.
     if (first)
     {
         const double workJ = ev_energy::wheelWork(
@@ -167,6 +154,7 @@ bool VehicleEVActor::_updateLane()
         ev->applyDrivingEnergy(workJ);
         if (_recordsEnergy)
         {
+            _hasLegSample = true;
             const auto step = ev->stepEnergy();
             _leg.propulsionJ += step.drive.propulsionJ;
             _leg.auxiliaryJ += step.drive.auxiliaryJ;
@@ -175,7 +163,9 @@ bool VehicleEVActor::_updateLane()
             _leg.netJ += step.netRoadJ();
         }
     }
-    if (_recordsEnergy)
+    // 同じステップ内で通り抜けた区間は未観測。実測の正味 0 J とは区別する。
+    // A leg entered and exited in this tick has no sample, unlike measured 0 J.
+    if (_hasLegSample)
     {
         if (section && _location->intersection())
         {
@@ -185,12 +175,14 @@ bool VehicleEVActor::_updateLane()
             end->linkFlowRecord(end->direction(section))
                 ->completeEnergyLeg(*body->type(), EVLinkEnergy::SectionKey, _leg);
             _leg = {};
+            _hasLegSample = false;
         }
         else if (junction && _location->section())
         {
             junction->linkFlowRecord(junction->direction(previous))
                 ->completeEnergyLeg(*body->type(), junction->direction(_location->section()), _leg);
             _leg = {};
+            _hasLegSample = false;
         }
     }
 
@@ -201,6 +193,12 @@ bool VehicleEVActor::_updateLane()
         _finishCSArrival(ev);
     }
 
+    // このステップ中に次の交差点流出に達しても初回の判断を逃さない。
+    // A second crossing in this step may already be the next decision point.
+    if (first && ev->threshold() && !ev->isRunningToCharge())
+    {
+        ev->setRunningToCharge(true);
+    }
     return enterCS;
 }
 
