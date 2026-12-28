@@ -505,6 +505,10 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/run_info.py"
               $<TARGET_FILE:advmates-calc> $<TARGET_FILE:strict-routing-driver>)
     set_tests_properties(run-info PROPERTIES LABELS "short" TIMEOUT 120)
+    add_test(NAME section-geometry
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/section_geometry.py"
+              $<TARGET_FILE:advmates-calc> -v)
+    set_tests_properties(section-geometry PROPERTIES LABELS "short;network" TIMEOUT 90)
     foreach(scenario IN ITEMS traffic_counter input_validation signal_input isolated_station monitor_duplicates od_selection)
       string(REPLACE "_" "-" test_name "${scenario}")
       set(extra_driver)

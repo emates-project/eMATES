@@ -44,6 +44,12 @@ In `sectionStruct.txt`, left and right are viewed from the lower node ID toward 
 2. 交差点中央部の全車線について `inConnector,outConnector`。番号は方向番号 × 100 ＋ 各境界内の番号です。 / Supply one pair of local connector IDs for every lane in the center of the junction. Each ID equals direction index × 100 + index on that border.
 3. `vertex` の行に続けて交差点中心からの相対座標 `x,y,z` を2N行。 / A line containing `vertex`, then 2N rows of `x,y,z` offsets from the junction center.
 
+### 単路の形状検査 / Section geometry checks
+
+平面上で両端境界が内部交差・一致する場合や、直線の走路が交差点中心間の進行方向と逆向きの場合は、走行前に停止します。診断の `length_m` は実長、`projection_m` は進行方向への符号付き射影です。交差点の位置、道路幅、個別指定した頂点を確認してください。丸め誤差を考慮した端点付近の接触やほぼゼロの射影は警告します。分岐・折れ線では局所的な向き（`local_projection_m`）を警告の判断に使います。
+
+The solver stops before simulation if section end borders cross internally or coincide in plan view, or a straight through lane runs backwards relative to the node centers. Check node positions, road widths and explicit vertices. Diagnostics report actual length (`length_m`) and signed forward projection (`projection_m`). Near contact and near-zero projections within coordinate tolerance yield warnings. Split and polyline directions use a local projection (`local_projection_m`) for warnings.
+
 ## 速度と通行規制 / Speeds and access rules
 
 | 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
