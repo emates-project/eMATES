@@ -108,7 +108,8 @@ bool VehicleLaneChangeDeterminer::isGapAcceptable(
     double gap, const Vehicle* leader, const Vehicle* follower) const
 {
     ASSERT_MSG((leader != _vehicle) || (follower != _vehicle));
-    if (gap < 0)
+    // Reject contact before the stopped-follower courtesy exception.
+    if (!(gap > 1e-12))
     {
         return false;
     }

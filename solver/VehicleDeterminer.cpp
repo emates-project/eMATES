@@ -66,8 +66,18 @@ void VehicleDeterminer::_determineAcceleration()
     const vector<const VirtualLeader*>& leaders = _scene->leaders();
     for (auto itr : leaders)
     {
+        // 実車間の符号を保持する。仮想制約の符号は従来の二乗と等価に扱う。
+        // Preserve the sign of bumper gaps. Other constraints used a
+        // squared offset, including virtual stop points already passed.
+        const bool following = itr->vlType() == VirtualLeader::VEHICLE_FRONT
+            || itr->vlType() == VirtualLeader::LC_ADJ_LEADER;
+        const double gap = following ? itr->distance() : abs(itr->distance());
+        if (following && gap <= 0)
+        {
+            ++_nonpositiveGaps;
+        }
         accelCandidates.push_back(calcAcceleration(
-            itr->distance(), _vehicle->velocity() - itr->velocity(),
+            gap, _vehicle->velocity() - itr->velocity(),
             _scene->desiredHeadway()));
     }
 
@@ -100,17 +110,30 @@ void VehicleDeterminer::_determineAcceleration()
 double VehicleDeterminer::calcAcceleration(
     double distance, double relVelocity, double desiredHeadway) const
 {
+    // 接触・重なりでは除算前に制動する。単位は m。
+    // Brake before division at contact, including sub-picometre gaps [m].
+    if (!(distance > 1e-12))
+    {
+        return _body->maxDeceleration();
+    }
     double sDis
         = calcSafetyDistance(_vehicle->velocity(), relVelocity, desiredHeadway);
-    return _body->maxAcceleration()
+    const double candidate = _body->maxAcceleration()
         * min((1 - pow(_vehicle->velocity() / _scene->vMax(), 4.0)),
               (1 - pow(sDis / distance, 2.0)));
+    return max(_body->maxDeceleration(), candidate);
 }
 
 //======================================================================
 double VehicleDeterminer::calcAcceleration(
     double distance, double safetyDistance) const
 {
+    if (!(distance > 1e-12))
+    {
+        return _body->maxDeceleration();
+    }
+    // Do not clip predicted braking demand for positive gaps. A lane
+    // change can require more braking than a follower can deliver.
     return _body->maxAcceleration()
         * (1 - pow(_vehicle->velocity() / _scene->vMax(), 4.0)
            - pow(safetyDistance / distance, 2.0));
