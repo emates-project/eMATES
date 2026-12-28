@@ -92,6 +92,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `CS_SEARCH_STRATEGY_RECV_INFO` | String | `WAITING_SUM_COST` | 情報を受け取る EV の施設選択方式 | Station strategy for EVs receiving information |
 | `CS_SEARCH_STRATEGY_ORDINAL` | String | `WAITING_SUM_COST` | その他の EV の施設選択方式 | Station strategy for other EVs |
 | `FLAG_CHECK_EV_ROUTE_ENERGY` | Flag | `true` | 充電経路の比較・再評価時に予測残量を検査 | Check predicted battery energy when comparing and rechecking charging plans |
+| `FLAG_FORECAST_EV_ACCELERATION` | Flag | `false` | 予測の最初の単路で現在速度からの加速を考慮 | Include acceleration from the current speed on the first forecast section |
 | `FLAG_SCORE_CS_AT_ARRIVAL` | Flag | `false` | 予測が有効なとき到着時の残量で給電時間を採点 | Use forecast arrival energy to score service time when available |
 | `FLAG_SELECT_CS_QUANTITY` | Flag | `false` | 急速 CS での希望充電量を選択し、経路の残量検査を有効化 | Choose a fast-station purchase and require route energy checks |
 | `CS_QUANTITY_PRICE_PER_KWH` | Numeric | `0` | 現在の急速 CS の交流側単価 [円/kWh] | Current AC energy price [JPY/kWh] |

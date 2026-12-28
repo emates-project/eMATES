@@ -111,4 +111,58 @@ namespace ev_energy
         const double work = wheelWork(body, speedMPerMs, 0, gradePercent, durationMs).totalJ();
         return drivingEnergy(body, work, speedMPerMs, 0, durationMs, soc, accessoryW).demandJ();
     }
+
+    struct SectionForecast
+    {
+        double demandJ;
+        double durationMs;
+        double exitSpeed; // m/ms
+        double launchJ;
+
+        // 後半の降坂回生は発進の電力に充当しない。
+        // A later descent cannot fund the initial acceleration.
+        bool consume(RouteBudget& budget) const
+        {
+            return budget.consume(launchJ) && budget.consume(demandJ - launchJ);
+        }
+    };
+
+    // 現在速度から車種別の最大加速度で巡航速度まで加速。残距離で打ち切る。
+    // Accelerate from the known speed, capped by the remaining distance and cruise speed.
+    // No assumed stop or braking credit when already at or above the forecast speed.
+    inline SectionForecast firstSection(
+        const VehicleEVBodyProperty& body, double start, double cruise,
+        double metres, double grade, double accessoryW, double soc, double minMs = 0)
+    {
+        const double a = body.maxAcceleration(); // m/ms²
+        const double average = minMs > 0 ? std::min(cruise, metres / minMs) : cruise;
+        if (!(a > 0 && start >= 0 && start < average && metres > 0))
+        {
+            const double ms = metres > 0 ? metres / average : 0;
+            return {cruiseDemandJ(body, average, grade, ms, accessoryW, soc), ms, average, 0};
+        }
+        if (minMs > 0)
+        {
+            // 実績時間には加速も含まれる。距離 = vT − (v−v0)²/(2a) を解く。
+            // Observed duration includes acceleration. Solve for the cruise speed v.
+            const double extra = metres - start * minMs;
+            const double discriminant = minMs * minMs - 2 * extra / a;
+            if (discriminant >= 0)
+                cruise = std::min(cruise, start + 2 * extra / (minMs + std::sqrt(discriminant)));
+        }
+        const double end = std::min(cruise, std::sqrt(start * start + 2 * a * metres));
+        const double mean = (start + end) / 2;
+        const double distance = end < cruise ? metres
+            : std::min(metres, mean * (end - start) / a);
+        const double accelMs = distance / mean;
+        const double cruiseMs = (metres - distance) / cruise;
+        // 平均速度で慣性仕事は運動エネルギー差に一致。空気抵抗は距離平均。
+        // Mean speed gives the kinetic energy change. Integrate drag over distance.
+        auto work = wheelWork(body, mean, a, grade, accelMs);
+        work.dragJ *= (start * start + end * end) / (2 * mean * mean);
+        const auto launch = drivingEnergy(
+            body, work.totalJ(), mean, a, accelMs, soc, accessoryW);
+        const double steady = cruiseDemandJ(body, cruise, grade, cruiseMs, accessoryW, soc);
+        return {launch.demandJ() + steady, accelMs + cruiseMs, end, launch.demandJ()};
+    }
 }

@@ -67,6 +67,18 @@ def two_roads(write, weights, *, station=False, shared_approach=False, offset=80
     write("vehicleRoutingParam", weights)
 
 
+def fast_corridor(write, branch=False):
+    tail = ("20,111111,21,10,22", "22,11,20") if branch else ("20,1111,21,10",)
+    write("network", "0,11,1", "1,1111,0,2", "2,1111,1,19", "19,1111,2,21",
+          "21,1111,19,20", *tail, "10,11,20")
+    side = ("22,4450,200,0",) if branch else ()
+    write("mapPosition", "0,0,0,0", "1,1950,0,0", "2,2050,0,0", "19,2150,0,0",
+          "21,2250,0,0", "20,4450,0,0", "10,4550,0,0", *side)
+    write("unsignalizedIntersection", "1", "2", "19", "21", "20")
+    write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
+    write("csList", "19,1,45,ALLOW,0,0", "21,1,45,ALLOW,0,0")
+
+
 class ChargingCase(unittest.TestCase):
     def simulate_case(self, case, duration, *, cache=False, read=False, seed=1):
         cache_options = ["--cache-routing-probability", "1"] if cache else []
@@ -215,6 +227,26 @@ class ChargingFeasibilityTest(ChargingCase):
         # the auxiliaries alone require more than an 80% departure provides.
         self.check_trip(limits=("150000,300000,3,10,3",), infeasible=True)
 
+    def test_departure_acceleration(self):
+        # 80% of 450 Wh minus 10% reserve leaves 315 Wh to reach a station.
+        # The first station takes ~320 Wh, including the launch from rest.
+        for enabled, capacity in ((False, .45), (True, .45), (True, .6)):
+            with self.subTest(acceleration=enabled, kWh=capacity), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                write = prepare_case(case, capacity, "FLAG_PROACTIVE_CHARGING=true",
+                                     "EV_ROUTING_RESERVE_SOC=0.1", "RECEIVE_WAITING_INFO_RATE=1",
+                                     f"FLAG_FORECAST_EV_ACCELERATION={str(enabled).lower()}")
+                fast_corridor(write)
+                write("fixedGenerateTable", "1000,0,10,8-1,0")
+                (ev,), log = self.check_run(case, 800000)
+                if capacity == .45:
+                    self.assertEqual(ev["status"], "routing_failed")
+                    self.assertEqual(ev["recorded_ms"] == "1000", enabled)
+                    self.assertNotIn("entered CS Veh:", log)
+                else:
+                    self.assertEqual(ev["status"], "exited")
+                    self.assertEqual(log.count("entered CS Veh:"), 1)
+
     def test_passed_stations_on_final_corridor(self):
         # A direct shortfall occurs on 21 -> 20 or later on 20 -> 10 after
         # charging. Both upstream stops are optional and cannot be revisited.
@@ -234,16 +266,8 @@ class ChargingFeasibilityTest(ChargingCase):
                     settings += ["FLAG_SELECT_CS_QUANTITY=true", "CS_SELECTION_RULE=TOP_K_LOGIT",
                                  "CS_LOGIT_K=2", "CS_LOGIT_TEMPERATURE=30"]
                 write = prepare_case(case, capacity, *settings)
-                tail = ("20,111111,21,10,22", "22,11,20") if branch else ("20,1111,21,10",)
-                write("network", "0,11,1", "1,1111,0,2", "2,1111,1,19", "19,1111,2,21",
-                      "21,1111,19,20", *tail, "10,11,20")
-                side = ("22,4450,200,0",) if branch else ()
-                write("mapPosition", "0,0,0,0", "1,1950,0,0", "2,2050,0,0", "19,2150,0,0",
-                      "21,2250,0,0", "20,4450,0,0", "10,4550,0,0", *side)
-                write("unsignalizedIntersection", "1", "2", "19", "21", "20")
+                fast_corridor(write, branch)
                 write("fixedGenerateTable", *(f"{1000+6000*i},0,10,8-1,0" for i in range(12)))
-                write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
-                write("csList", "19,1,45,ALLOW,0,0", "21,1,45,ALLOW,0,0")
                 if strict or branch:
                     proc = self.simulate_case(case, 800000)
                     self.assertEqual(proc.returncode, 1, proc.stdout[-2000:])
