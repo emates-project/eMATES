@@ -200,7 +200,6 @@ void VehicleActor::act()
             {
                 // 交差点から単路部へ
                 // From intersection to section
-                _location->setDistanceFromInflowBorder(0);
                 _runIntersection2Section();
                 if (_blinker->direction() != Blinker::NONE)
                 {
@@ -427,7 +426,7 @@ void VehicleActor::_runIntersection2Section(ExitKind kind)
             ->linkFlowRecord(from)
             ->recordOutflowFromIntersection(_vehicle, to);
     }
-    _location->setSectionInflowTime(AppMates::getTimeManager().time());
+    _location->beginSection(AppMates::getTimeManager().time());
 
     // Intersection::_watchedVehiclesのリセット
     // Reset Intersection::_watchedVehicles

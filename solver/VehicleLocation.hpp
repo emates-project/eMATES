@@ -244,17 +244,14 @@ private:
     double _oldDistance;
 
     /**
-     * @~japanese 単路部始点からの距離 [m]
-     *
-     * @note
-     * VehicleActor::runSection2** 内でクリアする
-     *
-     * @~english  Distance from section starting point [m]
-     *
-     * @note
-     * Clear in VehicleActor::runSection2**.
+     * @~japanese 流入境界を基準にした車体中心の位置 [m]
+     * @~english  Vehicle center relative to the section inflow border [m]
      */
     double _distanceFromInflowBorder;
+
+    // 発生時だけ走行によらない初期配置分 [m] を除く。
+    // Only on the origin section is part of the position not traveled [m].
+    double _placementOffset = 0;
 
     /**
      * @~japanese トリップ長 [m]
@@ -458,6 +455,21 @@ public:
     void setSectionInflowTime(ulint sectionInflowTime)
     {
         _sectionInflowTime = sectionInflowTime;
+    }
+
+    // 配置と境界通過で座標規則を共用する。通過時の端数距離は走行済み。
+    // Use the first lane's coordinate at insertion and entry. Only the
+    // latter's residual distance has already been covered by movement.
+    void beginSection(ulint time, double placementOffset = 0)
+    {
+        _sectionInflowTime = time;
+        _distanceFromInflowBorder = _distance;
+        _placementOffset = placementOffset;
+    }
+
+    double placementOffset() const
+    {
+        return _placementOffset;
     }
 
     ///@}
