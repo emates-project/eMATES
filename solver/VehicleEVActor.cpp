@@ -304,7 +304,7 @@ void VehicleEVActor::configureStrategy(
 }
 
 //======================================================================
-void VehicleEVActor::_reportChargingFailure(
+void VehicleEVActor::reportChargingFailure(
     const VehicleEV* ev, const char* reason, const Section* section, bool isolate)
 {
 #pragma omp critical(out_critical)
@@ -332,7 +332,7 @@ void VehicleEVActor::_failChargingPlan(
         : trial.valid() ? "stale_charging_route" : trial.reason();
     const auto* section = restriction ? outgoing : trial.failedSection;
     const bool isolate = !ev->strictRouting() && !restriction && trial.energyOnlyFailure;
-    _reportChargingFailure(ev, reason, section, isolate);
+    reportChargingFailure(ev, reason, section, isolate);
     if (isolate)
     {
         ev->retireInfeasibleTrip(rear, front, trial);

@@ -21,6 +21,8 @@
 #include "TimeManager.hpp"
 #include "TrafficCounterComponent.hpp"
 #include "Vehicle.hpp"
+#include "VehicleEV.hpp"
+#include "VehicleEVActor.hpp"
 #include "VehicleBehavior.hpp"
 #include "VehicleBodyProperty.hpp"
 #include "VehicleDecision.hpp"
@@ -464,8 +466,17 @@ bool VehicleActor::_canAdvance(double gain)
         const auto* from = _location->prevIntersection();
         const auto* via = _location->section()->nextIntersection(_location->lane());
         const auto* out = via->nextSection(turn);
-        if (_vehicle->isUnintendedTerminal(turn) || !out || !via->hasValidPath(from, turn)
-            || out->entryRestriction(from, via, *_body->type()))
+        // Keep hard restrictions fatal, even when detected before entry.
+        const auto* restriction = out ? out->entryRestriction(from, via, *_body->type()) : nullptr;
+        if (restriction)
+        {
+            const auto* ev = dynamic_cast<const VehicleEV*>(_vehicle);
+            if (ev && ev->targetCS())
+                VehicleEVActor::reportChargingFailure(ev, restriction, out, false);
+            _vehicle->stopRouting(from, via, turn, restriction);
+            return false;
+        }
+        if (_vehicle->isUnintendedTerminal(turn) || !out || !via->hasValidPath(from, turn))
         {
             _vehicle->failMandatoryTurn(from, via, turn);
             return false;

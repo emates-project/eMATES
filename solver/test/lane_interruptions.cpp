@@ -43,6 +43,12 @@ namespace
             _lcActor.act();
         }
 
+        void advanceShift()
+        {
+            _lcDeterminer.determine();
+            _lcActor.act();
+        }
+
         void observe()
         {
             _scene.clear();
@@ -136,6 +142,29 @@ int main()
     check.expect(waiting.location()->lane() == &lane, "source one tick short");
     waiting.tryShift(target, LanePosition::Left, 6, 5);
     check.expect(waiting.location()->lane() == &lane, "target one tick short");
+
+    // Repeat in default mode. A full six-tick shift may finish exactly on
+    // the boundary. Reverse next to ensure no signed speed is carried over.
+    app.getGVManager().resetFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD", false);
+    waiting.tryShift(target, LanePosition::Left, 8, 8, &subject);
+    waiting.tryShift(target, LanePosition::Left, 6, 5);
+    check.expect(waiting.location()->lane() == &lane, "default recheck after gap");
+    for (const auto side : {LanePosition::Left, LanePosition::Right})
+    {
+        const bool left = side == LanePosition::Left;
+        auto& destination = left ? target : lane;
+        const double room = left ? 6. : 8.;
+        waiting.tryShift(destination, side, room, room);
+        check.expect(waiting.location()->lane() == &destination, "starting lane");
+        check.near(waiting.location()->error(), left ? -2.5 : 2.5, "first tick direction");
+        for (int step = 1; step < 6; ++step)
+        {
+            check.expect(waiting.decision()->isLaneChangeActive(), "lateral movement");
+            waiting.advanceShift();
+        }
+        check.expect(!waiting.decision()->isLaneChangeActive(), "completed on sixth tick");
+        check.near(waiting.location()->error(), 0., "lateral offset cleared");
+    }
 
     return check.failures ? 1 : 0;
 }

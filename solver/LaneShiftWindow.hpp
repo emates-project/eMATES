@@ -26,11 +26,13 @@ struct LaneShiftWindow
     // 単路進入ステップの余りと、次のステップからの最大加速を含む。
     // Reserve a full entry tick of carry-over and bound all subsequent
     // accelerations. Zero means no positive speed can be certified here.
-    double entrySpeed(double room) const
+    double entrySpeed(double room, int moves = 1) const
     {
-        if (!(steps > 0) || !std::isfinite(steps)) return 0;
-        return std::max(0., (room - 1.e-9) / ((steps + 1) * tick)
-                              - 0.5 * steps * tick * accel);
+        if (!(steps > 0) || !std::isfinite(steps) || moves <= 0) return 0;
+        // Each intermediate completion still consumes a forward step.
+        const double ticks = (steps + 1) * moves;
+        return std::max(0., (room - 1.e-9) / (ticks * tick)
+                              - 0.5 * (ticks - 1) * tick * accel);
     }
 
     // x += w * dt の更新後も w² <= u² + 2b(d - w*dt) を保つ。

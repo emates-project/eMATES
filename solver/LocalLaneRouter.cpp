@@ -389,7 +389,7 @@ void LocalLaneRouter::localReroute(
     {
         decideTargetLane(section, lane, distance);
     }
-    if (nextIntersection && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    if (nextIntersection)
     {
         _prepareMandatoryTurn(section, frontIntersection, nextIntersection);
     }
@@ -445,7 +445,9 @@ void LocalLaneRouter::_prepareMandatoryTurn(
                                  dt, _vehicle->body()->maxAcceleration());
     const double speed = max({_vehicle->velocity(), entry->speedLimit() / 3600.,
                               _localRoute->firstLane()->speedLimit() / 3600.});
-    if (window.steps <= 0 || window.entrySpeed(entry->length()) >= speed) return;
+    const int moves = road->numIn(road->intersection(0) == via ? 0 : 1) - 1;
+    if (moves <= 0 || window.steps <= 0
+        || window.entrySpeed(entry->length(), moves) >= speed) return;
     const auto* after = _globalRoute->next(via, next);
     const auto* wanted = after ? next->nextSection(after) : nullptr;
     if (!wanted || unsafeExit(*_vehicle, via, next, wanted)) return;
@@ -457,7 +459,9 @@ void LocalLaneRouter::_prepareMandatoryTurn(
     }
     if (!fallback || fallback->parent() != next) return;
     const auto* straight = next->nextSection(fallback);
-    if (!straight || !unsafeExit(*_vehicle, via, next, straight)) return;
+    if (!straight) return;
+    const bool unsafe = unsafeExit(*_vehicle, via, next, straight);
+    if (!unsafe && moves == 1) return;
     const auto reaches = [&](const Lane* lane) {
         vector<const Lane*> path;
         size_t budget = 512;
@@ -468,14 +472,28 @@ void LocalLaneRouter::_prepareMandatoryTurn(
     if (reaches(entry)) return;
     for (const auto side : {LP::Left, LP::Right})
     {
-        const Lane* target = nullptr;
-        double offset = 0;
-        entry->getSideLaneDistance(1.e-7, side, &target, &offset);
-        if (!target || !reaches(target)) continue;
-        const double room = min(entry->length(), target->length() - offset);
-        const double limit = window.entrySpeed(room);
-        if (limit > 0 && limit < speed) _entrySpeed = limit;
-        return;
+        // 連続変更では中間車線の完了ステップも縦に進む。
+        // Reserve room for all consecutive moves across the entry lanes.
+        const Lane* lane = entry;
+        double offset = 1.e-7;
+        double room = entry->length();
+        for (int count = 1; count <= moves; ++count)
+        {
+            const Lane* target = nullptr;
+            double position = 0;
+            lane->getSideLaneDistance(offset, side, &target, &position);
+            if (!target || target == lane || target->parent() != road) break;
+            room = min(room, target->length() - position);
+            if (reaches(target))
+            {
+                if (!unsafe && count == 1) return;
+                const double limit = window.entrySpeed(room, count);
+                if (limit > 0 && limit < speed) _entrySpeed = limit;
+                return;
+            }
+            lane = target;
+            offset = position;
+        }
     }
 }
 

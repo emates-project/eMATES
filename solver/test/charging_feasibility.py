@@ -544,6 +544,8 @@ class ChargingFailureIsolationTest(ChargingCase):
                 write("network", "0,11,1", "1,113311,0,2,9", "9,11,1", "2,331111,1,5,3",
                       "3,1111,2,8", "8,1111,3,5", "5,111111,2,4,8", "4,1111,5,7",
                       "7,1111,4,6", "6,11,7")
+                with (case / "init.txt").open("a") as stream:
+                    stream.write("FLAG_TRACE_LANE_LOOKAHEAD=true\n")
                 x = spacing
                 write("mapPosition", "0,-400,0,0", "1,0,0,0", f"2,{x},0,0", f"3,{x+2000},0,0",
                       f"8,{x+2000},-200,0", f"5,{x},-200,0", f"4,{x},-300,0",
@@ -563,6 +565,9 @@ class ChargingFailureIsolationTest(ChargingCase):
                 if forbidden:
                     self.assertIn("no feasible charging plan: vehicle=000000 reason=section", log)
                 elif spacing == 45:
+                    shifts = re.findall(r"lane_shift event=(\w+) vehicle=000000 section=000001000002", log)
+                    self.assertEqual(shifts, ["start", "finish", "start", "finish"])
+                    self.assertNotIn("enters intersection while lane changing", log)
                     self.assertEqual((ev["status"], ev["actual_exit"]), ("exited", "000006"))
                     self.assertIn("entered CS Veh: 000000", log)
                 else:

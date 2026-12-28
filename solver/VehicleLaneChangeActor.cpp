@@ -70,7 +70,8 @@ void VehicleLaneChangeActor::_startLaneChange()
         return;
     }
 
-    if (AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    // 先読みの範囲によらず、実際の移動には同じ完了条件を使う。
+    // The choice of planning horizon does not change physical feasibility.
     {
         // 車間が開くまでに進んだ分を反映し、実行開始時の両車線を検査する。
         // Recheck both lanes at acceptance, after any time spent waiting for a gap.
@@ -137,8 +138,7 @@ void VehicleLaneChangeActor::_updateError()
 
     // 横移動がちょうど整数ステップのときの丸め残り [m]。
     // Ignore sub-nanometre roundoff for an integral number of lateral steps.
-    if (abs(_errorRemaining) < 1.e-9
-        && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+    if (abs(_errorRemaining) < 1.e-9)
     {
         _errorRemaining = 0;
     }
