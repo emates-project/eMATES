@@ -8,6 +8,7 @@
 #include "LaneBundleBuildDirector.hpp"
 #include "LaneBundleBuilder.hpp"
 #include "RoadMapBuilder.hpp"
+#include <iostream>
 
 using namespace std;
 
@@ -16,7 +17,13 @@ bool LaneBundleBuildDirector::createInternalStructure()
 {
     for (auto itr : _builders)
     {
-        itr->createInternalStructure();
+        if (!itr->createInternalStructure())
+        {
+            const auto* bundle = itr->laneBundle();
+            cerr << "ERROR: createInternalStructure failed for lane bundle ["
+                 << (bundle ? bundle->id() : "unassigned") << "]" << endl;
+            return false;
+        }
     }
     return true;
 }
