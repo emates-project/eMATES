@@ -568,6 +568,11 @@ if(BUILD_MATES_CALC)
               $<TARGET_FILE:advmates-calc>)
     set_tests_properties(generation-schedule PROPERTIES LABELS "short;generation" TIMEOUT 240)
 
+    add_test(NAME intersection-files
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/intersection_files.py"
+              $<TARGET_FILE:advmates-calc> -v)
+    set_tests_properties(intersection-files PROPERTIES LABELS "short;network" TIMEOUT 60)
+
     add_executable(generation-statistics-test test/generation_statistics.cpp)
     target_link_libraries(generation-statistics-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(generation-statistics-test)

@@ -292,6 +292,7 @@ bool IntersectionBuilder::_includesLaneConnection(ifstream* fin)
 
     // 読み込み前の位置に戻す
     // Restore position before loading
+    fin->clear();
     fin->seekg(pos);
     return result;
 }
@@ -315,11 +316,9 @@ bool IntersectionBuilder::_includesRoadwayVertex(ifstream* fin)
         }
         transform(
             tokens[0].begin(), tokens[0].end(), tokens[0].begin(), ::tolower);
-        getline(*fin, line);
-
-        // 頂点座標が指定されているのであれば1カラム目が"vertex"である
-        // If roadway vertexes are given, the first column is "vertex".
-        if (tokens[0] == "vertex")
+        // getTokens はすでに有効行を1行読み込んでいる。
+        // getTokens already consumed one record. Match the vertex reader.
+        if (tokens.size() == 1 && tokens[0] == "vertex")
         {
             result = true;
             break;
@@ -328,6 +327,7 @@ bool IntersectionBuilder::_includesRoadwayVertex(ifstream* fin)
 
     // 読み込み前の位置に戻す
     // Restore position before loading
+    fin->clear();
     fin->seekg(pos);
     return result;
 }

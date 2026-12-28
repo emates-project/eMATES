@@ -93,6 +93,7 @@ bool IntersectionBuilder::_readLaneConnectionFromFile(ifstream* fin)
 
     // 読み込み前の位置に戻す
     // Restore position before loading
+    fin->clear();
     fin->seekg(pos);
     return true;
 }
