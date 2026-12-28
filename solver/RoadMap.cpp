@@ -278,7 +278,7 @@ void RoadMap::addStrandedAgent(VehicleEV* vehicle)
 
 namespace
 {
-    void finishStoppedEV(VehicleEV* vehicle)
+    void finishStoppedTrip(Vehicle* vehicle)
     {
         if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_TRIP_INFO"))
         {
@@ -299,7 +299,7 @@ namespace
         {
             agents.erase(it);
         }
-        finishStoppedEV(vehicle);
+        finishStoppedTrip(vehicle);
     }
 }
 
@@ -309,8 +309,27 @@ void RoadMap::queueInfeasibleTrip(VehicleEV* vehicle)
     _infeasibleTrips.push_back(vehicle);
 }
 
+void RoadMap::queueFailedTurn(Vehicle* vehicle)
+{
+#pragma omp critical(stopped_ev_queue)
+    _failedTurns.push_back(vehicle);
+}
+
 void RoadMap::retireInfeasibleTrips()
 {
+    // 進入前の拒否と、流出後の再探索失敗で予約車線が異なる。
+    // A failed recovery after exit can have a staged registration in
+    // addition to the lane that owned the vehicle at the start of this tick.
+    for (auto* vehicle : _failedTurns)
+    {
+        const auto* first = vehicle->actor()->firstCrossedLane();
+        const auto* current = vehicle->location()->lane();
+        if (first && first != current)
+            const_cast<Lane*>(first)->removeRetiredAgents({vehicle});
+        const_cast<Lane*>(current)->removeRetiredAgents({vehicle});
+        finishStoppedTrip(vehicle);
+    }
+    _failedTurns.clear();
     // 出庫を断念した車は構内、それ以外は位置更新前の交差点車線にいる。
     // A cancelled departure still occupies its station lane. Other failures
     // have advanced the location but still belong to the previous lane.
@@ -322,7 +341,7 @@ void RoadMap::retireInfeasibleTrips()
             // 発生直後は最初の車線の仮登録だけがある。前車線はまだない。
             // At generation putAgent has only staged the EV on its first lane.
             const_cast<Lane*>(location->lane())->removeRetiredAgents({vehicle});
-            finishStoppedEV(vehicle);
+            finishStoppedTrip(vehicle);
             continue;
         }
         // 登録元は最初の車線。prevLane は最後の境界で更新される。
@@ -373,7 +392,7 @@ void RoadMap::deleteStrandedAgents()
         {
             observation->batteryDepleted();
         }
-        finishStoppedEV(ev);
+        finishStoppedTrip(ev);
     }
 }
 

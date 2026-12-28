@@ -123,7 +123,7 @@ void VehicleActor::_driveStep()
      * @todo 2次精度にする
      */
     const double gain = _vehicle->velocity() * AppMates::getTimeManager().unit();
-    if (_vehicle->strictRouting() && !_canAdvance(gain))
+    if ((_vehicle->strictRouting() || _localRouter->missedTurnExit()) && !_canAdvance(gain))
     {
         return;
     }
@@ -187,7 +187,7 @@ void VehicleActor::finishMotion()
                  << lane->parent()->id() << " for vehicle " << _vehicle->id() << endl;
             exit(EXIT_FAILURE);
         }
-        if (_vehicle->strictRouting() && !_canAdvance(0)) return;
+        if ((_vehicle->strictRouting() || _localRouter->missedTurnExit()) && !_canAdvance(0)) return;
     }
 
 #ifdef INCLUDE_PEDESTRIANS
@@ -453,8 +453,25 @@ void VehicleActor::_runIntersection2Intersection()
 //======================================================================
 bool VehicleActor::_canAdvance(double gain)
 {
-    return !_location->intersection()
-        || _location->distance() + gain < _location->lane()->length()
+    if (_location->distance() + gain < _location->lane()->length()) return true;
+    // 変更を開始できなかったときだけ、終端に直結する進路を確定前に検査。
+    // A newly started shift clears nextLane until the connector is rebuilt.
+    // Never commit a forbidden exit or an unintended terminal after deferral.
+    const auto* turn = _localRouter->missedTurnExit();
+    if (turn && _location->section() && _location->nextLane()
+        && !_location->section()->containsLane(_location->nextLane()))
+    {
+        const auto* from = _location->prevIntersection();
+        const auto* via = _location->section()->nextIntersection(_location->lane());
+        const auto* out = via->nextSection(turn);
+        if (_vehicle->isUnintendedTerminal(turn) || !out || !via->hasValidPath(from, turn)
+            || out->entryRestriction(from, via, *_body->type()))
+        {
+            _vehicle->failMandatoryTurn(from, via, turn);
+            return false;
+        }
+    }
+    return !_vehicle->strictRouting() || !_location->intersection()
         || _location->intersection()->containsLane(_location->nextLane())
         || _canLeaveIntersection();
 }
@@ -774,12 +791,15 @@ void VehicleActor::_applyReroutes()
     // Rerouting
     if (_requiresReroute)
     {
-        const bool found = _vehicle->reroute(
-            _location->prevIntersection(),
-            _location->section()->anotherIntersection(
-                _location->prevIntersection()));
-        if (!found && _vehicle->strictRouting())
+        const auto* rear = _location->prevIntersection();
+        const auto* front = _location->section()->anotherIntersection(rear);
+        // 合法な別方向から残りの経由地や充電先を保って復帰を試みる。
+        // Recover from a legal alternative without dropping the original goal.
+        const bool recovering = _localRouter->missedTurnExit() == front;
+        const bool found = _vehicle->reroute(rear, front, !recovering);
+        if (!found && (recovering || _vehicle->strictRouting()))
         {
+            if (recovering) _vehicle->failMandatoryTurn(nullptr, rear, front);
             return;
         }
         _globalRoute->resetLastPassedIntersectionIndex();

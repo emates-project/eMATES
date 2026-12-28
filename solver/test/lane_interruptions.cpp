@@ -1,5 +1,6 @@
 #include "charging_fixture.hpp"
 #include "../LaneInSection.hpp"
+#include "../LaneInIntersection.hpp"
 #include "../Section.hpp"
 #include <algorithm>
 #include <array>
@@ -24,6 +25,22 @@ namespace
             _behavior.setLaneTo(&target);
             _behavior.setDistanceTo(distanceTo);
             _localRoute.setTargetUtility(utility);
+        }
+
+        void tryShift(Lane& target, LanePosition::Type side, double sourceRoom,
+                      double targetRoom, const Vehicle* blocker = nullptr)
+        {
+            _body->setMaxAcceleration(0);
+            _decision.setDecidedAccel(0);
+            _decision.setIsLaneChangeRequired(true);
+            _localRoute.setTargetDirection(side);
+            _location.setDistance(_location.lane()->length() - sourceRoom);
+            _scene.setDesiredLaneTo(&target);
+            _scene.setDesiredDistanceTo(target.length() - targetRoom);
+            _scene.setAdjLeader(blocker, -1.);
+            _scene.setAdjFollower(nullptr);
+            _lcDeterminer.determine();
+            _lcActor.act();
         }
 
         void observe()
@@ -101,5 +118,24 @@ int main()
     subject.observe();
     check.expect(!subject.scene()->interruptingLeader()
                  && !subject.scene()->interruptingFollower(), "empty watch list");
+    // A gap opens after the last safe start. Recheck both lanes, using
+    // six lateral ticks of 0.5 m and five forward ticks of 1 m each.
+    app.getGVManager().resetFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD", true);
+    app.getGVManager().resetNumeric("ERROR_VELOCITY", 18.);
+    road.setLaneWidth(3.);
+    Connector s(6, AmuPoint(0, 3, 0)), t(7, AmuPoint(200, 3, 0));
+    LaneInSection target("00000404", &s, &t, new AmuLineSegment(s.point(), t.point()), &road);
+    LaneInIntersection exit("00000005", &to, &t, new AmuLineSegment(to.point(), t.point()), &b);
+    lane.addNextLane(&exit);
+    target.addNextLane(&exit);
+    Car waiting("000006", road, lane, 192);
+    waiting.tryShift(target, LanePosition::Left, 8, 8, &subject);
+    check.expect(!waiting.decision()->isLaneChangeExecutable()
+                 && waiting.location()->lane() == &lane, "occupied gap");
+    waiting.tryShift(target, LanePosition::Left, 5, 6);
+    check.expect(waiting.location()->lane() == &lane, "source one tick short");
+    waiting.tryShift(target, LanePosition::Left, 6, 5);
+    check.expect(waiting.location()->lane() == &lane, "target one tick short");
+
     return check.failures ? 1 : 0;
 }

@@ -352,6 +352,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 
 単路入口でまだ隣車線に移れず、現在車線から目標への進路が見つからなかった場合は、同じ車線を進んで隣接する車線が現れた時点で、定期更新を待たずに局所経路を再探索します。車線変更の方向が既に決まっている場合はこの追加探索を行いません。
 
+動的方式では、選択した入口から隣の車線へ移らないと予定方向に進めず、直進すると指定外の終端または規制区間へ進む場合に、手前から進入速度を調整します。対象は入口から1回の横移動が可能なケースです。合法な別の流出先からは目的地を維持して復帰を試みます。回復できない場合は `mandatory_turn_unreachable` を記録し、通常モードでは当該車だけを走行失敗として終了します。厳格モードでは計算を停止します。
+
 動的方式では、安全な車間を確認した時点で両車線の残距離を再検査します。最初のステップから移動方向に応じた横速度を使い、横移動が完了する前にいずれかの車線で単路の終端に達する可能性があれば開始を見送ります（`lane_shift` の `defer`）。縦移動の見積もりには初回の決定加速度と以降の最大加速度を使います。
 
 従来の50 m判定は既定モードで使います。動的方式では目的地・充電先、入口が1車線の区間、規制、経路の循環などで先読みを打ち切ります。単路ごとに逆探索の取り出しは最大512回です。予算超過や適切な入口がない場合は直近の合法な進路を優先します。車間待ちは校正用の仮定です。実行時の車間条件は変わりません。
@@ -363,6 +365,8 @@ With `FLAG_DYNAMIC_LANE_LOOKAHEAD=true`, regular vehicles and EVs inspect up to 
 If the current lane can feed multiple entries, dynamic mode favors an entry that also permits the planned exit from the next section without a lane change. A separate check follows connectors back through the immediate junction and approach for up to 512 queue pops. If it cannot confirm a direct connection, feasible entries requiring a downstream change remain available.
 
 An adjacent lane may first become accessible some distance past the section entrance. If the current lane did not reach the planned movement and no shift direction has been chosen, dynamic mode retries local routing as soon as a new adjacent lane appears along the same lane, without waiting for the periodic update.
+
+In dynamic mode, the approach speed is limited when the selected entry requires one immediate shift to reach the intended turn and continuing straight would enter a prohibited section or an unintended terminal. Recovery through a legal exit keeps the destination. If recovery fails, `mandatory_turn_unreachable` indicates that the vehicle ended its trip unsuccessfully. In strict mode the simulation stops.
 
 Once a gap is safe, dynamic mode rechecks the remaining distance on both lanes. It uses the signed lateral speed from the first step and defers the move (`lane_shift` event `defer`) if either lane could reach the section boundary before lateral completion. The forward estimate uses the decided acceleration for the first step and maximum acceleration thereafter.
 

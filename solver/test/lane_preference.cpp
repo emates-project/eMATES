@@ -1,8 +1,31 @@
 #include "../LaneRoutePreference.hpp"
+#include "../LaneShiftWindow.hpp"
 #include <iostream>
 
 int main()
 {
+    // Entry then twelve longitudinal ticks before completion. The upper
+    // bound must hold even at maximum acceleration for the whole shift.
+    const LaneShiftWindow window(3.5, 10. / 3600., 100, 3.e-6);
+    const double u = window.entrySpeed(7);
+    if (!(u > 0 && u < 20. / 3600.) || !window.fits(7 - u * 100, u + .0003)
+        || window.fits(7 - u * 100, u + .00031) || window.entrySpeed(1) != 0)
+    {
+        std::cerr << "Invalid entry speed bound\n";
+        return 1;
+    }
+    double distance = 100;
+    double v = 60. / 3600.;
+    for (int tick = 0; distance > 0 && tick < 1000; ++tick)
+    {
+        const double w = std::min(v + .0003,
+            LaneShiftWindow::approachSpeed(u, distance, 5.e-6, 100));
+        if (w < v - .0005 - 1.e-12) return 1;
+        distance -= 100 * w;
+        v = w;
+    }
+    if (distance > 0 || v > u + 1.e-12) return 1;
+
     using Position = LanePosition;
     using Match = LocalLaneRouter::RouteMatch;
     const auto none = Match::NoPath;

@@ -7,6 +7,8 @@
  */
 #include "VehicleDeterminer.hpp"
 #include "AppMates.hpp"
+#include "LaneShiftWindow.hpp"
+#include "TimeManager.hpp"
 #include "LoggerManager.hpp"
 #include "Vehicle.hpp"
 #include "VehicleBehavior.hpp"
@@ -85,6 +87,25 @@ void VehicleDeterminer::_determineAcceleration()
     // Pick the lowest candidate
     assert(!accelCandidates.empty());
     double accel = *min_element(accelCandidates.begin(), accelCandidates.end());
+
+    // 必須変更を残す入口まで、選択済みの交差点内レーンも距離に含める。
+    // Brake toward a mandatory shift, including the selected connector lengths.
+    // Preserve stronger car-following / signal braking and physical limits.
+    const double target = _vehicle->localRouter()->entrySpeed();
+    if (target > 0 && _body->maxDeceleration() < 0)
+    {
+        const auto& path = _vehicle->localRoute()->localRoute();
+        const auto here = find(path.begin(), path.end(), _location->lane());
+        if (here != path.end() && here + 1 != path.end())
+        {
+            double distance = -_location->distance();
+            for (auto it = here; it + 1 != path.end(); ++it) distance += (*it)->length();
+            const double dt = AppMates::getTimeManager().unit();
+            const double limit = LaneShiftWindow::approachSpeed(
+                target, max(0., distance), -_body->maxDeceleration(), dt);
+            accel = min(accel, (limit - _behavior->velocity()) / dt);
+        }
+    }
 
     /*
      * 最大加速度，最大減速度を越えた場合の処理
