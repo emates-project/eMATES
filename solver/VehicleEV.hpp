@@ -371,8 +371,8 @@ public:
     const Section* failedSection {nullptr};
     const char* reason() const;
     bool canKeepCurrent {false};
-    // 通過済みで戻れない任意のCSを除き、全候補と現経路が電力量不足の場合に限る。
-    // Energy rejection of all plans except proven unreachable, already passed optional stops.
+    // 実際の流出先で選択可能な全案が予測電力量不足の場合に限る。
+    // Only a proven energy shortfall on all remaining usable plans.
     bool energyOnlyFailure {false};
     // 当初経路の判定と、候補全体の探索状況を分ける。
     // A rejected path is not proof that its destination is unreachable.
@@ -480,6 +480,7 @@ protected:
   using StationHistory = std::vector<const Intersection*>;
   std::unique_ptr<StationHistory> _reachedFastStations;
   bool _onFinalCorridor() const;
+  bool _missedChargingTurn(const Intersection* rear, const Intersection* front) const;
   bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
                     const Intersection* rear, const Intersection* front,
                     ChargingRouteTrial* failure, double fixedTargetJ = -1) const;

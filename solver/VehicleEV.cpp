@@ -4,6 +4,7 @@
  * ****************************************************************** */
 #include "CSNodeBase.hpp"
 #include "CSNodeFast.hpp"
+#include "CSNodeNormal.hpp"
 #include "EVRouteForecast.hpp"
 #include "RoadMap.hpp"
 #include "Section.hpp"
@@ -785,6 +786,24 @@ bool VehicleEV::_onFinalCorridor() const
 }
 
 //======================================================================
+// 旧経路と実際の進入位置が一致し、流出方向だけが異なることを確認する。
+// Require a known incoming movement and a legal exit different from the plan.
+bool VehicleEV::_missedChargingTurn(const Intersection* rear, const Intersection* front) const
+{
+    const auto& route = _globalRoute.route();
+    const auto& path = route.intersections();
+    const int pos = _globalRoute.lastPassedIntersectionIndex();
+    const auto* from = _location.prevIntersection();
+    const auto* section = _location.section();
+    return rear && front && from && section && _location.intersection() == rear
+        && section == rear->nextSection(front) && route.isValid() && pos > 0
+        && static_cast<size_t>(pos) + 1 < path.size() && path.back() == _globalRoute.goal()
+        && path[pos - 1] == from && path[pos] == rear && path[pos + 1] != front
+        && path[pos + 1] && rear->nextSection(path[pos + 1])
+        && rear->hasValidPath(from, front) && !section->entryRestriction(from, rear, *_body->type());
+}
+
+//======================================================================
 Intersection* VehicleEV::searchCS(CSSearchStrategyFnPtr callback)
 {
     const auto* rear = _location.intersection();
@@ -840,9 +859,11 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     using Status = ChargingRouteTrial::Status;
     using Scope = ChargingRouteTrial::Alternatives;
     bool energyOnly = true;
-    bool directShortfall = false;
-    bool onlyPastStops = _reachedFastStations && !strictRouting() && !_deferred
+    bool exhaustedShortfalls = true;
+    const Section* directShortfall = nullptr;
+    bool unreachableStops = !strictRouting() && !_deferred
         && (!targetCS() || targetCS() == _globalRoute.goal());
+    bool onlyPastStops = bool(_reachedFastStations);
     best.status = Status::Unavailable;
     // 同一車両・時点・重み・進入単路の候補間でのみ共有する。
     // Same vehicle, instant, weights and incoming section for this decision only.
@@ -924,28 +945,43 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         }
         const bool shortfall = trial.status == Status::BatteryInfeasible && trial.failedSection;
         energyOnly = energyOnly && shortfall;
+        const bool exhausted = shortfall && trial.roadFound && trial.energyChecked
+            && trial.alternatives == Scope::Exhausted;
+        exhaustedShortfalls = exhaustedShortfalls && exhausted;
         if (cs == _globalRoute.goal())
         {
-            directShortfall = shortfall && trial.roadFound && trial.energyChecked
-                && trial.alternatives == Scope::Exhausted;
+            if (exhausted) directShortfall = trial.failedSection;
         }
-        else if (onlyPastStops)
+        else if (unreachableStops)
         {
-            const auto& reached = *_reachedFastStations;
-            onlyPastStops = trial.status == Status::NoRoute && !trial.roadFound
-                && std::find(reached.begin(), reached.end(), cs) != reached.end();
+            unreachableStops = trial.status == Status::NoRoute && !trial.roadFound;
+            if (unreachableStops && onlyPastStops)
+            {
+                const auto& reached = *_reachedFastStations;
+                onlyPastStops = std::find(reached.begin(), reached.end(), cs) != reached.end();
+            }
         }
         if (evaluated) evaluated->add(cs, _globalRoute.goal(), std::move(trial), costs);
     }
     manager.releaseRouter(router);
     if (evaluated) evaluated->compareRoadCosts(_globalRoute.goal());
+    // 最終単路に入った後、単一接続の終点から任意のCSへは戻れない。
+    // A terminal OD or normal station leaves no detour on the committed last leg.
+    const bool lastLeg = directShortfall && front == _globalRoute.goal()
+        && front->numNexts() == 1 && (typeid(*front) == typeid(ODNode)
+                                     || dynamic_cast<const CSNodeNormal*>(front))
+        && _globalRoute.lastPassedGateIndex() + 2 == static_cast<int>(_globalRoute.gates().size())
+        && _globalRoute.lastPassedIntersectionIndex() + 2
+            == static_cast<int>(_globalRoute.route().intersections().size())
+        && directShortfall == rear->nextSection(front) && _location.section() == directShortfall;
+    const bool checkTerminal = unreachableStops && directShortfall && (onlyPastStops || lastLeg);
     if (actions)
     {
         priceChargingActions(*evaluated);
         bestCost = MAX_COST;
         // 物理的に全案が不足なら下で現経路も検査する。料金・域外の棄却は区別する。
         // Check the live route below on energy failures, never on pricing or external rejection.
-        if (evaluated->options.empty() && !energyOnly && !(onlyPastStops && directShortfall))
+        if (evaluated->options.empty() && !energyOnly && !checkTerminal)
         {
             if (best.valid()) best.status = Status::Unavailable;
             logAction(*this, "selected", {});
@@ -1014,11 +1050,20 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
         {
             // 直行と現経路の不足を別々に確認し、経路なしだけで電力量不足としない。
             // NoRoute on its own is never evidence of insufficient energy.
-            if (!energyOnly && onlyPastStops && directShortfall
+            if (!energyOnly && checkTerminal
                 && current.status == Status::BatteryInfeasible && current.failedSection
-                && _onFinalCorridor())
+                && ((lastLeg && current.failedSection == directShortfall)
+                    || (onlyPastStops && _onFinalCorridor())))
             {
                 energyOnly = true;
+            }
+            // 逸脱前の経路は再利用不可。実流出先での全探索結果を保持する。
+            // A stale plan cannot override exhaustive trials from the actual exit.
+            if (!strictRouting() && !_deferred && exhaustedShortfalls && directShortfall
+                && current.status == Status::InvalidInput && _missedChargingTurn(rear, front))
+            {
+                current.status = Status::BatteryInfeasible;
+                current.failedSection = directShortfall;
             }
             if (energyOnly || (current.status != Status::InvalidInput
                                && current.status != Status::BatteryInfeasible))

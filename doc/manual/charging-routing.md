@@ -390,6 +390,16 @@ If the current route and every tested candidate fail solely because of predicted
 
 In normal mode, an EV can also be removed individually on the final corridor if both its direct trial and its current plan fail the energy check. Only the terminal OD may remain mandatory. There must be no branch, U-turn or other station ahead of the committed exit. Every optional stop must have returned `no_route` for a fast station the EV has physically reached. Candidate logs retain `no_route`, while the trip ends with `battery_infeasible`. Passing through without charging does not count as a charging visit.
 
+通常モードで、次の2つの場合も当該EVだけを `battery_infeasible` として終了します。
+
+- 交差点で予定と異なる合法な単路へ流出し、実際の流出先から直行と全充電候補を調べ、代替探索を尽くしても全案が予測電力量不足だった場合。流入方向が旧経路と一致することを確認します。
+- すでに単一接続の終点（通常のODまたは普通CS）への最終単路に入り、直行と現経路がともにその単路で不足し、直行の代替探索が完了した場合。未訪問の必須経由地や別の充電目標がなく、任意の急速CSがすべて `no_route` なら、それらを通過した実績は問いません。
+
+Normal mode also ends just the affected EV trip with `battery_infeasible` in two cases.
+
+- After a legal turn that differs from the plan, the incoming road matches the plan and exhaustive searches from the actual exit reject the direct route and every charging candidate for insufficient energy.
+- On the last section into a single-connection OD or normal charging destination, both the direct and current plans fail the energy check on that section and the direct search has exhausted alternatives. With no remaining waypoint or other charging target, optional fast stations that all report `no_route` need not have been passed earlier.
+
 厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、予備量 `reserve_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
 
 Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J), required reserve (`reserve_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).
