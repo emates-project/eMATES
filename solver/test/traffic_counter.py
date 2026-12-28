@@ -11,6 +11,12 @@ from pathlib import Path
 
 
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data1"
+# Data1, 1 -> 0: 150 m between nodes, 2 m at the origin, then half of
+# five lanes plus the shoulder and the intersection margin at node 0.
+DATA1_APPROACH_M = 150 - 2 - (5 * 3.5 / 2 + 1 + 2)
+# Integrating link flow over time gives vehicle-distance / section length.
+# A passenger car enters with its center half a body length inside the link.
+DATA1_PASSENGER_FRACTION = (DATA1_APPROACH_M - 4.4 / 2) / DATA1_APPROACH_M
 NO_DETAIL = "--no-output-monitor-d"
 NO_SUMMARY = "--no-output-monitor-s"
 
