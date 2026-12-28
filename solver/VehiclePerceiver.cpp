@@ -382,6 +382,19 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
 #endif //VEHICLE_RECOG_MEASURE_TIME
 
     const ObjectInLane* front = _location->lane()->frontAgent(_vehicle);
+    if (front && _location->intersection()
+        && dynamic_cast<const CSNodeBase*>(_location->intersection()))
+    {
+        // 構内待機・給電車は入庫時のレーンに登録されたまま。通過車線上の
+        // 実前車だけを探し、入庫時の端数距離を車間として使わない。
+        // Admitted EVs retain their arrival lane and residual distance for
+        // bookkeeping. Follow the next road user, not the parked queue.
+        while (const auto* ev = dynamic_cast<const VehicleEV*>(front))
+        {
+            if (!ev->isWaiting() && !ev->isChargingInCS()) break;
+            front = _location->lane()->frontAgent(front);
+        }
+    }
     if (front)
     {
         const VirtualLeader* leader = new VirtualLeader(
