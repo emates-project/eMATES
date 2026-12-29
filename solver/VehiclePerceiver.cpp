@@ -871,6 +871,53 @@ bool VehiclePerceiver::_shouldStopBySignal(
 }
 
 //======================================================================
+namespace
+{
+struct Crossing
+{
+    double first = -1; // First centreline intersection [m]
+    double end   = -1; // Rear clearance station on the crossing lane [m]
+};
+
+Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
+                      const ObjectInLane* other, bool includeWidth = true)
+{
+    Crossing area;
+    for (const auto* path : entering->localRoute()->lanesInIntersection())
+    {
+        AmuPoint cp;
+        if (!path->createIntersectionPoint(crossing->lineSegment(), &cp))
+            continue;
+
+        const double along = crossing->lineSegment()->pointBegin().distance(cp);
+        if (area.first < 0) area.first = along;
+        if (!includeWidth) break;
+
+        // 同じ端点を共有する分岐・合流は従来の判定に任せる。
+        // Keep the existing rules for diverges and merges at shared connectors.
+        if (path->beginConnector() == crossing->beginConnector()
+            || path->endConnector() == crossing->endConnector())
+            continue;
+
+        const double own = path->lineSegment()->pointBegin().distance(cp);
+        const auto a = path->directionVector(own);
+        const auto b = crossing->directionVector(along);
+        const double scale = hypot(a.x(), a.y()) * hypot(b.x(), b.y());
+        const double cross = abs(a.x() * b.y() - a.y() * b.x());
+        if (cross <= 1e-8 * scale) continue;
+
+        // 交錯角に応じて両車の半幅を投影。交錯車線の終端で打ち切る。
+        // Project both half widths onto the crossing lane, bounded by its end.
+        // For perpendicular paths only the entrant's half width contributes.
+        const double dot = abs(a.x() * b.x() + a.y() * b.y());
+        const double margin = (entering->bodyWidth() * scale
+                               + other->bodyWidth() * dot) / (2 * cross);
+        area.end = max(area.end, min(crossing->length(), along + margin));
+    }
+    return area;
+}
+}
+
 bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
     const Intersection* nextInter, const vector<const Lane*>& clInter)
 {
@@ -879,141 +926,80 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
 #endif //VEHICLE_RECOG_MEASURE_TIME
 
     bool isStopped = false;
+    const double distance = _location->section()->distanceToNext(
+        _location->lane(), _location->distance());
+    const double room = distance - _body->bodyLength() / 2;
+    const bool checkClearance = nextInter->signal() && !pastStopLine(room);
 
-    for (auto itr_c : clInter)
-    {
-        const ObjectInLane* clTail = itr_c->tailAgent();
-        for (const ObjectInLane* clAgent = clTail; //
-             clAgent != nullptr;                   //
-             clAgent = itr_c->frontAgent(clAgent))
+    // 停止線直前では実際の通過を待ち、遠方では到達時刻を比較する。
+    // Near the line require actual clearance. Further upstream compare
+    // the arrival and clearance times in ms. Keep the 20 m approach rule.
+    const auto heldBy = [&](const Lane* lane, const ObjectInLane* other,
+                            bool downstream) {
+        const auto area = crossingArea(_vehicle, lane, other, checkClearance);
+        const double rear = other->distance() - other->bodyLength() / 2;
+        double remaining;
+        if (area.end >= 0)
         {
-            // 簡易検索の場合は最後尾エージェントのみ
-            // For simple search, search only the last agent
-            if (!_checksCollisionStrictly && clAgent != clTail)
-            {
-                break;
-            }
-            // 自分自身は無視する
-            // Ignore the subject car itself
-            if (clAgent == _vehicle)
-            {
-                continue;
-            }
+            remaining = area.end - rear - (downstream ? lane->length() : 0);
+            if (remaining <= 0) return false;
+        }
+        else
+        {
+            // 信号なし又は交錯領域がなければ従来の中心線判定を維持。
+            // Retain the centreline rule outside signalized crossings.
+            if (downstream || (area.first >= 0 && area.first < rear)) return false;
+            remaining = nextInter->distanceToNext(lane, other->distance());
+        }
 
-            //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-            // 交錯する地点までの距離を計算する
-            // Find the distance to a collision point
-            bool                       hasPassedCollisionPoint = false;
-            const vector<const Lane*>& liInter
-                = _localRoute->lanesInIntersection();
+        double arrival = 0;
+        if (distance >= 20)
+        {
+            arrival = _behavior->velocity() > 1.0e-6
+                ? (area.end >= 0 ? room : distance) / _behavior->velocity()
+                : 100000.;
+        }
+        const double clearance = other->velocity() < 1.0e-6
+            ? 100000. : remaining / other->velocity();
+        if (arrival >= clearance) return false;
 
-            for (auto itr_l : liInter)
+        if (area.end >= 0) _scene->limitMotion(room);
+        _scene->addLeader(new VirtualLeader(
+            room, 0, VirtualLeader::VEHICLE_CLINT, "Vehicle ID:" + other->id()));
+        return true;
+    };
+
+    for (const auto* lane : clInter)
+    {
+        // 中心が流出しても後端が交錯領域に残る場合がある。
+        // The centre may already be on a successor while the rear still
+        // occupies the crossing. Only follow the actual movement.
+        if (checkClearance)
+        {
+            for (const auto* exit : lane->nextLanes())
             {
-                // 交錯地点
-                // Collision point
-                AmuPoint cp;
-                if (itr_l->createIntersectionPoint(itr_c->lineSegment(), &cp))
+                const auto* tail = exit->tailVehicle();
+                if (tail && tail->location()->prevLane() == lane
+                    && tail->distance() < tail->bodyLength() / 2
+                    && heldBy(lane, tail, true))
                 {
-                    // 交錯地点までの距離
-                    // Distance to the collision point
-                    double ltc
-                        = itr_c->lineSegment()->pointBegin().distance(cp);
-
-                    // clAgentがすでに交錯地点を通過している場合
-                    // If clAgent has already passed the collision point
-                    if (ltc < clAgent->distance() - clAgent->bodyLength() / 2)
-                    {
-                        hasPassedCollisionPoint = true;
-                    }
-                    /*
-                     * 交錯地点が1つでも見つかればそれ以上探索しない
-                     *
-                     * If even one collision point is found, not search
-                     * any further
-                     */
+                    isStopped = true;
                     break;
                 }
             }
-
-            if (hasPassedCollisionPoint)
+            if (isStopped) break;
+        }
+        for (const auto* agent = lane->tailAgent(); agent;
+             agent = lane->frontAgent(agent))
+        {
+            if (agent != _vehicle && heldBy(lane, agent, false))
             {
-                continue;
-            }
-
-            //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-            /*
-             * まだ交錯地点を通過していない車両に対する処理
-             *
-             * Processing for var that have not yet passed the collision
-             * point
-             */
-
-            // 自分が交差点に到達するまでの時間 (Time To Intersection)
-            // Time to reach the intersection (Time To Intersection)
-            double thisTti;
-
-            /*
-             * 交差点に接近している場合は速度に関係なくゼロ
-             *
-             * Zero if approaching the intersection, regardless of
-             * velocity
-             */
-            if (_location->section()->distanceToNext(
-                    _location->lane(), _location->distance())
-                < 20)
-            {
-                thisTti = 0.0;
-            }
-
-            // 速度がゼロでなければ実際にかかる時間
-            // Actual time if the velocity is non-zero
-            else if (_behavior->velocity() > 1.0e-6)
-            {
-                thisTti = _location->section()->distanceToNext(
-                              _location->lane(), _location->distance())
-                    / _behavior->velocity();
-            }
-            // 停車中ならひとまず100 s
-            // 100 s if the car is pausing
-            else
-            {
-                thisTti = 100.0 * 1000;
-            }
-
-            // 相手が交差点を通過するまでの時間 (Time To Pass)
-            // Time until clAgent passes the intersection (Time To Pass)
-            double thatTtp;
-
-            // 停車中ならひとまず100 s
-            // 100 s if clAgent is pausing
-            if (clAgent->velocity() < 1.0e-6)
-            {
-                thatTtp = 100.0 * 1000;
-            }
-
-            // 速度がゼロでなければ実際にかかる時間
-            // Actual time if the velocity is non-zero
-            else
-            {
-                thatTtp = nextInter->distanceToNext(itr_c, clAgent->distance())
-                    / clAgent->velocity();
-            }
-
-            // thisTtiがthatTtpより小さければであれば交錯の可能性がある
-            // Possible collision if thisTti is less than thatTtp
-            if (thisTti < thatTtp)
-            {
-                const VirtualLeader* leader = new VirtualLeader(
-                    _location->section()->distanceToNext(
-                        _location->lane(), _location->distance())
-                        - _body->bodyLength() / 2,
-                    0, VirtualLeader::VEHICLE_CLINT,
-                    "Vehicle ID:" + clAgent->id());
-                _scene->addLeader(leader);
                 isStopped = true;
                 break;
             }
+            if (!_checksCollisionStrictly) break;
         }
+        if (isStopped) break;
     }
 
 #ifdef VEHICLE_RECOG_MEASURE_TIME
@@ -1070,6 +1056,12 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         = AppMates::getGVManager().getNumeric("GAP_ACCEPTANCE_VEHICLE_CROSS")
         * 1000; // [s]->[ms]
 
+    const double ownRoom = _location->section()->distanceToNext(
+        _location->lane(), _location->distance()) - _body->bodyLength() / 2;
+    const bool clearing = nextInter->signal() && pastStopLine(ownRoom)
+        && nextInter->permission(thisDir, _localRoute->turning(), nullptr)
+            == Signal::Permission::PROHIBITION;
+
     for (unsigned int i = 0; i < clSection.size(); i++)
     {
         // 相手の進入方向
@@ -1110,6 +1102,32 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             {
                 continue;
             }
+        }
+
+        // 旧現示で前端だけが進入した交錯車にも、中心の進入まで先を譲る。
+        // Give a committed front precedence until its centre enters. Do not
+        // reverse priorities if both movements already crossed the line.
+        if (signal && thatPermission == Signal::Permission::PROHIBITION
+            && !pastStopLine(ownRoom))
+        {
+            const auto& lanes = headVehicle->localRoute()->lanesInIntersection();
+            if (any_of(lanes.begin(), lanes.end(), [&](const Lane* lane) {
+                    return crossingArea(_vehicle, lane, headVehicle).end >= 0;
+                }))
+            {
+                _scene->limitMotion(ownRoom);
+                _scene->addLeader(new VirtualLeader(
+                    ownRoom, 0, VirtualLeader::VEHICLE_CLSEC,
+                    "Vehicle ID:" + headVehicle->id()));
+                isStopped = true;
+                break;
+            }
+        }
+        if (clearing)
+        {
+            const double room = nextInter->nextSection(thatDir)->distanceToNext(
+                clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
+            if (!pastStopLine(room)) continue;
         }
 
         if (_yields(nextInter, thisDir, thatDir, headVehicle))

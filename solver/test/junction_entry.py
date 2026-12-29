@@ -18,8 +18,8 @@ JUNCTION = "000000"
 
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
-             settings=()):
-    """1 -> 0 -> 2 turns right across the path of 3 -> 0 -> 1."""
+             settings=(), crossing=None):
+    """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
 
@@ -43,18 +43,26 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                 f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
         requests = ["11000,1,2,2-1,0"] if turn else []
         requests.append(f"{11000+offset},3,1,2-1,0")
+        other = 3
+        if crossing:
+            truck_speed, other = crossing
+            write("vehicleFamily.txt", "2-2,12,2.5,3,0,3,-5,1,0.5,0",
+                  "2-1,4.4,1.83,1.315,0,3,-5,1,0.5,0")
+            write("speedLimit.txt", f"1,0,{truck_speed}", "0,3,2")
+            requests = [f"6500,{other},{(other + 1) % 4 + 1},2-1,0", "11000,1,3,2-2,0"]
         write("fixedGenerateTable.txt", *requests)
         (p / "signals").mkdir()
         times = [ms for ms, _, _ in phases] + [120000]
         splits = " ".join(str(b-a) for a, b in zip(times, times[1:]))
         write("signals/000000.msf", "0 86400000 120000 " + splits)
         write("signals/000000.msa", str(len(phases)),
-              *(f"{a} 2 2 0 2 {b} 2 2 0 2" for _, a, b in phases))
+              *(f"{a} 2 " + " ".join((b if i == other else RED) + " 2"
+                                        for i in (2, 3, 4)) for _, a, b in phases))
         for node in chain[1:-1]:
             write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
             write(f"signals/{node:06d}.msa", "1", "1 0 2 1 0 2")
         result = subprocess.run(
-            [str(DRIVER), "-d", str(p) + "/", "-r", "1", "-t", "70000", "-s", "-L",
+            [str(DRIVER), "-d", str(p) + "/", "-r", "1", "-t", "85000" if crossing else "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
             cwd=p, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
             env=dict(os.environ, EMATES_TEST_OBSERVE="1", OMP_NUM_THREADS="1"))
@@ -72,7 +80,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             paths.setdefault(car["id"], []).append(car)
     # The straight exit and the right turn's approach share an undirected road ID.
     paths = {trace[0]["road"]: trace for trace in paths.values()}
-    straight_in = "".join(f"{node:06d}" for node in sorted(chain[-2:]))
+    straight_in = (f"{other:012}" if crossing else
+                   "".join(f"{node:06d}" for node in sorted(chain[-2:])))
     if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
     return paths
@@ -93,6 +102,42 @@ class JunctionEntry(unittest.TestCase):
         self.assertGreaterEqual(min(map(clearance, held)), -1e-7)
         self.assertEqual(int(held[-1]["ms"]), until - 100)
         self.assertEqual(float(held[-1]["speed"]), 0)
+
+    def test_phase_clearance(self):
+        # At 4 km/h the cab is across the stop line but the centre remains
+        # upstream on green release. At 5 km/h the centre is already inside.
+        # Keep the exit slow to expose the tail after the lane transition.
+        for speed, yellow, red, release in ((4, 38000, 41000, 42000),
+                                             (5, 39000, 42000, 44000)):
+            for leg in (2, 3, 4):
+                with self.subTest(speed=speed, leg=leg):
+                    paths = simulate([(0, GREEN, RED), (yellow, YELLOW, RED),
+                                      (red, RED, RED), (release, RED, GREEN)],
+                                     span=50, crossing=(speed, leg))
+                    truck, car = paths[TURN_IN], paths[f"{leg:012}"]
+                    at_release = next(r for r in truck if int(r["ms"]) == release - 100)
+                    self.assertEqual(entry(truck) > release, speed == 4)
+                    if speed == 4:
+                        self.assertLess(clearance(at_release), 0)
+                    self.assertIsNotNone(entry(car))
+                    self.assertGreater(entry(car), release)
+                    self.assertEqual(car[-1]["road"], f"{(leg + 1) % 4 + 1:06}")
+                    if leg == 3:
+                        # Opposing through lanes do not conflict.
+                        self.assertLess(entry(car), release + 4000)
+                        continue
+                    # For a perpendicular crossing, the rear must clear
+                    # both the centreline and half the traversing car width.
+                    edge = float(car[0]["px"]) + float(car[0]["width"]) / 2
+                    free = next(int(r["ms"]) for r in truck
+                                if float(r["px"]) - float(r["length"]) / 2 >= edge)
+                    self.assertHeld(car, free, car[0]["road"])
+                    self.assertLess(entry(car), free + 4000)
+                    # Do not wait for the whole intersection to become empty.
+                    at_entry = next(r for r in truck if int(r["ms"]) == entry(car))
+                    if leg == 4:
+                        self.assertEqual(at_entry["road"], STRAIGHT_IN)
+                        self.assertLess(float(at_entry["x"]), float(at_entry["length"]) / 2)
 
     def test_right_turn(self):
         for offset in (400, 2900, 3000, 4500):
