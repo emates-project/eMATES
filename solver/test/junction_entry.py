@@ -17,7 +17,7 @@ TURN_IN, STRAIGHT_IN = "000000000001", "000000000003"
 JUNCTION = "000000"
 
 
-def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None):
+def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=()):
     """1 -> 0 -> 2 turns right across the path of 3 -> 0 -> 1."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -25,9 +25,16 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None):
         def write(name, *lines):
             (p / name).write_text("\n".join(lines) + "\n")
 
-        write("network.txt", "0,11111111,1,2,3,4", "1,11,0", "2,11,0", "3,11,0", "4,11,0")
+        # 直進側の道路を青信号の二枝交差点で分割する。単位は原点からの距離 [m]。
+        # Split the straight approach at green two-arm nodes, at offsets [m] from 0.
+        chain = [0, *range(5, 5 + len(splits_at)), 3]
+        write("network.txt", f"0,11111111,1,2,{chain[1]},4", "1,11,0", "2,11,0",
+              f"3,11,{chain[-2]}", "4,11,0",
+              *(f"{node},1111,{prev},{nxt}" for prev, node, nxt in
+                zip(chain, chain[1:], chain[2:])))
         write("mapPosition.txt", "0,0,0,0", f"1,{-span},0,0", f"2,0,{-span},0",
-              f"3,{span},0,0", f"4,0,{span},0")
+              f"3,{span},0,0", f"4,0,{span},0",
+              *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
         write("init.txt", "NUM_THREAD=1", f"SPEED_LIMIT_SECTION={speed}",
               f"SPEED_LIMIT_INTERSECTION={speed}")
         if gap is not None:
@@ -42,6 +49,9 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None):
         write("signals/000000.msf", "0 86400000 120000 " + splits)
         write("signals/000000.msa", str(len(phases)),
               *(f"{a} 2 2 0 2 {b} 2 2 0 2" for _, a, b in phases))
+        for node in chain[1:-1]:
+            write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
+            write(f"signals/{node:06d}.msa", "1", "1 0 2 1 0 2")
         result = subprocess.run(
             [str(DRIVER), "-d", str(p) + "/", "-r", "1", "-t", "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
@@ -61,7 +71,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None):
             paths.setdefault(car["id"], []).append(car)
     # The straight exit and the right turn's approach share an undirected road ID.
     paths = {trace[0]["road"]: trace for trace in paths.values()}
-    if set(paths) != ({TURN_IN, STRAIGHT_IN} if turn else {STRAIGHT_IN}):
+    straight_in = "".join(f"{node:06d}" for node in sorted(chain[-2:]))
+    if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
     return paths
 
@@ -114,6 +125,29 @@ class JunctionEntry(unittest.TestCase):
                                  span=span)[STRAIGHT_IN]
                 self.assertHeld(trace)
                 self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_downstream_stop_line(self):
+        # 中間交差点の有無で同じ停止線への制動が変わらないこと。
+        # Segmenting a straight road must preserve braking for the same stop line.
+        phases = [(0, RED, RED), (65000, GREEN, GREEN)]
+        reference = simulate(phases, turn=False, span=822, speed=80)[STRAIGHT_IN]
+        for splits_at in ((22,), (22, 40)):
+            with self.subTest(splits_at=splits_at):
+                trace, = simulate(phases, turn=False, span=822, speed=80,
+                                  splits_at=splits_at).values()
+                approach = "000000000005"
+                last = [r for r in trace if r["road"] == approach]
+                self.assertTrue(last)
+                self.assertHeld(last, 65000, approach)
+                self.assertIsNotNone(entry(trace))
+                self.assertGreater(entry(trace), 65000)
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(len(trace), len(reference))
+                for row, expected in zip(trace, reference):
+                    self.assertEqual(row["ms"], expected["ms"])
+                    for key in ("px", "speed"):
+                        self.assertAlmostEqual(float(row[key]), float(expected[key]), delta=1e-6)
 
     def test_phase_change(self):
         # With 3 s of yellow there is enough room to brake normally. For a
