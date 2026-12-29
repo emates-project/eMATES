@@ -208,6 +208,10 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "YELLOW_REACTION_TIME" && number < 0)
+            invalid("a nonnegative reaction time in seconds");
+        if (key == "YELLOW_NORMAL_DECELERATION" && number <= 0)
+            invalid("a positive deceleration magnitude in m/s^2");
         if (key == "LANE_LOOKAHEAD_GAP_SECONDS" && number < 0)
             invalid("a nonnegative lane-change gap wait in seconds");
         if (key == "EV_CHARGING_TRIGGER_SOC" && (number <= 0 || number > 1))
