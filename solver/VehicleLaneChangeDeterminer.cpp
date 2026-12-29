@@ -134,10 +134,12 @@ bool VehicleLaneChangeDeterminer::isGapAcceptable(
         return true;
     }
 
-    // 加速度を算出
-    // Calculate acceleration
-    double accel     = follower->determiner()->calcAcceleration(gap, sDis);
-    double threshold = follower->body()->maxDeceleration()
+    // 後車の制動限界と変更要求車の効用で許容値を決める。等号は受容。
+    // The follower supplies the braking limit, the requester the utility.
+    // Equality is acceptable. Both accelerations are in m/ms².
+    const double accel
+        = follower->determiner()->predictLaneChangeAcceleration(gap, sDis);
+    const double threshold = follower->body()->maxDeceleration()
         * _vehicle->localRoute()->targetUtility();
     if (accel < threshold)
     {

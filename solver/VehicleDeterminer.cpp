@@ -149,12 +149,21 @@ double VehicleDeterminer::calcAcceleration(
 double VehicleDeterminer::calcAcceleration(
     double distance, double safetyDistance) const
 {
+    return predictLaneChangeAcceleration(distance, safetyDistance);
+}
+
+//======================================================================
+double VehicleDeterminer::predictLaneChangeAcceleration(
+    double distance, double safetyDistance) const
+{
     if (!(distance > 1e-12))
     {
         return _body->maxDeceleration();
     }
-    // Do not clip predicted braking demand for positive gaps. A lane
-    // change can require more braking than a follower can deliver.
+    // 速度と車間の負荷を加算する。最大減速度で丸めると、効用が1のときに
+    // 物理限界を超える減速要求も閾値と等しくなり、受容されてしまう。
+    // Sum both penalties. Clipping would let a demand beyond the braking
+    // limit pass as equality when the lane change utility is one.
     return _body->maxAcceleration()
         * (1 - pow(_vehicle->velocity() / _scene->vMax(), 4.0)
            - pow(safetyDistance / distance, 2.0));
