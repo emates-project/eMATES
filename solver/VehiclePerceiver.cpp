@@ -394,17 +394,25 @@ void VehiclePerceiver::perceive()
     canEnterNextInter = !(_shouldStopBySignal(nextInter, prevInter, horizon));
 
     //------------------------------------------------------------------
-    /*
-     * 単路内先頭車両の処理
-     *   次の交差点で走行を終了する場合は無視する.
-     *
-     * Processing for the front car on a section
-     *   Skip this check at the end of the road leg.
-     */
-    if (_location->section()                                              //
-        && canEnterNextInter                                              //
-        && _location->section()->isHeadAgent(_vehicle, _location->lane()) //
-        && !_vehicle->endsRoadLegAt(nextInter))
+    // 右左折時は先頭車になる前から，追従に加えて旋回・対向車に備える。
+    // Keep following the leader, but prepare for a turn before becoming first.
+    const auto* section = _location->section();
+    const bool approach = section && canEnterNextInter;
+    const bool first = approach && section->isHeadAgent(_vehicle, _location->lane());
+    const auto turn = _localRoute->turning();
+    double turnRange = 0; // [m]
+    if (approach && (turn == RD::RIGHT || turn == RD::LEFT))
+    {
+        // 停止中の仮想先行車との希望車間に1ステップの移動距離を加える。
+        // Braking cue from the same following law used for a stopped leader.
+        const double v = _behavior->velocity();
+        turnRange = max(horizon, _vehicle->determiner()->calcSafetyDistance(
+            v, v, _scene->desiredHeadway()) + _body->bodyLength() / 2
+            + v * AppMates::getTimeManager().unit());
+    }
+    const bool prepare = !first && turnRange > 0 && _behavior->velocity() > 1.e-6
+        && section->distanceToNext(_location->lane(), _location->distance()) <= turnRange;
+    if ((first || prepare) && !_vehicle->endsRoadLegAt(nextInter))
     {
         //--------------------------------------------------------------
         // 交錯レーン探索の準備
@@ -417,28 +425,29 @@ void VehiclePerceiver::perceive()
         // Lanes within a section upstream of collision lanes
         vector<const Lane*> clSection;
 
-        nextInter->getCollisionLanes(
-            _localRoute->lanesInIntersection(), clInter, clSection);
+        if (first || turn == RD::RIGHT)
+            nextInter->getCollisionLanes(
+                _localRoute->lanesInIntersection(), clInter, clSection);
 
         //--------------------------------------------------------------
         // 交差点内交錯レーン
         // Collision lanes in intersection
-        canEnterNextInter
-            = !(_shouldStopByCollisionInIntersection(nextInter, clInter));
+        if (first)
+            canEnterNextInter = !_shouldStopByCollisionInIntersection(nextInter, clInter);
 
         //--------------------------------------------------------------
         // 交差点内交錯レーンの上流の単路内レーン
         // Lanes within a section upstream of collision lanes
-        if (canEnterNextInter)
+        if (canEnterNextInter && (first || turn == RD::RIGHT))
         {
-            canEnterNextInter
-                = !(_shouldStopByCollisionInSection(nextInter, clSection));
+            canEnterNextInter = !_shouldStopByCollisionInSection(
+                nextInter, clSection, turnRange, !first);
         }
 
         //--------------------------------------------------------------
         // 交差点通過後の単路部の空きスペース
         // Space on the section after passing the intersection
-        if (canEnterNextInter)
+        if (first && canEnterNextInter)
         {
             canEnterNextInter = !(_shouldStopByShortSpace());
         }
@@ -453,7 +462,7 @@ void VehiclePerceiver::perceive()
 #ifdef INCLUDE_PEDESTRIANS
             // 歩行者
             // Pedestrian
-            _pedExt->searchPedestrian();
+            if (first) _pedExt->searchPedestrian();
 #endif //INCLUDE_PEDESTRIANS
         }
     }
@@ -1043,6 +1052,117 @@ Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
     }
     return area;
 }
+
+// 予定経路と通行規制・信号のすべてが合う場合に限り先読みする。
+// Only project a permitted movement along the actual route.
+bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
+                     int out, double room)
+{
+    const auto* from = node->next(in);
+    const auto* exit = node->nextSection(out);
+    if (!exit || car->endsRoadLegAt(node)
+        || car->globalRoute()->next(from, node) != node->next(out)
+        || exit->entryRestriction(from, node, *car->body()->type()))
+        return false;
+    const auto* signal = node->signal();
+    if (!signal || pastStopLine(room)) return true;
+    const auto turn = node->relativeDirection(in, out);
+    const auto permission = node->permission(in, turn, nullptr);
+    if (permission != Signal::Permission::PERMISSION
+        && permission != Signal::Permission::CREEPING)
+        return false;
+    if (signal->mainColor(in) != SignalColor::MainState::YELLOW) return true;
+
+    // 局所の黄判断は直近のみ。遠方には現在の旋回・乱数を流用しない。
+    // A distant yellow has no committed choice yet. Only check reachability
+    // before the end of yellow at the current speed.
+    const auto* loc = car->location();
+    const auto* road = loc->section();
+    if (road && road->intersection(road->isUp(loc->lane())) == node)
+        return !car->perceiver()->stopsOnYellow(room, signal, in);
+    const auto now = AppMates::getTimeManager().time();
+    return room < car->velocity() * signal->yellowRemaining(in, now);
+}
+
+// 交差点間が短い場合に，対向直進の連続した車線を遡る。
+// Trace a continuous straight approach. A projected arrival is only a
+// braking cue, never a crossing reservation. Range [m], latest arrival [ms].
+const Vehicle* upstreamOpponent(
+    const Vehicle* turning, const Intersection* target, const Lane* entry,
+    int dir, double range, double latest)
+{
+    // 分岐を列挙せず，環状経路でも探索量を制限する。
+    // Bound work even on cycles. Do not enumerate branches behind a fork.
+    if (entry->length() >= range) return nullptr;
+    const auto a = entry->directionVector();
+    constexpr size_t maxSteps = 32;
+    const Lane* path[maxSteps];
+    const Lane* lane = entry;
+    double distance = entry->length();
+    size_t count = 0;
+    while (distance < range && count < maxSteps && !lane->previousLanes().empty())
+    {
+        path[count++] = lane;
+        lane = lane->previousStraightLane();
+        if (!lane || lane == entry || lane->parent() == target) break;
+        // 二枝交差点では屈曲部も直進とみなされるので偏角45度未満に限定。
+        // A two-arm bend may count as straight. Project only within 45 degrees.
+        const auto b = lane->directionVector();
+        if (a.x() * b.x() + a.y() * b.y() <= abs(a.x() * b.y() - a.y() * b.x()))
+            break;
+        const auto* via = dynamic_cast<const Intersection*>(lane->parent());
+        if (via && dynamic_cast<const ODNode*>(via)
+            && !dynamic_cast<const CSNodeFast*>(via))
+            break;
+        if (via && via->relativeDirection(lane) != RD::STRAIGHT) break;
+        distance += lane->length();
+        const auto* car = lane->headVehicle();
+        if (!car) continue;
+
+        distance -= car->distance();
+        if (car == turning || car->behavior()->sleepDuration() > 0
+            || car->velocity() <= 1.e-6 || distance > range
+            || distance / car->velocity() >= latest)
+            break;
+
+        // 先頭車の既知の走行レーンと途中の信号を順に照合する。
+        // Only the first car is visible. Check its lane plan and each signal.
+        double room = lane->length() - car->distance() - car->bodyLength() / 2;
+        while (count)
+        {
+            const auto* next = path[--count];
+            const auto* plan = lane == car->location()->lane()
+                ? car->location()->nextLane() : nullptr;
+            if (!plan) plan = car->localRoute()->next(lane);
+            if (plan && next != plan) return nullptr;
+            const auto* node = dynamic_cast<const Intersection*>(next->parent());
+            if (node && lane->parent() != node
+                && !projectsThrough(car, node, next->beginDirection(),
+                                    next->endDirection(), room))
+                return nullptr;
+            room += next->length();
+            lane = next;
+        }
+
+        // 直近の交差点の転向とは別に，対象交差点の行先と交錯を確認。
+        // The local turn can belong to an earlier node. Check the target exit.
+        const auto* out = car->globalRoute()->next(target->next(dir), target);
+        const int exit = out ? target->direction(out) : -1;
+        if (exit < 0 || !projectsThrough(car, target, dir, exit, room)) break;
+        const auto turn = target->relativeDirection(dir, exit);
+        if (turn != RD::STRAIGHT && turn != RD::LEFT) break;
+        const auto* planned = car->localRoute()->next(entry);
+        for (const auto* branch : entry->nextLanes())
+        {
+            if (planned && planned != branch) continue;
+            if (branch->parent() == target && branch->endDirection() == exit
+                && crossingArea(turning, branch, car, false).first >= 0)
+                return car;
+        }
+        break;
+    }
+    return nullptr;
+}
 }
 
 bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
@@ -1138,7 +1258,8 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
 
 //======================================================================
 bool VehiclePerceiver::_shouldStopByCollisionInSection(
-    const Intersection* nextInter, const vector<const Lane*>& clSection)
+    const Intersection* nextInter, const vector<const Lane*>& clSection,
+    double turnRange, bool preview)
 /*
  * 単路部内を走行中で，交差点内で他車と交錯する可能性のある車両が
  * 交差点手前で停止するかどうかの判定は以下の手順に従う
@@ -1183,8 +1304,13 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         = AppMates::getGVManager().getNumeric("GAP_ACCEPTANCE_VEHICLE_CROSS")
         * 1000; // [s]->[ms]
 
-    const double ownRoom = _location->section()->distanceToNext(
-        _location->lane(), _location->distance()) - _body->bodyLength() / 2;
+    const double distance = _location->section()->distanceToNext(
+        _location->lane(), _location->distance());
+    const double ownRoom = distance - _body->bodyLength() / 2;
+    // 直近は3秒，停止中は100秒。分割前後で同一の予測時間を使う。
+    // Same arrival model on both sides of a split (near line 3 s, stopped 100 s).
+    const double thisTti = distance < _body->bodyLength() ? 3000.
+        : _behavior->velocity() > 1.e-6 ? distance / _behavior->velocity() : 100000.;
     const bool clearing = nextInter->signal() && pastStopLine(ownRoom)
         && nextInter->permission(thisDir, _localRoute->turning(), nullptr)
             == Signal::Permission::PROHIBITION;
@@ -1196,16 +1322,39 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         int thatDir = nextInter->direction(clSection[i]->endConnector());
         assert(thatDir != -1);
 
-        // 交錯する可能性のある相手エージェント
-        // An opponent agent that may collide the subject car
         const Vehicle* headVehicle = clSection[i]->headVehicle();
-        if (!headVehicle || headVehicle == _vehicle
-            /* || !(_canWatch(headVehicle)) */)
-        // 見通しを考慮するならアンコメントする
-        // Uncomment if considering visibility
-        {
+        if ((preview || !headVehicle)
+            && (_localRoute->turning() != RD::RIGHT
+                || nextInter->relativeDirection(thisDir, thatDir) != RD::STRAIGHT))
             continue;
+        if (!headVehicle)
+        {
+            if (pastStopLine(ownRoom) || distance > turnRange
+                || AppMates::getGVManager().getFlag("DEBUG_FLAG_IGNORE_YIELDING"))
+                continue;
+            // Account for the distance an approaching opponent can cover in the gap.
+            const double range = turnRange + gap * clSection[i]->speedLimit() / 3600.;
+            // 上流の予測だけで停止車が遠方の低速車を待ち続けないようにする。
+            // Cap the upstream forecast for a slow turner by a restart from
+            // rest. Accelerate to turn speed then cruise. Keep the existing
+            // near-line allowance [ms]. Immediate conflicts still take priority.
+            double arrival = thisTti;
+            const double target = turnSpeed(_localRoute->turning());
+            const double accel = _body->maxAcceleration();
+            if (target > _behavior->velocity() && accel > 0)
+            {
+                const double restart = distance / target + target / (2 * accel);
+                arrival = min(arrival, max(3000., restart));
+            }
+            const auto* other = upstreamOpponent(
+                _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap);
+            if (!other) continue;
+            _scene->addLeader(new VirtualLeader(
+                ownRoom, 0, VirtualLeader::VEHICLE_CLSEC, "Vehicle ID:" + other->id()));
+            isStopped = true;
+            break;
         }
+        if (headVehicle == _vehicle) continue;
 
         // 赤でも進路に対応する矢印があれば交錯相手となる。
         // A red main light can still permit the opposing movement by arrow.
@@ -1234,7 +1383,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         // 旧現示で前端だけが進入した交錯車にも、中心の進入まで先を譲る。
         // Give a committed front precedence until its centre enters. Do not
         // reverse priorities if both movements already crossed the line.
-        if (signal && thatPermission == Signal::Permission::PROHIBITION
+        if (!preview && signal && thatPermission == Signal::Permission::PROHIBITION
             && !pastStopLine(ownRoom))
         {
             const auto& lanes = headVehicle->localRoute()->lanesInIntersection();
@@ -1266,34 +1415,6 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
              * Even if the situation to give way to the opponent, there
              * is no need to slow down if there is no risk of collision.
              */
-
-            //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-            // 自分が交差点に到達するまでの時間
-            // Time to reach the intersection
-            double thisTti;
-
-            // 交差点に近づく場合は3秒
-            // 3 s if approaching the intersection
-            if (_location->section()->distanceToNext(
-                    _location->lane(), _location->distance())
-                < _body->bodyLength())
-            {
-                thisTti = 3.0 * 1000;
-            }
-            // 速度がゼロでなければ実際にかかる時間
-            // Actual time if the velocity is non-zero
-            else if (_behavior->velocity() > 1.0e-6)
-            {
-                thisTti = _location->section()->distanceToNext(
-                              _location->lane(), _location->distance())
-                    / _behavior->velocity();
-            }
-            // 停車中ならひとまず100 s
-            // 100 s if the car is pausing
-            else
-            {
-                thisTti = 100.0 * 1000;
-            }
 
             //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
             // 相手エージェントが走行中の単路

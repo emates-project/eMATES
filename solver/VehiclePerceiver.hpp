@@ -169,7 +169,7 @@ protected:
      */
     bool _shouldStopByCollisionInSection(
         const Intersection*             nextInter,
-        const std::vector<const Lane*>& clSection);
+        const std::vector<const Lane*>& clSection, double turnRange, bool preview);
 
     /**
      * @~japanese

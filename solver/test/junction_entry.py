@@ -1,6 +1,6 @@
 """Verify right-turn conflicts and stop-line crossings on a four-arm junction."""
 import csv
-from itertools import groupby
+from itertools import combinations, groupby
 import os
 from pathlib import Path
 import subprocess
@@ -18,7 +18,7 @@ JUNCTION = "000000"
 
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
-             settings=(), crossing=None, seed=1, goal=1):
+             settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -41,7 +41,9 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         if gap is not None:
             with (p / "init.txt").open("a") as f:
                 f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
-        requests = ["11000,1,2,2-1,0"] if turn else []
+        requests = [f"11000,1,{turn_goal},2-1,0"] if turn else []
+        if lead:
+            requests.insert(0, f"{11000-lead},1,3,2-1,0")
         requests.append(f"{11000+offset},3,{goal},2-1,0")
         other = 3
         if crossing:
@@ -60,7 +62,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                                         for i in (2, 3, 4)) for _, a, b in phases))
         for node in chain[1:-1]:
             write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
-            write(f"signals/{node:06d}.msa", "1", "1 0 2 1 0 2")
+            write(f"signals/{node:06d}.msa", "1", f"{upstream} 2 {upstream} 2")
         result = subprocess.run(
             [str(DRIVER), "-d", str(p) + "/", "-r", str(seed), "-t", "85000" if crossing else "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
@@ -74,16 +76,24 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
     paths = {}
     for ms, tick in groupby(rows, lambda r: r["ms"]):
         cars = list(tick)
-        if len(cars) == 2 and overlap(*cars):
+        if any(overlap(a, b) for a, b in combinations(cars, 2)):
             raise AssertionError(f"overlapping bodies at {ms} ms")
         for car in cars:
             paths.setdefault(car["id"], []).append(car)
     # The straight exit and the right turn's approach share an undirected road ID.
+    if lead:
+        # The first of two cars generated on the same approach goes straight.
+        same = [key for key, trace in paths.items() if trace[0]["road"] == TURN_IN]
+        if len(same) != 2:
+            raise AssertionError("missing leader or follower")
+        leader = paths.pop(same[0])
     paths = {trace[0]["road"]: trace for trace in paths.values()}
     straight_in = (f"{other:012}" if crossing else
                    "".join(f"{node:06d}" for node in sorted(chain[-2:])))
     if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
+    if lead:
+        paths["lead"] = leader
     return paths
 
 
@@ -199,6 +209,86 @@ class JunctionEntry(unittest.TestCase):
                     self.assertEqual(row["ms"], expected["ms"])
                     for key in ("px", "speed"):
                         self.assertAlmostEqual(float(row[key]), float(expected[key]), delta=1e-6)
+
+    def test_oncoming_lookahead(self):
+        # 道路の分割により対向車が見えなくなってはならない。
+        # A green intermediate junction must not hide a conflicting arrival.
+        reference = simulate([(0, GREEN, GREEN)], offset=1800, speed=80, span=520)
+        for splits in ((75,), (22, 40)):
+            for goal, aspect in ((1, GREEN), (1, THROUGH), (2, GREEN)):
+                with self.subTest(splits=splits, goal=goal, aspect=aspect):
+                    paths = simulate([(0, GREEN, aspect)], offset=1800,
+                                     speed=80, span=520, splits_at=splits, goal=goal)
+                    turning = paths[TURN_IN]
+                    opposing, = (p for name, p in paths.items() if name != TURN_IN)
+                    self.assertIsNotNone(entry(opposing))
+                    self.assertIsNotNone(entry(turning))
+                    self.assertLess(entry(opposing), entry(turning))
+                    if goal == 1 and aspect == GREEN:
+                        self.assertEqual(entry(opposing), entry(reference[STRAIGHT_IN]))
+                        self.assertEqual(entry(turning), entry(reference[TURN_IN]))
+                    for trace in paths.values():
+                        self.assertEqual(int(trace[-1]["limits"]), 0)
+                        self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+    def test_projected_flashing_yellow(self):
+        # 黄点滅は徐行通過。速度設定を揃えて信号の通過可否だけを比較する。
+        # Isolate permission from speed by matching creep and approach speeds.
+        flashing = "5 0"
+        # Also cover a slower creep setting at the target and upstream.
+        for target, upstream, creep, first in (
+                (flashing, GREEN, 80, True), (GREEN, flashing, 80, True),
+                (flashing, GREEN, 15, True), (GREEN, flashing, 15, False)):
+            with self.subTest(target=target, upstream=upstream, creep=creep):
+                paths = simulate([(0, GREEN, target)], offset=1800,
+                                 speed=80, span=520, splits_at=(75,),
+                                 upstream=upstream, settings=(f"VELOCITY_CREEP={creep}",))
+                opposing = entry(paths["000003000005"])
+                turning = entry(paths[TURN_IN])
+                self.assertIsNotNone(opposing)
+                self.assertIsNotNone(turning)
+                self.assertEqual(opposing < turning, first)
+                for trace in paths.values():
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+    def test_no_projected_conflict(self):
+        # 信号待ち，右折同士，十分な時間差では不要な減速を行わない。
+        # Compare to an unopposed turn. A red upstream or target signal,
+        # non-crossing turns or a sufficient gap must not induce yielding.
+        def turn(aspect=GREEN, phases=None, **options):
+            return simulate(phases or [(0, GREEN, aspect)], speed=80, span=520,
+                            splits_at=(75,), **options)[TURN_IN]
+        reference = turn(offset=14000)
+        self.assertIsNotNone(entry(reference))
+        short_yellow = [(0, GREEN, GREEN), (36000, GREEN, YELLOW), (39000, GREEN, RED)]
+        for trace in (turn(RED, offset=1800), turn(offset=1800, upstream=RED),
+                      turn(offset=1800, goal=4), turn(THROUGH, offset=1800, goal=2),
+                      turn(offset=1800, phases=short_yellow)):
+            self.assertEqual(entry(trace), entry(reference))
+            self.assertEqual(len(trace), len(reference))
+            for row, expected in zip(trace, reference):
+                self.assertAlmostEqual(float(row["speed"]), float(expected["speed"]), delta=1e-6)
+        self.assertEqual(entry(turn(offset=3600)), entry(reference))
+
+    def test_following_turn_preparation(self):
+        # 直進する先行車が交差点に入る前から旋回と対向車に備える。
+        # Start slowing before the through leader enters the intersection,
+        # including a control with a large enough gap to turn first.
+        for destination, offset in ((2, 2800), (2, 6000), (4, 6000)):
+            with self.subTest(destination=destination, offset=offset):
+                paths = simulate([(0, GREEN, GREEN)], offset=offset,
+                                 speed=100, span=730, lead=1200, turn_goal=destination)
+                leader, turn, straight = paths["lead"], paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in paths.values():
+                    self.assertIsNotNone(entry(trace))
+                self.assertLess(entry(leader), entry(turn))
+                self.assertTrue(any(float(r["accel"]) < -0.2 for r in turn
+                                    if int(r["ms"]) < entry(leader)))
+                self.assertEqual(entry(straight) < entry(turn), offset == 2800)
+                for trace in paths.values():
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
 
     def test_phase_change(self):
         # With 3 s of yellow there is enough room to brake normally. For a
