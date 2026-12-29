@@ -49,7 +49,8 @@ def check_passages(records, step_ms, max_mps, min_length):
             raise AssertionError(f"discharge {key} count={len(buckets[key])} {sorted(buckets[key])}")
 
 
-def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4):
+def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4,
+              lead_count=1, lead_goal=4, pocket=50):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
         prepare(p, side, span, family, 50, 4, False)
@@ -68,9 +69,11 @@ def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4
         (s / "000002.msa").write_text("2\n2 0 0 2 0 0 2 0 0\n1 0 0 2 0 0 2 0 0\n")
         with (p / "init.txt").open("a") as f:
             f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n"
-                    "RIGHT_TURN_LANE_LENGTH=50\n")
+                    f"RIGHT_TURN_LANE_LENGTH={pocket}\n")
+        starts = [1000 + i * 4000 for i in range(lead_count)]
         (p / "fixedGenerateTable.txt").write_text(
-            f"1000,0,4,{family},0\n17000,0,{follower_goal},{family},0\n")
+            "".join(f"{t},0,{lead_goal},{family},0\n" for t in starts)
+            + f"{max(17000, starts[-1] + 4000)},0,{follower_goal},{family},0\n")
         (p / "trafficCounter.txt").write_text("1,1,2,-0.01,10000\n2,2,4,10,10000\n")
         args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "150000", "-s", "-L",
                 "--output-monitor-d", "--no-generate-random-vehicle",
@@ -229,6 +232,32 @@ class TrafficIntegrity(unittest.TestCase):
                 self.assertCountEqual([r["actual_exit"] for r in exits], ["000004", "000003"])
                 check_motion(rows)
                 self.check_fork_approach(rows, turning=False)
+
+    def test_sibling_queue_separation(self):
+        # 5台なら最後尾の後端が共用車線に残る。4台なら両車が別の枝にいる。
+        # Five cars leave an overhang. Four put both centres on different branches.
+        # 37 mでは車体の傾き、短い単路では交差点出口からの分岐を検査。
+        # At 37 m only yaw causes interference. The short section splits at its inlet.
+        for span, pocket, count in ((100, 30, 5), (100, 30, 4), (100, 37, 3), (39, 50, 4)):
+            for goal in (3, 4):
+                with self.subTest(span=span, pocket=pocket, count=count, goal=goal):
+                    rows, exits, _, _ = fork_case(
+                        span, lead_count=count, pocket=pocket, lead_goal=7 - goal, follower_goal=goal)
+                    self.assertCountEqual([r["actual_exit"] for r in exits],
+                                          [f"{7 - goal:06d}"] * count + [f"{goal:06d}"])
+                    for tick, batch in groupby(rows, lambda r: r["ms"]):
+                        cars = list(batch)
+                        for a, b in combinations(cars, 2):
+                            self.assertFalse(overlap(a, b), (tick, a, b))
+                    self.assertTrue(all(float(r["accel"]) >= -5.000001 for r in rows))
+                    stopped = {r["id"]: r for r in rows if r["ms"] == "80000"}
+                    tail, car = stopped[f"{count - 1:06d}"], stopped[f"{count:06d}"]
+                    self.assertNotEqual(tail["lane"], car["lane"])
+                    self.assertEqual(float(tail["x"]) < float(tail["length"]) / 2, count == 5)
+                    self.assertEqual(tail["lane"][:4] == car["lane"][:4], count != 5)
+                    self.assertEqual(car["leader"], "Vehicle ID:" + tail["id"])
+                    self.assertGreater(float(car["front"]), 0)
+                    self.assertLess(float(car["speed"]), 0.05)
 
     def check_fork_approach(self, rows, turning):
         # Only two vehicles. After the leader has entered the pocket, check

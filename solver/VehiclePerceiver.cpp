@@ -10,6 +10,7 @@
 #include "ClockerManager.hpp"
 #include "CSNodeFast.hpp" // [EV]
 #include "CSNodeNormal.hpp" // [EV]
+#include "ForkNeighbors.hpp"
 #include "GVManager.hpp"
 #include "Intersection.hpp"
 #include "Lane.hpp"
@@ -624,6 +625,9 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
             front = _location->lane()->frontAgent(front);
         }
     }
+    ForkNeighbors peers;
+    if (_location->section())
+        peers.observe(_vehicle, _location->lane(), -_location->distance());
     double offset = -_location->distance();
     if (!front)
     {
@@ -664,6 +668,7 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
             const auto* parent = next->parent();
             if (typeid(*parent) == typeid(ODNode) || typeid(*parent) == typeid(CSNodeFast)
                 || typeid(*parent) == typeid(CSNodeNormal)) continue;
+            peers.observe(_vehicle, next, distance);
             if (const auto* tail = next->tailAgent())
             {
                 if (tail != _vehicle && (!front
@@ -679,11 +684,17 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
             distance += lane->length();
         }
     }
+    double gap = front ? offset + front->distance()
+        - (front->bodyLength() + _body->bodyLength()) / 2 : 0;
+    if (peers.ahead && (!front || peers.frontGap < gap))
+    {
+        front = peers.ahead;
+        gap = peers.frontGap;
+    }
     if (front)
     {
         _scene->addLeader(new VirtualLeader(
-            offset + front->distance() - (front->bodyLength() + _body->bodyLength()) / 2,
-            front->velocity(), VirtualLeader::VEHICLE_FRONT, "Vehicle ID:" + front->id()));
+            gap, front->velocity(), VirtualLeader::VEHICLE_FRONT, "Vehicle ID:" + front->id()));
     }
 
 #ifdef VEHICLE_RECOG_MEASURE_TIME
