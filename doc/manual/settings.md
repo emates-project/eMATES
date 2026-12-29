@@ -316,6 +316,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 |---|---|---|---|---|
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転回時の対向車との許容ギャップ [s] | Accepted gap to oncoming vehicles when turning [s] |
+| `FLAG_YELLOW_LOGIT` | Flag | `false` | 黄信号で停止・通過を確率選択 | Enable a binary stop/go logit on yellow |
+| `YELLOW_LOGIT_BETA` | Numeric | `0.25` | 停止判断距離との差に対する感度 [1/m]（0以上） | Sensitivity to distance from the stopping threshold [1/m], nonnegative |
 | `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断に使う反応時間 [s]（0以上） | Reaction time for yellow decisions [s], nonnegative |
 | `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号での通常制動の大きさ [m/s²]（正） | Normal braking magnitude on yellow [m/s²], positive |
 | `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 従来方式で車線変更可能とみなす距離の閾値 [m] | Distance threshold for the legacy lookahead [m] |

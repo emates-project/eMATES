@@ -25,6 +25,7 @@
 #include "VirtualLeader.hpp"
 #include "Section.hpp"
 #include "Signal.hpp"
+#include "YellowDecision.hpp"
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/Pedestrian.hpp"
 #include "ped/VehiclePedExt.hpp"
@@ -57,9 +58,28 @@ namespace
         return room < -1e-8;
     }
 
+    double perceptionRange(const Vehicle* car)
+    {
+        const double speed = car->velocity(); // m/ms
+        const double brake = -car->body()->maxDeceleration(); // m/ms²
+        if (brake <= 0) return 50.;
+        return max(50., speed * speed / (2 * brake)
+            + speed * AppMates::getTimeManager().unit()
+            + car->bodyLength() / 2 + car->body()->jamDistance());
+    }
+
+    bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
+    {
+        const auto remaining = signal->yellowRemaining(dir, AppMates::getTimeManager().time());
+        const double speed = car->velocity(); // m/ms
+        return speed <= 0 || (room >= speed * remaining
+            && speed * speed <= -2 * car->body()->maxDeceleration() * room);
+    }
+
     // 前端の余裕 [m] を使い、自車と交錯相手で同じ停止判断を行う。
     // Distances in m. Use the same decision for self and oncoming traffic.
-    bool stopsOnYellow(const Vehicle* car, double room, const Signal* signal, int dir)
+    bool decideYellow(Vehicle* car, double room, const Signal* signal, int dir,
+                      bool logit)
     {
         if (pastStopLine(room)) return false;
         const double speed = car->velocity() * 1000.; // m/s
@@ -69,13 +89,16 @@ namespace
 
         // 黄の間に前端が線を越せず、まだ止まれる場合は制動を始める。
         // Brake while feasible if the front cannot cross during this yellow.
-        const auto remaining = signal->yellowRemaining(dir, AppMates::getTimeManager().time());
-        if (room >= car->velocity() * remaining) return true;
+        if (mustBrake(car, room, signal, dir)) return true;
 
         const auto& gv = AppMates::getGVManager();
         const double reaction = gv.getNumeric("YELLOW_REACTION_TIME"); // s
         const double brake = min(capacity, gv.getNumeric("YELLOW_NORMAL_DECELERATION"));
-        return room >= speed * reaction + speed * speed / (2 * brake);
+        const double stop = speed * reaction + speed * speed / (2 * brake);
+        if (!logit) return room >= stop;
+        const auto seed = car->randomNumberGenerator()->seed();
+        const double u = yellow::draw(seed, AppMates::getTimeManager().time());
+        return u >= yellow::goProbability(room, stop, gv.getNumeric("YELLOW_LOGIT_BETA"));
     }
 }
 
@@ -91,6 +114,7 @@ VehiclePerceiver::VehiclePerceiver()
     _location    = nullptr;
     _scene       = nullptr;
 
+    _yellowLogit = AppMates::getGVManager().getFlag("FLAG_YELLOW_LOGIT");
     _checksCollisionStrictly
         = AppMates::getGVManager().getFlag("STRICT_COLLISION_CHECK");
 
@@ -122,6 +146,7 @@ void VehiclePerceiver::preperceive()
     // 前ステップの仮想先行車をクリアする
     // Clear the virtual leaders in the previous step
     _scene->clear();
+    if (_yellowLogit) _observeYellow();
 
 #ifdef INCLUDE_PEDESTRIANS
     _vehicle->pedExt()->clearStatus();
@@ -129,6 +154,51 @@ void VehiclePerceiver::preperceive()
 }
 
 //======================================================================
+void VehiclePerceiver::_observeYellow()
+{
+    // すべての車両の知覚に先立ち、自車だけの状態を更新する。
+    // Publish the choice before the parallel perception pass.
+    const auto* previous = _yellowSignal;
+    _yellowSignal = nullptr;
+    const auto* road = _location->section();
+    if (!road || !_location->lane()) return;
+    const auto* lane = _location->lane();
+    const bool up = road->isUp(lane);
+    const auto* node = road->intersection(up);
+    const auto* signal = node->signal();
+    if (!signal) return;
+    const int dir = node->direction(road->intersection(!up));
+    if (dir < 0 || signal->mainColor(dir) != SignalColor::MainState::YELLOW
+        || node->permission(dir, _localRoute->turning(), _vehicle)
+            != Signal::Permission::PERMISSION)
+        return;
+
+    const double distance = road->distanceToNext(lane, _location->distance());
+    const double room = distance - _body->bodyLength() / 2;
+    if (pastStopLine(room)) return;
+    if (signal != previous)
+    {
+        if (distance >= perceptionRange(_vehicle)) return;
+        _yellowStop = decideYellow(_vehicle, room, signal, dir, true);
+    }
+    else if (!_yellowStop && mustBrake(_vehicle, room, signal, dir))
+    {
+        // 待ち行列などで通過不能になったら再抽選せず停止する。
+        // A queue can invalidate a go decision. Never draw a second time.
+        _yellowStop = true;
+    }
+    _yellowSignal = signal;
+}
+
+//==============================================================================
+bool VehiclePerceiver::stopsOnYellow(double room, const Signal* signal, int dir) const
+{
+    if (pastStopLine(room)) return false;
+    if (signal == _yellowSignal) return _yellowStop;
+    return decideYellow(_vehicle, room, signal, dir, false);
+}
+
+//==============================================================================
 void VehiclePerceiver::perceive()
 {
     // [EV] 充電中もしくは充電待ちならskip
@@ -236,15 +306,7 @@ void VehiclePerceiver::perceive()
     // Preceding agent
     // 前車と信号の両方に制動距離と1刻み分の余裕を確保する。
     // Look ahead at least a braking distance plus one tick for cars and lights.
-    double horizon = 50; // [m]
-    const double speed = _behavior->velocity(); // m/ms
-    const double brake = -_body->maxDeceleration(); // m/ms²
-    if (brake > 0)
-    {
-        horizon = max(horizon, speed * speed / (2 * brake)
-            + speed * AppMates::getTimeManager().unit()
-            + _body->bodyLength() / 2 + _body->jamDistance());
-    }
+    const double horizon = perceptionRange(_vehicle);
     _searchFrontAgent(horizon);
 
     //------------------------------------------------------------------
@@ -729,7 +791,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
             auto permission = lookupTo->permission(fromDir, rd, _vehicle);
             if (immediate && permission == Signal::Permission::PERMISSION
                 && signal->mainColor(fromDir) == SignalColor::MainState::YELLOW
-                && stopsOnYellow(_vehicle, room, signal, fromDir))
+                && stopsOnYellow(room, signal, fromDir))
             {
                 permission = Signal::Permission::PROHIBITION;
             }
@@ -1098,7 +1160,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
             if (thatPermission == Signal::Permission::PROHIBITION
                     ? !pastStopLine(room)
-                    : stopsOnYellow(headVehicle, room, signal, thatDir))
+                    : headVehicle->perceiver()->stopsOnYellow(room, signal, thatDir))
             {
                 continue;
             }

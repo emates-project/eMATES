@@ -18,7 +18,7 @@ JUNCTION = "000000"
 
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
-             settings=(), crossing=None):
+             settings=(), crossing=None, seed=1):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -62,7 +62,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
             write(f"signals/{node:06d}.msa", "1", "1 0 2 1 0 2")
         result = subprocess.run(
-            [str(DRIVER), "-d", str(p) + "/", "-r", "1", "-t", "85000" if crossing else "70000", "-s", "-L",
+            [str(DRIVER), "-d", str(p) + "/", "-r", str(seed), "-t", "85000" if crossing else "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
             cwd=p, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
             env=dict(os.environ, EMATES_TEST_OBSERVE="1", OMP_NUM_THREADS="1"))
@@ -239,6 +239,55 @@ class JunctionEntry(unittest.TestCase):
                     self.assertLess(entry(trace), 26000)
                 else:
                     self.assertHeld(trace, 50000)
+
+    def test_yellow_logit(self):
+        opts = ("FLAG_YELLOW_LOGIT=true", "YELLOW_LOGIT_BETA=0")
+        # Equal odds inside the feasible band. The same encounter must give
+        # the same result even if another approach changes mid-yellow.
+        choices = set()
+        for seed in range(1, 9):
+            for split in (False, True):
+                phases = [(0, RED, GREEN), (23000, RED, YELLOW)]
+                if split:
+                    phases.append((23200, GREEN, YELLOW))
+                phases += [(26000, RED, RED), (50000, GREEN, GREEN)]
+                trace = simulate(phases, turn=False, settings=opts, seed=seed)[STRAIGHT_IN]
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+                self.assertIsNotNone(entry(trace))
+                go = entry(trace) < 26000
+                if not go:
+                    self.assertHeld(trace, 50000)
+                if not split:
+                    first = trace
+                    choices.add(go)
+                else:
+                    self.assertEqual(trace, first)
+        self.assertEqual(choices, {False, True})
+
+        # A red approach cannot inherit someone else's permission. A late
+        # yellow inside braking distance cannot demand an emergency stop.
+        for prior, go in ((RED, False), (GREEN, True)):
+            trace = simulate([(0, RED, prior), (24500, RED, YELLOW), (26500, RED, RED),
+                              (50000, GREEN, GREEN)], settings=opts, turn=False)[STRAIGHT_IN]
+            self.assertEqual(entry(trace) < 26500, go)
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_shared_yellow_decision(self):
+        # The turning driver must yield to an oncoming driver who chose go.
+        outcomes = set()
+        for seed in range(1, 9):
+            paths = simulate([(0, GREEN, GREEN), (23000, YELLOW, YELLOW),
+                              (26000, RIGHT, RIGHT), (36000, RED, RED),
+                              (50000, GREEN, GREEN)], seed=seed,
+                             settings=("FLAG_YELLOW_LOGIT=true", "YELLOW_LOGIT_BETA=0"))
+            straight, turn = paths[STRAIGHT_IN], paths[TURN_IN]
+            self.assertEqual(int(straight[-1]["limits"]), 0)
+            self.assertEqual(int(turn[-1]["limits"]), 0)
+            go = entry(straight) < 26000
+            self.assertEqual(entry(straight) < entry(turn), go)
+            self.assertLess(entry(turn), 36000)
+            outcomes.add(go)
+        self.assertEqual(outcomes, {False, True})
 
     def test_yellow_feasibility(self):
         # A short yellow encourages early braking when feasible. A late

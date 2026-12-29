@@ -12,6 +12,7 @@
 class Intersection;
 class Lane;
 class Section;
+class Signal;
 class Vehicle;
 #ifdef INCLUDE_PEDESTRIANS
 class VehiclePedExt;
@@ -80,6 +81,10 @@ public:
      * @~english  Recognize surroundings
      */
     virtual void perceive();
+
+    // 同一刻みの対向車も同じ停止判断を参照する。
+    // Oncoming traffic reads this same choice after preperception.
+    bool stopsOnYellow(double room, const Signal* signal, int direction) const;
 
 protected:
     /**
@@ -299,6 +304,12 @@ protected:
      * @~english  Whether to check for collision strictly
      */
     bool _checksCollisionStrictly;
+
+private:
+    void _observeYellow();
+    bool _yellowLogit;
+    const Signal* _yellowSignal = nullptr;
+    bool _yellowStop = false;
 
     //==================================================================
     /**
