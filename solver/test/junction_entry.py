@@ -18,7 +18,8 @@ JUNCTION = "000000"
 
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
-             settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN):
+             settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
+             exit_limit=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -39,6 +40,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         write("init.txt", "NUM_THREAD=1", "FLAG_OUTPUT_RUN_INFO=false",
               f"SPEED_LIMIT_SECTION={speed}",
               f"SPEED_LIMIT_INTERSECTION={speed}", *settings)
+        if exit_limit is not None:
+            write("speedLimit.txt", f"0,2,{exit_limit}")
         if gap is not None:
             with (p / "init.txt").open("a") as f:
                 f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
@@ -106,6 +109,24 @@ def clearance(row):
     return float(row["room"]) - float(row["length"]) / 2
 
 
+def at_conflict(right, straight):
+    # The oncoming car travels west along a horizontal line.
+    y = float(straight[0]["py"])
+
+    def crossing(trace, axis, value):
+        for p, q in zip(trace, trace[1:]):
+            a, b = float(p[axis]), float(q[axis])
+            if a > value >= b:
+                w = (a - value) / (a - b)
+                return tuple(float(p[k]) + w * (float(q[k]) - float(p[k]))
+                             for k in ("ms", "px"))
+        raise AssertionError("conflict point not reached")
+
+    t_turn, x = crossing(right, "py", y)
+    t_straight, _ = crossing(straight, "px", x)
+    return t_turn, t_straight
+
+
 class JunctionEntry(unittest.TestCase):
     def assertHeld(self, trace, until=70000, approach=STRAIGHT_IN):
         held = [r for r in trace if int(r["ms"]) < until]
@@ -163,6 +184,43 @@ class JunctionEntry(unittest.TestCase):
                     self.assertEqual(right > straight, offset < 3000)
                     timings.append((right, straight))
                 self.assertEqual(*timings)
+
+    def test_restart_conflict_gap(self):
+        # Use a stationary queue head. A silent split on the opposing
+        # approach must not decide whether the same gap is accepted.
+        cases = [(speed, span, release, offset, 3, 2, None, offset == 15000)
+                 for speed, span, release in ((50, 150, 34000), (80, 520, 49500),
+                                              (100, 730, 53500))
+                 for offset in (12500, 15000)]
+        cases += [
+            (50, 150, 34000, 15500, 3, 2, None, True),
+            (50, 150, 34000, 15500, 3, 3, None, True),
+            (50, 150, 34000, 15000, 5, 2, None, False),
+            (50, 150, 34000, 15000, 3, 2, 10, False),
+        ]
+        for speed, span, release, offset, gap, jam, limit, go in cases:
+            for split in ((), (40,)):
+                with self.subTest(speed=speed, offset=offset, gap=gap, jam=jam,
+                                  limit=limit, split=split):
+                    paths = simulate([(0, RED, GREEN), (release, GREEN, GREEN)],
+                                     speed=speed, span=span, offset=offset, gap=gap,
+                                     settings=(f"JAM_DISTANCE_PASSENGER={jam}",),
+                                     splits_at=split, exit_limit=limit)
+                    right = paths.pop(TURN_IN)
+                    straight, = paths.values()
+                    before = next(r for r in right if int(r["ms"]) == release - 100)
+                    self.assertLess(float(before["speed"]), .1)
+                    self.assertAlmostEqual(clearance(before), jam, delta=.1)
+                    turn_ms, through_ms = at_conflict(right, straight)
+                    self.assertEqual(turn_ms < through_ms, go)
+                    if go:
+                        self.assertGreaterEqual(through_ms - turn_ms, gap * 1000)
+                        self.assertLess(entry(right) - release, 2500)
+                    else:
+                        self.assertGreater(entry(right), through_ms)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+                    for trace in (right, straight):
+                        self.assertEqual(int(trace[-1]["limits"]), 0)
 
     def test_gap_parameter(self):
         for gap in (2, 4):

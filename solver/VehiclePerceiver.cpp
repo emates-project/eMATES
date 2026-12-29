@@ -1050,18 +1050,46 @@ bool VehiclePerceiver::_shouldStopBySignal(
 //======================================================================
 namespace
 {
+// 交差点内の車体が通り過ぎるまで待つ境界 [m]。
+// Distance at which an approaching car requires actual clearance [m].
+constexpr double clearanceRange = 20.;
+
+// 低速右折の発進だけ、同じ交錯点に対する中心時差と車体の離隔を調べる。
+// For a slow right-turn start compare both centres at the same conflict
+// point and require rear clearance. Distances [m], times [ms], speed [m/ms].
+struct TurnStart
+{
+    double distance, speed, target, acceleration, gap;
+    bool active() const { return target > 0 && speed <= target && acceleration > 0; }
+
+    // 自由走行加速 a(1-v/V) を積分し、発進からの走行距離を予測する。
+    // Integrate the free-flow acceleration a(1-v/V) at the turn speed V.
+    double travel(double ms) const
+    {
+        if (ms <= 0) return 0;
+        const double tau = target / acceleration;
+        return target * ms + (target - speed) * tau * expm1(-ms / tau);
+    }
+};
+
 struct Crossing
 {
+    bool projected = false;
+    bool blocked = false;
     double first = -1; // First centreline intersection [m]
     double end   = -1; // Rear clearance station on the crossing lane [m]
 };
 
 Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
-                      const ObjectInLane* other, bool includeWidth = true)
+                      const ObjectInLane* other, bool includeWidth = true,
+                      const TurnStart* start = nullptr, double approach = 0)
 {
     Crossing area;
+    double travelled = 0;
     for (const auto* path : entering->localRoute()->lanesInIntersection())
     {
+        const double offset = travelled;
+        if (start) travelled += path->length();
         AmuPoint cp;
         if (!path->createIntersectionPoint(crossing->lineSegment(), &cp))
             continue;
@@ -1090,6 +1118,27 @@ Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
         const double margin = (entering->bodyWidth() * scale
                                + other->bodyWidth() * dot) / (2 * cross);
         area.end = max(area.end, min(crossing->length(), along + margin));
+        if (start)
+        {
+            // レーンごとの距離を累積し、どの交錯点でも前後端を重ねない。
+            // Accumulate path lengths and test every conflict on both paths.
+            const double at = start->distance + offset + own;
+            const double opposite = approach + along;
+            const double rear = at + entering->bodyLength() / 2
+                + (other->bodyWidth() * scale + entering->bodyWidth() * dot) / (2 * cross);
+            const double front = opposite - other->bodyLength() / 2 - margin;
+            const double v = other->velocity();
+            area.projected = true;
+            // 対向車の直近判定を発動させる前に後端が交錯域から出ること。
+            // Clear before the opponent has to react to an occupied conflict.
+            const double available = min(front, approach - clearanceRange);
+            if (start->travel(opposite / v - start->gap) < at
+                || start->travel(available / v) < rear)
+            {
+                area.blocked = true;
+                break;
+            }
+        }
     }
     return area;
 }
@@ -1130,7 +1179,7 @@ bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
 // braking cue, never a crossing reservation. Range [m], latest arrival [ms].
 const Vehicle* upstreamOpponent(
     const Vehicle* turning, const Intersection* target, const Lane* entry,
-    int dir, double range, double latest)
+    int dir, double range, double latest, const TurnStart& start)
 {
     // 分岐を列挙せず，環状経路でも探索量を制限する。
     // Bound work even on cycles. Do not enumerate branches behind a fork.
@@ -1163,7 +1212,7 @@ const Vehicle* upstreamOpponent(
         distance -= car->distance();
         if (car == turning || car->behavior()->sleepDuration() > 0
             || car->velocity() <= 1.e-6 || distance > range
-            || distance / car->velocity() >= latest)
+            || (!start.active() && distance / car->velocity() >= latest))
             break;
 
         // 先頭車の既知の走行レーンと途中の信号を順に照合する。
@@ -1196,9 +1245,12 @@ const Vehicle* upstreamOpponent(
         for (const auto* branch : entry->nextLanes())
         {
             if (planned && planned != branch) continue;
-            if (branch->parent() == target && branch->endDirection() == exit
-                && crossingArea(turning, branch, car, false).first >= 0)
-                return car;
+            if (branch->parent() != target || branch->endDirection() != exit) continue;
+            const bool predict = start.active() && turn == RD::STRAIGHT;
+            const auto area = crossingArea(turning, branch, car, predict,
+                                           predict ? &start : nullptr, distance);
+            if (area.projected ? area.blocked
+                : area.first >= 0 && distance / car->velocity() < latest) return car;
         }
         break;
     }
@@ -1241,7 +1293,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
         }
 
         double arrival = 0;
-        if (distance >= 20)
+        if (distance >= clearanceRange)
         {
             arrival = _behavior->velocity() > 1.0e-6
                 ? (area.end >= 0 ? room : distance) / _behavior->velocity()
@@ -1348,10 +1400,20 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
     const double distance = _location->section()->distanceToNext(
         _location->lane(), _location->distance());
     const double ownRoom = distance - _body->bodyLength() / 2;
-    // 直近は3秒，停止中は100秒。分割前後で同一の予測時間を使う。
-    // Same arrival model on both sides of a split (near line 3 s, stopped 100 s).
+    // 交錯点予測を使わないときの従来の進入時間 [ms]。
+    // Legacy entry time for movements without a conflict projection [ms].
     const double thisTti = distance < _body->bodyLength() ? 3000.
         : _behavior->velocity() > 1.e-6 ? distance / _behavior->velocity() : 100000.;
+    const bool launching = !preview && _localRoute->turning() == RD::RIGHT
+        && distance < _body->bodyLength() + _body->jamDistance();
+    double restartSpeed = 0;
+    if (launching && _localRoute->lastLane())
+    {
+        restartSpeed = min(turnSpeed(_localRoute->turning()),
+            min(_location->lane()->speedLimit(), _localRoute->lastLane()->speedLimit()) / 3600.);
+    }
+    const TurnStart start{distance, _behavior->velocity(), restartSpeed,
+                          _body->maxAcceleration(), gap};
     const bool clearing = nextInter->signal() && pastStopLine(ownRoom)
         && nextInter->permission(thisDir, _localRoute->turning(), nullptr)
             == Signal::Permission::PROHIBITION;
@@ -1374,7 +1436,18 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 || AppMates::getGVManager().getFlag("DEBUG_FLAG_IGNORE_YIELDING"))
                 continue;
             // Account for the distance an approaching opponent can cover in the gap.
-            const double range = turnRange + gap * clSection[i]->speedLimit() / 3600.;
+            const double speed = clSection[i]->speedLimit() / 3600.;
+            double range = turnRange + gap * speed;
+            if (start.active())
+            {
+                // 分割地点が近くても、発進と通過に必要な時間分を遡る。
+                // Cover the entire turn and startup lag even on split approaches.
+                double length = distance + _body->bodyLength() / 2;
+                for (const auto* path : _localRoute->lanesInIntersection())
+                    length += path->length();
+                range = max(range, speed * (length / start.target
+                    + start.target / start.acceleration + gap));
+            }
             // 上流の予測だけで停止車が遠方の低速車を待ち続けないようにする。
             // Cap the upstream forecast for a slow turner by a restart from
             // rest. Accelerate to turn speed then cruise. Keep the existing
@@ -1388,7 +1461,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 arrival = min(arrival, max(3000., restart));
             }
             const auto* other = upstreamOpponent(
-                _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap);
+                _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap, start);
             if (!other) continue;
             _scene->addLeader(new VirtualLeader(
                 ownRoom, 0, VirtualLeader::VEHICLE_CLSEC, "Vehicle ID:" + other->id()));
@@ -1502,7 +1575,23 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
              * Give way if the difference between thatTti and thisTti
              * is less than gap.
              */
-            if (thatTti - thisTti < gap)
+            bool mustYield = thatTti - thisTti < gap;
+            if (start.active() && thatTti > 0 && headVehicle->velocity() > 1.e-6
+                && headVehicle->localRoute()->turning() == RD::STRAIGHT
+                && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT)
+            {
+                double approach = collisionSection->distanceToNext(
+                    clSection[i], headVehicle->distance());
+                for (const auto* lane : headVehicle->localRoute()->lanesInIntersection())
+                {
+                    const auto area = crossingArea(
+                        _vehicle, lane, headVehicle, true, &start, approach);
+                    if (area.projected) mustYield = area.blocked;
+                    if (area.blocked) break;
+                    approach += lane->length();
+                }
+            }
+            if (mustYield)
             {
                 const VirtualLeader* leader = new VirtualLeader(
                     _location->section()->distanceToNext(
