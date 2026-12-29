@@ -342,14 +342,14 @@ void VehicleActor::_requestPeriodicLocalReroute()
         _requiresLocalReroute = true;
     }
 
-    // 進入直後は隣接区間の手前で、横移動先をまだ探索できないことがある。
-    // A lane may start before its overlap with the adjacent lane. When no
-    // path was found, retry at the opening instead of waiting for a clock tick.
+    // 先読み方式によらず、隣接車線が使えるようになった時点で
+    // 未解決の進路を再探索する。通常の車線変更の安全判定は維持する。
+    // In either lookahead mode, retry an unresolved route when an adjacent
+    // lane becomes available. The usual lane-change safety checks still apply.
     if (!_crossedLane && !_requiresLocalReroute
         && _localRouter->routeMatch(LanePosition::Center) != LocalLaneRouter::RouteMatch::Reached
         && _localRoute->targetDirection() == LanePosition::Center
-        && _location->distance() > _location->oldDistance()
-        && AppMates::getGVManager().getFlag("FLAG_DYNAMIC_LANE_LOOKAHEAD"))
+        && _location->distance() > _location->oldDistance())
     {
         const auto* lane = _location->lane();
         for (auto side : {LanePosition::Left, LanePosition::Right})
