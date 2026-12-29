@@ -67,6 +67,24 @@ namespace
             _lcActor.act();
         }
 
+        void sleepingTick()
+        {
+            _behavior.setSleepDuration(100);
+            preperceive();
+            perceive(); // No fresh projection or neighbor observations.
+            determine();
+            _lcActor.act();
+            _behavior.setSleepDuration(0);
+        }
+
+        void requestSleep(double accel)
+        {
+            _scene.clear();
+            _decision.setShouldSleep(true);
+            _decision.setDecidedAccel(accel);
+            act();
+        }
+
         void advanceShift()
         {
             _lcDeterminer.determine();
@@ -219,6 +237,39 @@ int main()
     LaneInIntersection exit("00000005", &to, &t, new AmuLineSegment(to.point(), t.point()), &b);
     lane.addNextLane(&exit);
     target.addNextLane(&exit);
+    Car stopped("000007", road, lane, 192);
+    Car starting("000010", road, lane, 160);
+    stopped.setMotion(0., .02);
+    starting.setMotion(0., .02);
+    stopped.requestSleep(0.);
+    starting.requestSleep(2.e-6);
+    check.expect(!stopped.decision()->shouldSleep()
+                     && stopped.behavior()->sleepDuration() == 1500,
+                 "retain sleep at rest");
+    check.expect(!starting.decision()->shouldSleep()
+                     && starting.behavior()->sleepDuration() == 0,
+                 "cancel sleep after launch");
+
+    // A blocked request survives a skipped perception tick, not its gap.
+    for (double speed : {0., .005})
+    {
+        Car paused("000008", road, lane, 192);
+        Car blocker("000009", road, target, 195);
+        paused.setMotion(speed, .02);
+        paused.tryShift(target, LanePosition::Left, 8, 8, &blocker);
+        paused.sleepingTick();
+        check.expect(paused.location()->lane() == &lane
+                         && paused.decision()->isLaneChangeRequired()
+                         && !paused.decision()->isLaneChangeExecutable()
+                         && !paused.scene()->desiredLaneTo(),
+                     "missing observation cannot open a blocked gap");
+        paused.tryShift(target, LanePosition::Left, 8, 8, &blocker);
+        check.expect(paused.location()->lane() == &lane, "occupied on wake");
+        paused.tryShift(target, LanePosition::Left, 8, 8);
+        check.expect(paused.location()->lane() == &target, "fresh empty gap");
+        paused.sleepingTick();
+        check.near(paused.location()->error(), -2., "continue an active shift");
+    }
     Car waiting("000006", road, lane, 192);
     waiting.tryShift(target, LanePosition::Left, 8, 8, &subject);
     check.expect(!waiting.decision()->isLaneChangeExecutable()

@@ -114,7 +114,13 @@ void VehicleActor::_driveStep()
     // Start inactive state
     else if (_decision->shouldSleep())
     {
-        _behavior->setSleepDuration(1500);
+        // 停車中に予約しても、同じ刻みに発進したら次も知覚する。
+        // If the car launched this tick, do not reuse its acceleration
+        // without observing traffic on the next tick.
+        if (_behavior->velocity() == 0)
+        {
+            _behavior->setSleepDuration(1500);
+        }
         _decision->setShouldSleep(false);
     }
 

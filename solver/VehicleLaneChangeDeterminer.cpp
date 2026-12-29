@@ -38,6 +38,15 @@ void VehicleLaneChangeDeterminer::setVehicle(
 //======================================================================
 void VehicleLaneChangeDeterminer::determine()
 {
+    // 未観測の車間を空きとみなさない。進行中の横移動は継続する。
+    // A skipped perception tick cannot authorize a new shift.
+    if (!_decision->isLaneChangeActive() && !_scene->desiredLaneTo())
+    {
+        _decision->setIsLaneChangeExecutable(false);
+        _behavior->setLaneTo(nullptr);
+        _behavior->setDistanceTo(0);
+        return;
+    }
     if (_decision->isLaneChangeRequired() || _decision->isLaneChangeExecutable()
         || _decision->isLaneChangeActive())
     {
