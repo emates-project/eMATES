@@ -7,6 +7,7 @@
  */
 #include "VehicleLaneChangePerceiver.hpp"
 #include "AppMates.hpp"
+#include "ForkNeighbors.hpp"
 #include "GVManager.hpp"
 #include "LocalLaneRouter.hpp"
 #include "TimeManager.hpp"
@@ -187,6 +188,19 @@ void VehicleLaneChangePerceiver::_searchAdjLeaderAndFollower()
             adjFollower,
             adjFollowerDiff - adjFollower->body()->bodyLength() / 2);
     }
+
+    // 車線変更の開始前に、変更先と重なる分岐先の前後車も確認する。
+    // Include the shared corridor when deciding whether the target gap is free.
+    ForkNeighbors peers;
+    peers.observe(_vehicle, laneTo, -distanceTo, true);
+    if (laneTo->nextLanes().size() > 1 && laneTo->nextStraightLane())
+        peers.observe(_vehicle, laneTo->nextStraightLane(), laneTo->length() - distanceTo);
+    const auto* before = dynamic_cast<const Vehicle*>(peers.ahead);
+    const auto* after = dynamic_cast<const Vehicle*>(peers.behind);
+    if (before && (!adjLeader || peers.frontGap < _scene->adjLeaderDiff()))
+        _scene->setAdjLeader(before, peers.frontGap);
+    if (after && (!adjFollower || peers.rearGap < _scene->adjFollowerDiff()))
+        _scene->setAdjFollower(after, peers.rearGap);
 }
 
 //======================================================================
