@@ -24,6 +24,8 @@ ctest --output-on-failure -R '^charging-costs$'
 
 Follow the [build instructions](../README.md) and check from the build directory that `ctest -N -L viewer` lists tests. Run `ctest --output-on-failure -j2 -L '^(short|manual|viewer)$'` for the PR selection or `ctest --output-on-failure -j2` for all tests. Match CI by setting `OMP_NUM_THREADS=1` and `OMP_WAIT_POLICY=PASSIVE`. Individual tests can override the thread count.
 
+[交通モデルの計測 / Traffic measurements](traffic-benchmarks.md) — `ctest -L '^measurement$' --output-on-failure`
+
 ## 試験の判定 / Interpreting results
 
 - `charging-estimates` で普通充電の1台当たり電力と経路のコピー代入、`astar-queue` で費用改善後の順序、`station-passage` で急速CSの通過を検査します。充電試験の `Checks::near` は絶対誤差 1e-6 以内の有限値に限ります。整数で表せる経路費用、台数、ID、ミリ秒は完全一致で比較します。

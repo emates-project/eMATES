@@ -100,7 +100,7 @@ def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4
         return motion, exits, passages, (result / "vehicleTrip.txt").read_bytes()
 
 
-def overlap(a, b):
+def overlap(a, b, tolerance_m=1e-7):
     """Separating axes of two oriented bodies in a common horizontal plane."""
     def axes(row):
         x, y = float(row["dx"]), float(row["dy"])
@@ -113,7 +113,7 @@ def overlap(a, b):
 
     delta = [float(a[k]) - float(b[k]) for k in ("px", "py")]
     for u, v in axes(a) + axes(b):
-        if abs(delta[0] * u + delta[1] * v) + 1e-7 >= radius(a, (u, v)) + radius(b, (u, v)):
+        if abs(delta[0] * u + delta[1] * v) + tolerance_m >= radius(a, (u, v)) + radius(b, (u, v)):
             return False
     return True
 
