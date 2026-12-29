@@ -188,6 +188,54 @@ class LaneHorizon(unittest.TestCase):
                 self.mandatory_turn(20, family, impossible=True)
                 self.mandatory_turn(20, family, impossible=True, strict=True)
 
+    def test_periodic_recovery_after_loss_of_side_lane(self):
+        # The planned left at 2 needs a shift. Close to the end of this
+        # skew approach the adjacent lane no longer overlaps the car's
+        # position. The periodic refresh must still avoid terminal 3.
+        # The right turn via 6, 7, 8 rejoins the original route at 4.
+        for family, dynamic, blocked in itertools.product(("2-1", "8-1"), (False, True), (False, True)):
+            with self.subTest(family=family, dynamic=dynamic, blocked=blocked), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prepare(root, "left", 21.5, family, 50, 9, True)
+                (root / "network.txt").write_text(
+                    "0,22,1\n1,222211,0,2,5\n2,21111111,1,6,3,4\n3,11,2\n4,111111,2,8,9\n"
+                    "5,11,1\n6,1111,2,7\n7,1111,6,8\n8,1111,7,4\n9,11,4\n")
+                pos = root / "mapPosition.txt"
+                pos.write_text(pos.read_text().replace("0,-400,0,0", "0,-400,300,0")
+                               + "6,21.5,-300,0\n7,521.5,-300,0\n8,521.5,300,0\n9,21.5,600,0\n")
+                (root / "unsignalizedIntersection.txt").write_text("1\n2\n4\n6\n7\n8\n")
+                (root / "fixedGenerateTable.txt").write_text(f"6000,0,9,{family},0\n")
+                (root / "intersection/000001.txt").write_text(
+                    "0,102\n1,102\n100,3\n100,201\n101,2\n200,103\n")
+                (root / "intersection/000002.txt").write_text(
+                    "0,201\n1,101\n1,201\n100,2\n100,201\n100,301\n200,2\n200,101\n"
+                    "200,301\n300,2\n300,101\n300,201\n0,301\n")
+                if blocked:
+                    (root / "trafficControlIntersection.txt").write_text(f"1,2,6,-,{family}\n")
+                with (root / "init.txt").open("a") as f:
+                    f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n"
+                            f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n")
+                args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "300000", "-s", "-L",
+                        "--no-generate-random-vehicle", "--no-cache-routing-read",
+                        "--no-cache-routing-write"]
+                if family == "8-1":
+                    args.append("--gen-ev")
+                run = subprocess.run(args, cwd=root, timeout=60, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors="replace",
+                                     env=dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE"))
+                self.assertEqual(run.returncode, 0, run.stdout[-1600:])
+                with (root / "result/routeObservations.csv").open(newline="") as f:
+                    row, = csv.DictReader(f)
+                self.assertEqual((row["requested_goal"], row["final_goal"]), ("000009", "000009"))
+                for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+                    self.assertEqual(row[key], "0", row)
+                if blocked:
+                    self.assertEqual((row["status"], row["actual_exit"]), ("routing_failed", ""), row)
+                    self.assertIn("reason=mandatory_turn_unreachable", run.stdout)
+                else:
+                    self.assertEqual((row["status"], row["actual_exit"]), ("exited", "000009"), row)
+                    self.assertIn("rerouting after passing intersection: 000002, next: 000006", run.stdout)
+
     def test_default_mandatory_turn(self):
         for side, family, span in itertools.product(("right", "left"), ("2-1", "8-1"),
                                                    (20, 30, 58)):

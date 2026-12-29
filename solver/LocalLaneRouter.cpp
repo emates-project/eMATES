@@ -407,11 +407,17 @@ void LocalLaneRouter::_prepareMandatoryTurn(
         // 現車線の流出先が予定と異なる。行止まりより合法な回復路を優先する。
         // A missed turn may have a legal recovery on the current lane.
         const auto& connectors = _localRoute->lanesInIntersection();
-        if (connectors.empty() || !_localRoute->requiresLaneChange()) return;
+        if (connectors.empty()) return;
+        // 横移動できなくなっても、現車線から安全に迂回できる場合がある。
+        // A periodic replan can lose the lateral target near the line.
+        // Keep checking for a legal exit from the current lane.
+        const bool pending = _localRoute->requiresLaneChange();
         const auto* from = approach->anotherIntersection(via);
         const auto* out = via->nextSection(connectors.back());
         if (!out || out == road) return;
-        if (unsafeExit(*_vehicle, from, via, out))
+        const bool unsafe = unsafeExit(*_vehicle, from, via, out);
+        if (!pending && !unsafe) return;
+        if (unsafe)
         {
             vector<const Lane*> path;
             size_t budget = 512;
@@ -427,6 +433,10 @@ void LocalLaneRouter::_prepareMandatoryTurn(
                 _setIntersectionLanes(path, via);
                 _routeMatch[LP::Center] = RouteMatch::Fallback;
                 out = via->nextSection(_localRoute->lanesInIntersection().back());
+            }
+            else if (!pending)
+            {
+                return;
             }
         }
         if (out && out != road) _missedTurn = out->anotherIntersection(via);
