@@ -122,6 +122,10 @@ Compare the front bumper distance [m] with `vτ + v²/(2b)` at speed `v` [m/s]. 
 
 A prohibiting indication does not stop a vehicle whose front has already crossed the line. For an upstream front, travel is capped at the immediate stop line. This last resort can exceed the configured braking limit if ordinary braking is insufficient, for example after an unusually short yellow.
 
+信号交差点では、現示切替前に既に前端が停止線を通過した車両の進路も確認します。交錯する車両の後端が、車幅と交錯角を考慮した範囲を抜けたら、その車両による待機を解除できます。車両中心の流出後は、実際に進んだ直後の1レーンまで追跡します。合流・分岐の共通端点はこの追加判定の対象外です。
+
+At signals, a vehicle whose front crossed before the phase change can still occupy a conflicting path. Entry can resume once its rear clears the conflict area computed from both widths and the crossing angle. Tracking extends into the first successor lane actually taken by its centre. Shared merge and divergence endpoints are excluded from this extra check.
+
 ## 交通需要とOD / Demand and OD selection
 
 | 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |
