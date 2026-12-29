@@ -262,7 +262,11 @@ void VehiclePerceiver::_observeYellow()
     if (pastStopLine(room)) return;
     if (signal != previous)
     {
-        if (distance >= signalRange(_vehicle, perceptionRange(_vehicle))) return;
+        // 早期の認知では停止可能性を毎回評価し、通常の知覚範囲で初めて
+        // 判断を固定する。遠方での発見だけで抽選時刻を決めない。
+        // Keep evaluating the deterministic preview at long range. Commit
+        // to the shared choice only inside the ordinary perception horizon.
+        if (distance >= perceptionRange(_vehicle)) return;
         _yellowStop = decideYellow(_vehicle, room, signal, dir, true);
     }
     else if (!_yellowStop && mustBrake(_vehicle, room, signal, dir))

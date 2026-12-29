@@ -15,8 +15,8 @@ namespace yellow
         return x >= 0 ? z / (1 + z) : 1 / (1 + z);
     }
 
-    // 車両シードと初回観測時刻から、他の乱数列を進めずに抽選する。
-    // Use a separate draw keyed by vehicle seed and first observation [ms].
+    // 車両シードと初回判断時刻から、他の乱数列を進めずに抽選する。
+    // Use a separate draw keyed by vehicle seed and first decision time [ms].
     inline double draw(unsigned seed, unsigned time)
     {
         std::seed_seq seq {seed, time, 0x59454c4cu};
