@@ -459,9 +459,8 @@ void LocalLaneRouter::_prepareMandatoryTurn(
     }
     if (!fallback || fallback->parent() != next) return;
     const auto* straight = next->nextSection(fallback);
-    if (!straight) return;
+    if (!straight || straight == wanted) return;
     const bool unsafe = unsafeExit(*_vehicle, via, next, straight);
-    if (!unsafe && moves == 1) return;
     const auto reaches = [&](const Lane* lane) {
         vector<const Lane*> path;
         size_t budget = 512;
@@ -486,7 +485,25 @@ void LocalLaneRouter::_prepareMandatoryTurn(
             room = min(room, target->length() - position);
             if (reaches(target))
             {
-                if (!unsafe && count == 1) return;
+                // 合法な迂回先があっても、隣接車線だけが予定方向へ通じる
+                // 短い単路では進入前に準備する。途中の分岐を単路末と扱わない。
+                // A legal detour does not remove the need to prepare for a turn.
+                // For one shift, only use the overlap available from the entry.
+                // A split within the section is not the end of the approach.
+                if (!unsafe && count == 1)
+                {
+                    if (road->containsNextLane(entry) || road->containsNextLane(target))
+                        return;
+                    double end = 0;
+                    for (const auto& range : segment->sideLanes(side))
+                    {
+                        if (range.second == target && range.first.lower() <= offset
+                            && offset < range.first.upper())
+                            end = max(end, range.first.upper());
+                    }
+                    room = min(room, end);
+                    if (room < _vehicle->body()->bodyLength()) return;
+                }
                 const double limit = window.entrySpeed(room, count);
                 if (limit > 0 && limit < speed) _entrySpeed = limit;
                 return;
