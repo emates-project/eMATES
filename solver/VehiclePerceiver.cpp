@@ -57,16 +57,25 @@ namespace
         return room < -1e-8;
     }
 
-    // 黄で自車も対向車も同じ判断をする。現在速度 [m/ms] と制動限界
-    // [m/ms²] から、前端を停止線までに止められるかを求める。
-    // Apply the same yellow decision to both approaches. Braking starts
-    // this tick, using the remaining bumper distance [m].
-    bool stopsOnYellow(const Vehicle* car, double room)
+    // 前端の余裕 [m] を使い、自車と交錯相手で同じ停止判断を行う。
+    // Distances in m. Use the same decision for self and oncoming traffic.
+    bool stopsOnYellow(const Vehicle* car, double room, const Signal* signal, int dir)
     {
-        const double brake = -car->body()->maxDeceleration();
-        const double speed = car->velocity();
-        return !pastStopLine(room)
-            && (speed == 0 || (brake > 0 && speed * speed <= 2 * brake * room));
+        if (pastStopLine(room)) return false;
+        const double speed = car->velocity() * 1000.; // m/s
+        if (speed <= 0) return true;
+        const double capacity = -car->body()->maxDeceleration() * 1.e6; // m/s²
+        if (capacity <= 0 || speed * speed > 2 * capacity * room) return false;
+
+        // 黄の間に前端が線を越せず、まだ止まれる場合は制動を始める。
+        // Brake while feasible if the front cannot cross during this yellow.
+        const auto remaining = signal->yellowRemaining(dir, AppMates::getTimeManager().time());
+        if (room >= car->velocity() * remaining) return true;
+
+        const auto& gv = AppMates::getGVManager();
+        const double reaction = gv.getNumeric("YELLOW_REACTION_TIME"); // s
+        const double brake = min(capacity, gv.getNumeric("YELLOW_NORMAL_DECELERATION"));
+        return room >= speed * reaction + speed * speed / (2 * brake);
     }
 }
 
@@ -720,7 +729,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
             auto permission = lookupTo->permission(fromDir, rd, _vehicle);
             if (immediate && permission == Signal::Permission::PERMISSION
                 && signal->mainColor(fromDir) == SignalColor::MainState::YELLOW
-                && stopsOnYellow(_vehicle, room))
+                && stopsOnYellow(_vehicle, room, signal, fromDir))
             {
                 permission = Signal::Permission::PROHIBITION;
             }
@@ -1097,7 +1106,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
             if (thatPermission == Signal::Permission::PROHIBITION
                     ? !pastStopLine(room)
-                    : stopsOnYellow(headVehicle, room))
+                    : stopsOnYellow(headVehicle, room, signal, thatDir))
             {
                 continue;
             }

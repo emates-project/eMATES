@@ -360,6 +360,8 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // 自動車転回時の対向車とのギャップアクセプタンス [s]
     // Vehicles gap acceptance with oncoming vehicle at turning [s]
     gv.setNewNumeric("GAP_ACCEPTANCE_VEHICLE_CROSS", 3.0);
+    gv.setNewNumeric("YELLOW_REACTION_TIME", 1.0);       // s
+    gv.setNewNumeric("YELLOW_NORMAL_DECELERATION", 3.0); // m/s², magnitude
 
     // 自動車が車線変更可能かどうか判断する閾値 [m]
     // Vehicles threshold for judging whether to shift lanes [m]

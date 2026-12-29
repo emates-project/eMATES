@@ -17,7 +17,8 @@ TURN_IN, STRAIGHT_IN = "000000000001", "000000000003"
 JUNCTION = "000000"
 
 
-def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=()):
+def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
+             settings=()):
     """1 -> 0 -> 2 turns right across the path of 3 -> 0 -> 1."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -36,7 +37,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
               f"3,{span},0,0", f"4,0,{span},0",
               *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
         write("init.txt", "NUM_THREAD=1", f"SPEED_LIMIT_SECTION={speed}",
-              f"SPEED_LIMIT_INTERSECTION={speed}")
+              f"SPEED_LIMIT_INTERSECTION={speed}", *settings)
         if gap is not None:
             with (p / "init.txt").open("a") as f:
                 f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
@@ -175,6 +176,40 @@ class JunctionEntry(unittest.TestCase):
                     clearing = [r for r in right if change <= int(r["ms"]) <= entry(straight)]
                     self.assertTrue(clearing)
                     self.assertTrue(all(float(r["accel"]) <= 0 for r in clearing))
+
+    def test_yellow_stopping_distance(self):
+        # At 23 s the front is ~34 m away at 12.8 m/s. The emergency
+        # threshold is ~16 m and the default decision distance is ~40 m.
+        for settings, proceed in (((), True), (("YELLOW_REACTION_TIME=0",), False),
+                                  (("YELLOW_NORMAL_DECELERATION=5",), False),
+                                  (("YELLOW_NORMAL_DECELERATION=99",), False)):
+            with self.subTest(settings=settings):
+                trace = simulate([(0, RED, GREEN), (23000, RED, YELLOW),
+                                  (23200, GREEN, YELLOW), (26000, RED, RED),
+                                  (50000, GREEN, GREEN)], turn=False,
+                                 settings=settings)[STRAIGHT_IN]
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+                self.assertIsNotNone(entry(trace))
+                if proceed:
+                    self.assertLess(entry(trace), 26000)
+                else:
+                    self.assertHeld(trace, 50000)
+
+    def test_yellow_feasibility(self):
+        # A short yellow encourages early braking when feasible. A late
+        # onset inside the physical braking distance still permits passage.
+        for start, leave in ((23000, False), (24500, True)):
+            with self.subTest(start=start):
+                trace = simulate([(0, RED, GREEN), (start, RED, YELLOW),
+                                  (start+1700, RED, RED), (50000, GREEN, GREEN)],
+                                 turn=False, settings=("YELLOW_REACTION_TIME=5",)
+                                 if not leave else ("YELLOW_REACTION_TIME=0",
+                                                    "YELLOW_NORMAL_DECELERATION=99"))[STRAIGHT_IN]
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+                if leave:
+                    self.assertLess(entry(trace), start+1700)
+                else:
+                    self.assertHeld(trace, 50000)
 
     def test_end_of_turn_arrow(self):
         paths = simulate([(0, RIGHT, RIGHT), (22000, YELLOW, YELLOW),

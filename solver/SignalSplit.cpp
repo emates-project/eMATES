@@ -57,7 +57,7 @@ void SignalSplit::activateAt(ulint scheduledTime)
         }
         beginsCycle = beginsCycle || active->_splitId == 0;
     }
-    const_cast<Signal*>(_signal)->setCurrentAspect(&active->_aspect);
+    const_cast<Signal*>(_signal)->setCurrentSplit(active, scheduledTime, _cycle->endTime());
 
     // 計算刻みへの切り上げを次の予約に持ち越さない。
     // Anchor the next split to its nominal start, even on a coarse time grid.

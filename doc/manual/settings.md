@@ -316,6 +316,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 |---|---|---|---|---|
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転回時の対向車との許容ギャップ [s] | Accepted gap to oncoming vehicles when turning [s] |
+| `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断に使う反応時間 [s]（0以上） | Reaction time for yellow decisions [s], nonnegative |
+| `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号での通常制動の大きさ [m/s²]（正） | Normal braking magnitude on yellow [m/s²], positive |
 | `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 従来方式で車線変更可能とみなす距離の閾値 [m] | Distance threshold for the legacy lookahead [m] |
 | `FLAG_DYNAMIC_LANE_LOOKAHEAD` | Flag | `false` | 必要な横移動と利用可能な距離を下流から評価 | Plan upstream using the required moves and available distance downstream |
 | `LANE_LOOKAHEAD_GAP_SECONDS` | Numeric | `2` | 横移動1回の車間待ち見込み [s]、0以上 | Expected wait for a gap per move [s], nonnegative |

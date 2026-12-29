@@ -161,6 +161,7 @@ private:
     // 方向別に最後の黄以外の現示を保持する。表示用の履歴とは区別する。
     // Last non-yellow aspect per approach, separate from display history.
     std::vector<const SignalAspect*> _entryAspects;
+    std::vector<ulint> _yellowEnds; // ms, consecutive active yellow splits
 
     //==========================================================================
     /**
@@ -269,7 +270,13 @@ public:
         return _previousAspect;
     }
 
-    void setCurrentAspect(const SignalAspect* aspect);
+    void setCurrentSplit(const SignalSplit* split, ulint start, ulint end);
+
+    ulint yellowRemaining(int direction, ulint now) const
+    {
+        const auto end = _yellowEnds.at(direction);
+        return now < end ? end - now : 0;
+    }
 
     // 初期現示から黄が続く方向には、引き継げる許可がない。
     // An approach starting on yellow has no prior permission to inherit.

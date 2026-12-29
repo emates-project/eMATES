@@ -110,9 +110,13 @@ Each phase takes effect at the first simulation step at or after its scheduled s
 | 矢印 / Arrow | 0 なし / none, 1 直進 / straight, 2 左 / left, 3 右 / right, 12・13・23・123 組合せ / combinations |
 | 歩行者 / Pedestrian | 0 なし / none, 1 青 / green, 2 赤 / red, 3 黄 / yellow |
 
-進入判定には車両の進路に対応する矢印を使います。赤＋直進矢印の対向直進車に対しても、右折車は青と同じ車間受容判定を行います。単路の直近の黄信号では、直前に許可された進路でも、前端から停止線までの距離が現在速度と最大減速度による制動距離 `v²/(2|b|)` 以上なら停止を試みます。黄が連続する場合は方向ごとに最後の黄以外の現示を参照し、初期の黄だけでは許可しません。
+進入判定には車両の進路に対応する矢印を使います。赤＋直進矢印の対向直進車に対しても、右折車は青と同じ車間受容判定を行います。単路の直近の黄信号では、方向ごとに最後の黄以外の現示を参照し、直前に許可されていた進路だけを通過候補にします。初期の黄だけでは許可しません。
 
-Entry uses the arrow for the intended movement. A right turn checks the same gap against oncoming through traffic under green and under a straight arrow on red. At the immediate yellow on a section, even a previously permitted movement brakes if the front bumper has at least `v²/(2|b|)` of stopping distance at current speed and maximum deceleration. Consecutive yellows retain the last non-yellow indication per approach. An initial yellow grants no permission.
+Entry uses the arrow for the intended movement. A right turn checks the same gap against oncoming through traffic under green and under a straight arrow on red. At the immediate yellow on a section, only previously permitted movements may proceed. Consecutive yellows retain the last non-yellow indication per approach. An initial yellow grants no permission.
+
+停止線までの前端距離 [m] と、速度 `v` [m/s] での停止判断距離 `vτ + v²/(2b)` を比較します。反応時間 `τ` は `YELLOW_REACTION_TIME`、通常減速度 `b` は `YELLOW_NORMAL_DECELERATION` と車種別最大減速度の絶対値の小さい方です。初期値 1 s、3 m/s² は校正の出発点です。反応時間は判断距離に使い、実際の制動開始を遅らせません。前端距離が判断距離以上なら停止を選びます。より近くても、現在速度で連続する黄の残り時間内に前端が停止線を越せず、最大制動で停止できる場合は停止します。残り時間は現行の信号設定の有効期間内で見積もります。
+
+Compare the front bumper distance [m] with `vτ + v²/(2b)` at speed `v` [m/s]. Reaction time `τ` is `YELLOW_REACTION_TIME`. Normal braking `b` is the smaller of `YELLOW_NORMAL_DECELERATION` and the vehicle braking capacity. Defaults of 1 s and 3 m/s² are starting points for calibration. Reaction time affects the decision distance without delaying brake application. Stop at or beyond this distance. Even closer, stop if the front would miss the end of consecutive yellow at current speed and maximum braking can still stop the vehicle. The estimate is bounded by the current timing plan.
 
 進入禁止への切替時に既に前端が停止線を越えていれば、信号だけを理由に交差点内で停止させません。未通過の前端は停止線で移動量を制限します。黄が短すぎるなど通常制動で止まれない場合、この最終制限によって設定した最大減速度を超えることがあります。
 

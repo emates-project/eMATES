@@ -98,6 +98,8 @@ class BatchInputTest(unittest.TestCase):
                     "SPEED_LIMIT_SECTION=1e999", "SPEED_LIMIT_SECTION=nan",
                     "SPEED_LIMIT_SECTION=2=3", "SPEED_LIMIT_SECTION=",
                     "FLAG_GEN_EV=0", "FLAG_STRICT_ROUTING=1", "FLAG_STRICT_ROUTING=yes",
+                    "YELLOW_REACTION_TIME=-1", "YELLOW_NORMAL_DECELERATION=0",
+                    "YELLOW_NORMAL_DECELERATION=-2",
                     "VIS_VIEW_SIZE=large", "NUM_THREAD=1.5", "MAX_TIME=-1", "MAX_TIME=1s",
                     "MAX_TIME=18446744073709551616"):
             with self.subTest(bad=bad):

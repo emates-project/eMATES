@@ -55,8 +55,10 @@ void Signal::makeCycleSequence()
 }
 
 //==============================================================================
-void Signal::setCurrentAspect(const SignalAspect* aspect)
+void Signal::setCurrentSplit(const SignalSplit* split, ulint start, ulint end)
 {
+    const auto* aspect = &split->aspect();
+    _yellowEnds.assign(aspect->numDirections(), 0);
     _previousAspect = (_currentAspect ? _currentAspect : aspect);
     _currentAspect  = aspect;
     _entryAspects.resize(aspect->numDirections(), nullptr);
@@ -65,6 +67,23 @@ void Signal::setCurrentAspect(const SignalAspect* aspect)
         if (aspect->mainColor(i) != SignalColor::MainState::YELLOW)
         {
             _entryAspects[i] = aspect;
+            continue;
+        }
+        // 表示時間0の現示を除き、同一方向の黄が続く間を合算。
+        // Sum adjacent yellows, skipping inactive splits and bounding
+        // an all-yellow cycle by the current plan's validity.
+        auto& until = _yellowEnds[i];
+        until = min(start, end);
+        for (auto* p = split; p && until < end; p = p->nextSplit())
+        {
+            if (p->duration() && p->aspect().mainColor(i) != SignalColor::MainState::YELLOW)
+                break;
+            until += min(p->duration(), end - until);
+            if (p->nextSplit() == split)
+            {
+                until = end;
+                break;
+            }
         }
     }
 }
