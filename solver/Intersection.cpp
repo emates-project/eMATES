@@ -817,38 +817,12 @@ SubLaneBundle* Intersection::pairedSubLaneBundle(
 //==============================================================================
 Signal::Permission Intersection::permission(int from) const
 {
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // _signal がない場合（無信号交差点）は通行可
-    // If there is no signal (unsignalized intersection), passage is permitted.
-    if (!_signal)
-    {
-        return Signal::Permission::PERMISSION;
-    }
-
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 信号現示を取得
-    // Get signal aspects
-    SignalColor::MainState main = _signal->currentAspect()->mainColor(from);
-    SignalColor::MainState prev = _signal->previousAspect()->mainColor(from);
-
-    if (main == SignalColor::MainState::BLUE
-        || (main == SignalColor::MainState::YELLOW
-            && prev == SignalColor::MainState::BLUE))
-    {
-        return Signal::Permission::PERMISSION;
-    }
-    else if (main == SignalColor::MainState::YELLOWBLINK)
-    {
-        return Signal::Permission::CREEPING;
-    }
-    else if (main == SignalColor::MainState::REDBLINK)
-    {
-        return Signal::Permission::PAUSING;
-    }
-    return Signal::Permission::PROHIBITION;
+    // 進路が未指定の場合は矢印による許可を推定しない。
+    // An unspecified movement cannot claim an arrow.
+    return permission(from, RelativeDirection(RD::NONE), nullptr);
 }
 
-//==============================================================================
+//======================================================================
 Signal::Permission Intersection::permission(
     int from, const RelativeDirection& rd, Vehicle*) const
 {
@@ -861,26 +835,18 @@ Signal::Permission Intersection::permission(
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // 信号現示を取得
-    // Get signal aspects
-    SignalColor::MainState mainColor = _signal->mainColor(from);
-    SignalColor::SubState  subColor  = _signal->subColor(from);
-
-    // mainColor が黄 -> 内部的には直前の現示と同じ
-    // mainColor is yellow -> internally same as previous aspect
-    if (mainColor == SignalColor::MainState::YELLOW)
+    // 黄は直前の通行条件を方向別に維持する。初期の黄では進入不可。
+    // Preserve permissions through consecutive yellows on this approach.
+    const auto* aspect = _signal->entryAspect(from);
+    if (!aspect)
     {
-        mainColor = _signal->prevMainColor(from);
-        subColor  = _signal->prevSubColor(from);
+        return Signal::Permission::PROHIBITION;
     }
+    const auto mainColor = aspect->mainColor(from);
+    const auto subColor  = aspect->subColor(from);
 
-    //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // mainColor が青
-    // mainColor is green
-    if (mainColor == SignalColor::MainState::BLUE
-        || mainColor == SignalColor::MainState::YELLOW)
+    if (mainColor == SignalColor::MainState::BLUE)
     {
-
         return Signal::Permission::PERMISSION;
     }
     // mainColor が黄点滅 -> 徐行

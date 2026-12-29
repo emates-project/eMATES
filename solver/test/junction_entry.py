@@ -1,0 +1,168 @@
+"""Verify right-turn conflicts and stop-line crossings on a four-arm junction."""
+import csv
+from itertools import groupby
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from traffic_integrity import check_motion, overlap
+
+
+GREEN, RED, YELLOW = "1 0", "2 0", "3 0"
+THROUGH, RIGHT = "2 1", "2 3"
+TURN_IN, STRAIGHT_IN = "000000000001", "000000000003"
+JUNCTION = "000000"
+
+
+def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None):
+    """1 -> 0 -> 2 turns right across the path of 3 -> 0 -> 1."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp)
+
+        def write(name, *lines):
+            (p / name).write_text("\n".join(lines) + "\n")
+
+        write("network.txt", "0,11111111,1,2,3,4", "1,11,0", "2,11,0", "3,11,0", "4,11,0")
+        write("mapPosition.txt", "0,0,0,0", f"1,{-span},0,0", f"2,0,{-span},0",
+              f"3,{span},0,0", f"4,0,{span},0")
+        write("init.txt", "NUM_THREAD=1", f"SPEED_LIMIT_SECTION={speed}",
+              f"SPEED_LIMIT_INTERSECTION={speed}")
+        if gap is not None:
+            with (p / "init.txt").open("a") as f:
+                f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
+        requests = ["11000,1,2,2-1,0"] if turn else []
+        requests.append(f"{11000+offset},3,1,2-1,0")
+        write("fixedGenerateTable.txt", *requests)
+        (p / "signals").mkdir()
+        times = [ms for ms, _, _ in phases] + [120000]
+        splits = " ".join(str(b-a) for a, b in zip(times, times[1:]))
+        write("signals/000000.msf", "0 86400000 120000 " + splits)
+        write("signals/000000.msa", str(len(phases)),
+              *(f"{a} 2 2 0 2 {b} 2 2 0 2" for _, a, b in phases))
+        result = subprocess.run(
+            [str(DRIVER), "-d", str(p) + "/", "-r", "1", "-t", "70000", "-s", "-L",
+             "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
+            cwd=p, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
+            env=dict(os.environ, EMATES_TEST_OBSERVE="1", OMP_NUM_THREADS="1"))
+        if result.returncode:
+            raise AssertionError(result.stdout[-1500:])
+        with (p / "motion.csv").open() as f:
+            rows = list(csv.DictReader(f))
+    check_motion(rows)
+    paths = {}
+    for ms, tick in groupby(rows, lambda r: r["ms"]):
+        cars = list(tick)
+        if len(cars) == 2 and overlap(*cars):
+            raise AssertionError(f"overlapping bodies at {ms} ms")
+        for car in cars:
+            paths.setdefault(car["id"], []).append(car)
+    # The straight exit and the right turn's approach share an undirected road ID.
+    paths = {trace[0]["road"]: trace for trace in paths.values()}
+    if set(paths) != ({TURN_IN, STRAIGHT_IN} if turn else {STRAIGHT_IN}):
+        raise AssertionError("missing approach")
+    return paths
+
+
+def entry(trace):
+    return next((int(r["ms"]) for r in trace if r["road"] == JUNCTION), None)
+
+
+def clearance(row):
+    return float(row["room"]) - float(row["length"]) / 2
+
+
+class JunctionEntry(unittest.TestCase):
+    def assertHeld(self, trace, until=70000, approach=STRAIGHT_IN):
+        held = [r for r in trace if int(r["ms"]) < until]
+        self.assertTrue(all(r["road"] == approach for r in held))
+        self.assertGreaterEqual(min(map(clearance, held)), -1e-7)
+        self.assertEqual(int(held[-1]["ms"]), until - 100)
+        self.assertEqual(float(held[-1]["speed"]), 0)
+
+    def test_right_turn(self):
+        for offset in (400, 2900, 3000, 4500):
+            with self.subTest(offset=offset):
+                timings = []
+                for aspect in (GREEN, THROUGH):
+                    paths = simulate([(0, GREEN, aspect)], offset=offset)
+                    right, straight = entry(paths[TURN_IN]), entry(paths[STRAIGHT_IN])
+                    self.assertIsNotNone(right)
+                    self.assertIsNotNone(straight)
+                    # These are generation offsets, not measured conflict-point gaps.
+                    self.assertEqual(right > straight, offset < 3000)
+                    timings.append((right, straight))
+                self.assertEqual(*timings)
+
+    def test_gap_parameter(self):
+        for gap in (2, 4):
+            with self.subTest(gap=gap):
+                paths = simulate([(0, GREEN, THROUGH)], offset=2600, gap=gap)
+                self.assertEqual(entry(paths[TURN_IN]) < entry(paths[STRAIGHT_IN]), gap == 2)
+
+    def test_protected_turn(self):
+        paths = simulate([(0, RIGHT, RIGHT)])
+        self.assertIsNotNone(entry(paths[TURN_IN]))
+        self.assertHeld(paths[STRAIGHT_IN])
+
+    def test_constant_red(self):
+        for speed, span in ((50, 150), (100, 650)):
+            with self.subTest(speed=speed):
+                trace = simulate([(0, RED, RED)], turn=False, speed=speed,
+                                 span=span)[STRAIGHT_IN]
+                self.assertHeld(trace)
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_phase_change(self):
+        # With 3 s of yellow there is enough room to brake normally. For a
+        # shorter warning, bracket the last step with the front still upstream.
+        for change, warning in ((24500, 3000), (25500, 3000), (25500, 200), (25600, 200)):
+            with self.subTest(change=change, warning=warning):
+                paths = simulate([(0, GREEN, GREEN), (change-warning, YELLOW, YELLOW),
+                                  (change, RIGHT, RIGHT), (change+10000, RED, RED),
+                                  (50000, GREEN, GREEN)])
+                straight, right = paths[STRAIGHT_IN], paths[TURN_IN]
+                before = next(r for r in straight if int(r["ms"]) == change - 100)
+                self.assertLess(entry(right), change + 10000)
+                if change <= 25500:
+                    self.assertGreaterEqual(clearance(before), 0)
+                    self.assertHeld(straight, 50000)
+                    self.assertGreater(entry(straight), 50000)
+                    if warning == 3000:
+                        self.assertEqual(int(straight[-1]["limits"]), 0)
+                        self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -5.000001)
+                    else:
+                        self.assertGreater(int(straight[-1]["limits"]), 0)
+                else:
+                    self.assertLess(clearance(before), 0)
+                    self.assertLess(entry(straight), entry(right))
+                    clearing = [r for r in right if change <= int(r["ms"]) <= entry(straight)]
+                    self.assertTrue(clearing)
+                    self.assertTrue(all(float(r["accel"]) <= 0 for r in clearing))
+
+    def test_end_of_turn_arrow(self):
+        paths = simulate([(0, RIGHT, RIGHT), (22000, YELLOW, YELLOW),
+                          (25000, RED, RED), (40000, RIGHT, RIGHT)])
+        right = paths[TURN_IN]
+        self.assertHeld(paths[STRAIGHT_IN])
+        self.assertHeld(right, 40000, TURN_IN)
+        self.assertGreater(entry(right), 40000)
+        self.assertEqual(int(right[-1]["limits"]), 0)
+
+    def test_yellow_inheritance(self):
+        for prior in (None, RED, RIGHT, THROUGH, GREEN):
+            with self.subTest(prior=prior):
+                phases = [] if prior is None else [(0, RED, prior)]
+                phases += [(25000 if phases else 0, GREEN, YELLOW), (25100, RED, YELLOW)]
+                trace = simulate(phases, turn=False)[STRAIGHT_IN]
+                if prior in (THROUGH, GREEN):
+                    self.assertIsNotNone(entry(trace))
+                else:
+                    self.assertHeld(trace)
+
+
+if __name__ == "__main__":
+    DRIVER = Path(sys.argv.pop(1)).resolve()
+    unittest.main()

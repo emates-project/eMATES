@@ -158,6 +158,10 @@ private:
      */
     const SignalAspect* _previousAspect;
 
+    // 方向別に最後の黄以外の現示を保持する。表示用の履歴とは区別する。
+    // Last non-yellow aspect per approach, separate from display history.
+    std::vector<const SignalAspect*> _entryAspects;
+
     //==========================================================================
     /**
      * @~japanese @name 信号現示を戻す関数群
@@ -265,10 +269,13 @@ public:
         return _previousAspect;
     }
 
-    void setCurrentAspect(const SignalAspect* aspect)
+    void setCurrentAspect(const SignalAspect* aspect);
+
+    // 初期現示から黄が続く方向には、引き継げる許可がない。
+    // An approach starting on yellow has no prior permission to inherit.
+    const SignalAspect* entryAspect(int direction) const
     {
-        _previousAspect = (_currentAspect ? _currentAspect : aspect);
-        _currentAspect  = aspect;
+        return _entryAspects.at(direction);
     }
 
     ///@}
