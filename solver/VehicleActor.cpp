@@ -379,7 +379,7 @@ void VehicleActor::_renewVelocity()
     {
         velocity = 0.0;
     }
-    // 制動限界でも前車に重なる場合のみ、履歴・距離・仕事の計上前に制限。
+    // 通常の制動で移動余地を超える場合、履歴・距離・仕事の計上前に制限。
     // Last resort when ordinary braking cannot fit this tick's travel.
     // Apply once, before velocity history, distance, detectors and EV work.
     const double dt = AppMates::getTimeManager().unit();

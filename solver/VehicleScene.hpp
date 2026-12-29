@@ -67,9 +67,9 @@ public:
         }
     }
 
-    // 合流で譲る側の移動余地 [m]。追従の車間と小さい方を使う。
-    // Available motion [m] when yielding at a merge, also bounded by the leader.
-    void limitMergeMotion(double room)
+    // 合流・停止線までの移動余地 [m] と追従車間の最小値を使う。
+    // Bound travel [m] by the nearest merge, stop line or physical leader.
+    void limitMotion(double room)
     {
         if (room < _frontClearance) _frontClearance = room;
     }

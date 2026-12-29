@@ -110,6 +110,14 @@ Each phase takes effect at the first simulation step at or after its scheduled s
 | 矢印 / Arrow | 0 なし / none, 1 直進 / straight, 2 左 / left, 3 右 / right, 12・13・23・123 組合せ / combinations |
 | 歩行者 / Pedestrian | 0 なし / none, 1 青 / green, 2 赤 / red, 3 黄 / yellow |
 
+進入判定には車両の進路に対応する矢印を使います。赤＋直進矢印の対向直進車に対しても、右折車は青と同じ車間受容判定を行います。単路の直近の黄信号では、直前に許可された進路でも、前端から停止線までの距離が現在速度と最大減速度による制動距離 `v²/(2|b|)` 以上なら停止を試みます。黄が連続する場合は方向ごとに最後の黄以外の現示を参照し、初期の黄だけでは許可しません。
+
+Entry uses the arrow for the intended movement. A right turn checks the same gap against oncoming through traffic under green and under a straight arrow on red. At the immediate yellow on a section, even a previously permitted movement brakes if the front bumper has at least `v²/(2|b|)` of stopping distance at current speed and maximum deceleration. Consecutive yellows retain the last non-yellow indication per approach. An initial yellow grants no permission.
+
+進入禁止への切替時に既に前端が停止線を越えていれば、信号だけを理由に交差点内で停止させません。未通過の前端は停止線で移動量を制限します。黄が短すぎるなど通常制動で止まれない場合、この最終制限によって設定した最大減速度を超えることがあります。
+
+A prohibiting indication does not stop a vehicle whose front has already crossed the line. For an upstream front, travel is capped at the immediate stop line. This last resort can exceed the configured braking limit if ordinary braking is insufficient, for example after an unusually short yellow.
+
 ## 交通需要とOD / Demand and OD selection
 
 | 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |

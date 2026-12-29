@@ -48,6 +48,28 @@ using LP = LanePosition;
 
 //#define VEHICLE_RECOG_MEASURE_TIME
 
+namespace
+{
+    // 車体前端で判定し、停止線上の丸め誤差は越境とみなさない [m]。
+    // Use the front bumper. Ignore roundoff when stopped exactly on the line [m].
+    bool pastStopLine(double room)
+    {
+        return room < -1e-8;
+    }
+
+    // 黄で自車も対向車も同じ判断をする。現在速度 [m/ms] と制動限界
+    // [m/ms²] から、前端を停止線までに止められるかを求める。
+    // Apply the same yellow decision to both approaches. Braking starts
+    // this tick, using the remaining bumper distance [m].
+    bool stopsOnYellow(const Vehicle* car, double room)
+    {
+        const double brake = -car->body()->maxDeceleration();
+        const double speed = car->velocity();
+        return !pastStopLine(room)
+            && (speed == 0 || (brake > 0 && speed * speed <= 2 * brake * room));
+    }
+}
+
 //======================================================================
 VehiclePerceiver::VehiclePerceiver()
 {
@@ -203,7 +225,18 @@ void VehiclePerceiver::perceive()
     //------------------------------------------------------------------
     // 先行エージェント
     // Preceding agent
-    _searchFrontAgent(50);
+    // 前車と信号の両方に制動距離と1刻み分の余裕を確保する。
+    // Look ahead at least a braking distance plus one tick for cars and lights.
+    double horizon = 50; // [m]
+    const double speed = _behavior->velocity(); // m/ms
+    const double brake = -_body->maxDeceleration(); // m/ms²
+    if (brake > 0)
+    {
+        horizon = max(horizon, speed * speed / (2 * brake)
+            + speed * AppMates::getTimeManager().unit()
+            + _body->bodyLength() / 2 + _body->jamDistance());
+    }
+    _searchFrontAgent(horizon);
 
     //------------------------------------------------------------------
     /*
@@ -225,7 +258,7 @@ void VehiclePerceiver::perceive()
     //------------------------------------------------------------------
     // 信号
     // Traffic light
-    canEnterNextInter = !(_shouldStopBySignal(nextInter, prevInter, 50));
+    canEnterNextInter = !(_shouldStopBySignal(nextInter, prevInter, horizon));
 
     //------------------------------------------------------------------
     /*
@@ -452,17 +485,6 @@ void VehiclePerceiver::_searchFrontAgent(double threshold)
     double offset = -_location->distance();
     if (!front)
     {
-        // 閾値は次の車線の始点までの距離 [m]。高速時は制動距離も確保する。
-        // The cutoff applies to lane starts [m]. Allow for braking at high speed.
-        const double speed = _behavior->velocity(); // m/ms
-        const double brake = -_body->maxDeceleration(); // m/ms²
-        if (brake > 0)
-        {
-            threshold = max(threshold, speed * speed / (2 * brake)
-                + speed * AppMates::getTimeManager().unit()
-                + _body->bodyLength() / 2 + _body->jamDistance());
-        }
-
         const Lane* lane = _location->lane();
         double distance = lane->length() - _location->distance();
         // 複数の候補がある場合だけ、未探索の枝とその始点を保存する。
@@ -652,17 +674,36 @@ bool VehiclePerceiver::_shouldStopBySignal(
                 rd = toDir >= 0 ? lookupTo->relativeDirection(fromDir, toDir)
                                 : RelativeDirection(RD::NONE);
             }
-            switch (lookupTo->permission(fromDir, rd, _vehicle))
+            const bool immediate = _location->section() && lookupTo == nextInter;
+            double room = distanceToSignal - _body->bodyLength() / 2;
+            auto permission = lookupTo->permission(fromDir, rd, _vehicle);
+            if (immediate && permission == Signal::Permission::PERMISSION
+                && signal->mainColor(fromDir) == SignalColor::MainState::YELLOW
+                && stopsOnYellow(_vehicle, room))
+            {
+                permission = Signal::Permission::PROHIBITION;
+            }
+            switch (permission)
             {
 
             case Signal::Permission::PROHIBITION:
             {
                 //++++++++++++++++++++++++++++++++++++++++++++++++++++++
-                // 進入許可なし（赤信号）
-                // No entry permitted (red)
+                if (immediate)
+                {
+                    // 前端が通過済みなら交差点を抜ける。下流の概算距離は
+                    // 移動上限には使わず、直近の停止線だけを保護する。
+                    // Clear a crossing already started. Only the immediate
+                    // stop line is exact enough to bound this tick's travel.
+                    if (pastStopLine(room))
+                    {
+                        break;
+                    }
+                    room = max(0., room);
+                    _scene->limitMotion(room);
+                }
                 const VirtualLeader* leader = new VirtualLeader(
-                    distanceToSignal - _body->bodyLength() / 2, 0,
-                    VirtualLeader::SIGNAL_RED,
+                    room, 0, VirtualLeader::SIGNAL_RED,
                     "Intersection ID:" + lookupTo->id());
                 _scene->addLeader(leader);
 
@@ -988,21 +1029,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         // 相手の進入方向
         // Approach direction of the opponent car
         int thatDir = nextInter->direction(clSection[i]->endConnector());
-        Signal::Permission thatPermission = nextInter->permission(thatDir);
-
         assert(thatDir != -1);
-
-        /*
-         * 相手レーンの信号が赤，赤点滅の場合は自分が優先
-         *
-         * If the opponent's traffic light is red or flashing red,
-         * the subject car has priority.
-         */
-        if (thatPermission == Signal::Permission::PROHIBITION
-            || thatPermission == Signal::Permission::PAUSING)
-        {
-            continue;
-        }
 
         // 交錯する可能性のある相手エージェント
         // An opponent agent that may collide the subject car
@@ -1013,6 +1040,30 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         // Uncomment if considering visibility
         {
             continue;
+        }
+
+        // 赤でも進路に対応する矢印があれば交錯相手となる。
+        // A red main light can still permit the opposing movement by arrow.
+        const auto thatPermission = nextInter->permission(
+            thatDir, headVehicle->localRoute()->turning(), nullptr);
+        if (thatPermission == Signal::Permission::PAUSING)
+        {
+            continue;
+        }
+        const auto* signal = nextInter->signal();
+        if (thatPermission == Signal::Permission::PROHIBITION
+            || (signal && signal->mainColor(thatDir) == SignalColor::MainState::YELLOW))
+        {
+            // 切替時に前端が進入済みなら中心が入るまで見落とさない。
+            // Account for a committed front until the center enters.
+            const double room = nextInter->nextSection(thatDir)->distanceToNext(
+                clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
+            if (thatPermission == Signal::Permission::PROHIBITION
+                    ? !pastStopLine(room)
+                    : stopsOnYellow(headVehicle, room))
+            {
+                continue;
+            }
         }
 
         if (_yields(nextInter, thisDir, thatDir, headVehicle))
@@ -1453,7 +1504,7 @@ void VehiclePerceiver::_searchPreferentialAgentInIntersection()
             if (first && first != _vehicle)
             {
                 const double limit = max(0., distanceToMerge(_vehicle) - setback);
-                _scene->limitMergeMotion(limit);
+                _scene->limitMotion(limit);
                 _scene->addLeader(new VirtualLeader(
                     limit, 0, VirtualLeader::VEHICLE_CLINT2, "Merge:" + first->id()));
             }
@@ -1636,8 +1687,10 @@ bool VehiclePerceiver::_yields(
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    Signal::Permission thisPermission = inter->permission(thisDir);
-    Signal::Permission thatPermission = inter->permission(thatDir);
+    const auto thisPermission
+        = inter->permission(thisDir, _localRoute->turning(), _vehicle);
+    const auto thatPermission
+        = inter->permission(thatDir, other->localRoute()->turning(), nullptr);
 
     AmuPoint crossPoint;
 

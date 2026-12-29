@@ -55,6 +55,21 @@ void Signal::makeCycleSequence()
 }
 
 //==============================================================================
+void Signal::setCurrentAspect(const SignalAspect* aspect)
+{
+    _previousAspect = (_currentAspect ? _currentAspect : aspect);
+    _currentAspect  = aspect;
+    _entryAspects.resize(aspect->numDirections(), nullptr);
+    for (int i = 0; i < aspect->numDirections(); ++i)
+    {
+        if (aspect->mainColor(i) != SignalColor::MainState::YELLOW)
+        {
+            _entryAspects[i] = aspect;
+        }
+    }
+}
+
+//======================================================================
 void Signal::print(ostream& out) const
 {
     ostringstream oss;

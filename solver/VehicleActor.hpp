@@ -90,7 +90,8 @@ public:
     void finishMotion();
     const Vehicle* vehicle() const { return _vehicle; }
 
-    // 実車間で変位を制限した回数 / Emergency displacement limits applied.
+    // 実車間・合流・停止線による変位制限の適用回数
+    // Displacement limits applied at vehicles, merges and stop lines.
     unsigned long clearanceStops() const { return _clearanceStops; }
     const Lane* firstCrossedLane() const { return _crossedLane; }
 
