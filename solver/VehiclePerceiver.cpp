@@ -624,6 +624,47 @@ void VehiclePerceiver::_searchFrontSpeedLimit(double threshold)
 }
 
 //======================================================================
+namespace
+{
+// approach は進入側単路に達するまで nullptr。局所経路の先では
+// 大域経路の出口につながるレーンだけをたどる。
+// Keep approach null until the incoming section is reached. Beyond the
+// local route, follow only lanes leading to the planned exit.
+const Lane* nextSignalLane(
+    const Vehicle& car, const Lane* lane, const Intersection* from,
+    const Intersection* to, const Section*& approach)
+{
+    const auto* loc = car.location();
+    const Lane* next = lane == loc->lane() ? loc->nextLane() : nullptr;
+    if (!next) next = car.localRoute()->next(lane);
+    if (approach)
+    {
+        if (!next) next = lane->nextStraightLane();
+        return next && next->parent() == approach ? next : nullptr;
+    }
+
+    const int dir = from->direction(to);
+    if (dir < 0) return nullptr;
+    const auto* exit = from->nextSection(dir);
+    if (!next)
+    {
+        for (const auto* branch : lane->nextLanes())
+        {
+            if (branch->parent() == exit || from->hasValidPath(branch, dir))
+            {
+                next = branch;
+                break;
+            }
+        }
+    }
+    if (!next) return nullptr;
+    if (next->parent() == exit) approach = exit;
+    else if (next->parent() != from) return nullptr;
+    return next;
+}
+}
+
+//==============================================================================
 bool VehiclePerceiver::_shouldStopBySignal(
     const Intersection* nextInter, const Intersection* prevInter,
     double threshold)
@@ -643,23 +684,23 @@ bool VehiclePerceiver::_shouldStopBySignal(
     // Traffic light at the next intersection
     int fromDir = nextInter->direction(prevInter);
 
-    double distanceToSignal;
-    if (_location->section())
-    {
-        distanceToSignal = _location->section()->distanceToNext(
-            _location->lane(), _location->distance());
-    }
-    else
-    {
-        distanceToSignal = _location->intersection()->distanceToNext(
-                               _location->lane(), _location->distance())
-            + _location->intersection()->nextSection(nextInter)->length();
-    }
-
+    // 車両中心から次の停止線までを実レーン長 [m] で積算する。
+    // Measure from the vehicle centre to each stop line along lanes [m].
+    const Lane* lane = _location->lane();
+    double distanceToSignal = lane->length() - _location->distance();
+    const Section* approach = _location->section();
     const Intersection* lookupFrom = prevInter;
     const Intersection* lookupTo   = nextInter;
-    while (distanceToSignal < threshold)
+    for (size_t step = 0; distanceToSignal < threshold && step < 512; ++step)
     {
+        if (!approach || approach->containsNextLane(lane))
+        {
+            lane = nextSignalLane(*_vehicle, lane, lookupFrom, lookupTo, approach);
+            if (!lane) break;
+            distanceToSignal += lane->length();
+            continue;
+        }
+
         const Signal* signal = lookupTo->signal();
         if (signal)
         {
@@ -804,11 +845,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
             break;
         }
 
-        distanceToSignal += lookupFrom->center().distance(lookupTo->center());
-        if (distanceToSignal > threshold)
-        {
-            break;
-        }
+        approach = nullptr;
         fromDir = lookupTo->direction(lookupFrom);
 
         if (fromDir == -1)
