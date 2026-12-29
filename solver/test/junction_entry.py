@@ -36,7 +36,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         write("mapPosition.txt", "0,0,0,0", f"1,{-span},0,0", f"2,0,{-span},0",
               f"3,{span},0,0", f"4,0,{span},0",
               *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
-        write("init.txt", "NUM_THREAD=1", f"SPEED_LIMIT_SECTION={speed}",
+        write("init.txt", "NUM_THREAD=1", "FLAG_OUTPUT_RUN_INFO=false",
+              f"SPEED_LIMIT_SECTION={speed}",
               f"SPEED_LIMIT_INTERSECTION={speed}", *settings)
         if gap is not None:
             with (p / "init.txt").open("a") as f:
@@ -452,6 +453,55 @@ class JunctionEntry(unittest.TestCase):
                 else:
                     self.assertHeld(trace, release)
                     self.assertGreater(entry(trace), release)
+
+    def test_unwarned_arrow_stop(self):
+        # 黄がない、または表示時間0でも、同じ矢印の終了を予見して止まる。
+        # An inactive yellow gives no warning. Keep looking through split
+        # changes that continue to permit this movement.
+        release = 40000
+        for phases in (
+                [(0, RIGHT, RED), (24800, RED, RED)],
+                [(0, "2 13", RED), (24300, RIGHT, RED),
+                 (24800, YELLOW, RED), (24800, RED, RED)],
+                [(0, RIGHT, RED), (24800, THROUGH, RED)]):
+            with self.subTest(phases=phases):
+                right = simulate(phases + [(release, RIGHT, RED)])[TURN_IN]
+                self.assertHeld(right, release, TURN_IN)
+                self.assertGreater(entry(right), release)
+                self.assertEqual(int(right[-1]["limits"]), 0)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in right), -5.000001)
+
+    def test_unwarned_arrow_downstream(self):
+        # 直近の二枝交差点の直進と、その先の右折を区別する。
+        # The next junction is straight through, the downstream one is a right turn.
+        release = 65000
+        phases = [(0, RED, RIGHT), (24800, RED, RED), (release, RED, RIGHT)]
+        trace, = simulate(phases, turn=False, splits_at=(22, 40), offset=0, goal=4).values()
+        last = [r for r in trace if r["road"] == "000000000005"]
+        self.assertHeld(last, release, "000000000005")
+        self.assertGreater(entry(trace), release)
+        self.assertEqual(int(trace[-1]["limits"]), 0)
+        self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+    def test_unwarned_arrow_clearance(self):
+        # 車体前端が矢印中に進入済みなら、全赤中に後端まで抜ける。
+        # A committed vehicle clears with its rear before opposing release.
+        cutoff, release = 25500, 30500
+        traces = simulate([(0, RIGHT, RED), (cutoff, RED, RED), (release, RED, GREEN)])
+        right = traces[TURN_IN]
+        before = next(r for r in right if int(r["ms"]) == cutoff - 100)
+        self.assertEqual(before["road"], TURN_IN)
+        self.assertLess(clearance(before), 0)
+        self.assertGreaterEqual(entry(right), cutoff)
+        cleared = next(int(r["ms"]) for r in right
+                       if r["road"] == "000000000002" and float(r["x"]) >= float(r["length"]) / 2)
+        self.assertLess(cleared, release)
+        self.assertEqual(int(right[-1]["limits"]), 0)
+        self.assertGreaterEqual(min(float(r["accel"]) for r in right), -5.000001)
+        opposing = traces[STRAIGHT_IN]
+        self.assertGreater(entry(opposing), release)
+        self.assertTrue(all(r["road"] == STRAIGHT_IN and clearance(r) >= -1e-7
+                            for r in opposing if int(r["ms"]) < release))
 
     def test_end_of_turn_arrow(self):
         paths = simulate([(0, RIGHT, RIGHT), (22000, YELLOW, YELLOW),

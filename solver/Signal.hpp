@@ -162,6 +162,11 @@ private:
     // Last non-yellow aspect per approach, separate from display history.
     std::vector<const SignalAspect*> _entryAspects;
     std::vector<ulint> _yellowEnds; // ms, consecutive active yellow splits
+    struct ArrowEnds
+    {
+        ulint straight, left, right;
+    };
+    std::vector<ArrowEnds> _arrowEnds; // ms, zero if no direct cutoff
 
     //==========================================================================
     /**
@@ -275,6 +280,16 @@ public:
     ulint yellowRemaining(int direction, ulint now) const
     {
         const auto end = _yellowEnds.at(direction);
+        return now < end ? end - now : 0;
+    }
+
+    // 黄を挟まず矢印が消える進路に限り、残り時間を返す [ms]。
+    // Time left [ms] only for a movement losing its arrow without yellow.
+    ulint unwarnedArrowRemaining(int direction, RD_t turn, ulint now) const
+    {
+        const auto& times = _arrowEnds.at(direction);
+        const ulint end = turn == RD::STRAIGHT ? times.straight
+            : turn == RD::LEFT ? times.left : turn == RD::RIGHT ? times.right : 0;
         return now < end ? end - now : 0;
     }
 
