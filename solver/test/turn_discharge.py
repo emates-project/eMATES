@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import benchmark_support as benchmark
+from right_turn_benchmark import prepare as prepare_turn
 from lane_horizon import dedicated, DOWNSTREAM, UPSTREAM
 from lane_preparation import prepare
 from traffic_integrity import check_motion, check_passages
@@ -196,6 +198,62 @@ class TurnDischarge(unittest.TestCase):
     def scenario(self, span, seed, requests=PEAK, downstream=None):
         with tempfile.TemporaryDirectory() as tmp:
             return self.collect(Path(tmp), span, seed, requests, downstream)
+
+    def test_departure_lanes(self):
+        # 終端を取り違えた車両だけでなく、未流入・途中削除も検出する。
+        # Stop demand before the end. Account for every request, including
+        # those delayed at the origin, and check the actual exit of each car.
+        used = {}
+        for goal in (2, 3, 4):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                events = prepare_turn(root, 900, 1)
+                demand = [(t, a, goal if a == 1 else b) for t, a, b in events
+                          if t < (80000 if a == 1 else 120000)]
+                (root / "fixedGenerateTable.txt").write_text("".join(
+                    f"{t},{a},{b},20,0\n" for t, a, b in demand))
+                (root / "inflowMonitor.txt").write_text("1,1\n")
+                benchmark.simulate(DRIVER, root, 310000)
+                trips, states = benchmark.outcomes(root, 310000)
+                self.assertEqual(states, {"exited": len(demand)})
+                self.assertCountEqual(
+                    [(int(r["requested_origin"]), int(r["actual_exit"])) for r in trips.values()],
+                    [(a, b) for _, a, b in demand])
+                for r in trips.values():
+                    self.assertEqual(r["requested_goal"], r["actual_exit"], r)
+                    self.assertEqual(r["goal_changes"], "0", r)
+                    self.assertEqual(r["prohibited_entries"], "0", r)
+                with (root / "result/inst/iflw000001.txt").open() as f:
+                    entries = list(csv.reader(line for line in f if not line.startswith("#")))
+                self.assertCountEqual([int(r[2]) for r in entries],
+                                      [t for t, a, _ in demand if a == 1])
+                used[goal] = {r[4] for r in entries}
+        # 左右の専用分岐に向かう入口は異なる。直進は両方使える。
+        # The turn pockets are fed separately. Through traffic can use both.
+        self.assertTrue(used[2].isdisjoint(used[4]))
+        self.assertEqual(used[3], used[2] | used[4])
+
+    def test_mixed_departure_queue(self):
+        # 先行右折車の直後に2台。右折車が待つ間も直進車には別車線がある。
+        # The first right turn occupies its lane. Either order of the two
+        # next requests should allow the through vehicle into the free lane.
+        for goals in ((3, 2), (2, 3)):
+            with self.subTest(goals=goals), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                prepare_turn(root, 0, 1)
+                (root / "fixedGenerateTable.txt").write_text(
+                    "1000,1,2,20,0\n" + "".join(f"1100,1,{goal},20,0\n" for goal in goals))
+                (root / "inflowMonitor.txt").write_text("1,1\n")
+                benchmark.simulate(DRIVER, root, 80000)
+                trips, states = benchmark.outcomes(root, 80000)
+                self.assertEqual(states, {"exited": 3})
+                with (root / "result/inst/iflw000001.txt").open() as f:
+                    first, through, turn = csv.reader(line for line in f if not line.startswith("#"))
+                self.assertEqual(first[4], turn[4])
+                self.assertNotEqual(first[4], through[4])
+                self.assertLess(int(through[0]), int(turn[0]))
+                for entry, goal in zip((first, through, turn), (2, 3, 2)):
+                    self.assertEqual(int(trips[entry[5]]["actual_exit"]), goal)
 
     def test_turn_pocket(self):
         for span in (60, 65):

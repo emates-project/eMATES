@@ -13,6 +13,7 @@
 #include "Intersection.hpp"
 #include "Lane.hpp"
 #include "LaneBundle.hpp"
+#include "LocalLaneRouter.hpp"
 #include "ObjectManager.hpp"
 #include "Section.hpp"
 #include "TimeManager.hpp"
@@ -42,6 +43,27 @@
 #include <vector>
 
 using namespace std;
+
+namespace
+{
+// 発地の車間を実際に流入する車両の条件で評価する。
+// Test the gap at the origin for the vehicle being admitted.
+bool hasSpace(const Lane* lane, const Vehicle* vehicle)
+{
+#ifdef GENERATE_VEHICLE_VELOCITY_ZERO
+    const auto* tail = lane->tailAgent();
+    return !tail || tail->distance() - tail->bodyLength() / 2
+                        - vehicle->bodyLength() > 1.0;
+#else
+    const ObjectInLane* tail = nullptr;
+    double distance;
+    lane->getFrontAgentFar(0.0, 100, &tail, &distance);
+    return !tail || distance - tail->bodyLength()
+                        > vehicle->determiner()->calcSafetyDistance(
+                            lane->speedLimit() / 3.6, 0, 2.0);
+#endif
+}
+} // namespace
 
 //==============================================================================
 ODNode::ODNode(const string& id, const string& type, RoadMap* parent)
@@ -235,21 +257,46 @@ void ODNode::pushVehicleToRoadMap(RoadMap* roadMap)
     // 車両を配置する
     // Place vehicles
     vector<int> order = _rng.getShuffled(possibleLanes.size());
-    while (!_waitingVehicles.empty() && !order.empty())
+    // 到着順で流出車線数までを調べる。先頭が使えない車線だけを後続に開放する。
+    // Bound the search to one request per outgoing lane. A later request
+    // may use only a lane unavailable to every earlier request.
+    size_t window = min(_waitingVehicles.size(), static_cast<size_t>(numOut(0)));
+    while (window && !order.empty())
     {
+        auto request = _waitingVehicles.begin();
+        if (numOut(0) > 1)
+        {
+            const auto end = request + window;
+            for (; request != end; ++request)
+            {
+                const auto safe = [&](const Lane* lane) {
 #ifdef INCLUDE_TRAMS
-        assert(dynamic_cast<VehicleTram*>(_waitingVehicles.front()) == nullptr);
-#endif //INCLUDE_TRAMS
-
+                    if (dynamic_cast<const TramLaneInSection*>(lane)) return false;
+#endif
+                    return LocalLaneRouter::hasDepartureExit(**request, _incSections[0], lane);
+                };
+                const auto it = find_if(order.rbegin(), order.rend(),
+                                        [&](int i) { return safe(possibleLanes[i]); });
+                if (it != order.rend())
+                {
+                    iter_swap(it, order.rbegin());
+                    break;
+                }
+                // 空きがない場合と、横移動が必須の場合を区別する。
+                // Retain normal lane changes and recovery if no lane qualifies.
+                const auto lanes = _incSections[0]->lanesFrom(this);
+                if (none_of(lanes.begin(), lanes.end(), safe)) break;
+            }
+            if (request == end) break;
+        }
+        Vehicle* tmpVehicle = *request;
         const Lane* generateLane = possibleLanes[order.back()];
         order.pop_back();
-        if (!generateLane)
-        {
-            continue;
-        }
-
-        Vehicle* tmpVehicle = _waitingVehicles.front();
-        _waitingVehicles.pop_front();
+        // 先頭車と車長や安全車間が異なる場合は配置直前に再判定する。
+        // Check the selected vehicle's length or safe gap before insertion.
+        if (!hasSpace(generateLane, tmpVehicle)) continue;
+        _waitingVehicles.erase(request);
+        --window;
 
         if (!_placeVehicleInLane(tmpVehicle, generateLane, roadMap))
         {
@@ -354,36 +401,7 @@ void ODNode::_extractOutflowLanesWithEnoughSpace(
         }
 #endif //INCLUDE_TRAMS
 
-        // 最後尾の車両の位置により判定する
-        // Judge by the position of the tail vehicle
-#ifdef GENERATE_VEHICLE_VELOCITY_ZERO
-        if (itr->tailAgent() == nullptr)
-        {
-            result_lanes.emplace_back(itr);
-        }
-        else if (
-            itr->tailAgent()->distance() - itr->tailAgent()->bodyLength() / 2
-                - _waitingVehicles.front()->bodyLength()
-            > 1.0)
-        {
-            result_lanes.emplace_back(itr);
-        }
-#else  // GENERATE_VEHICLE_VELOCITY_ZERO not defined
-        const ObjectInLane* tail = nullptr;
-        double              distance;
-        itr->getFrontAgentFar(0.0, 100, &tail, &distance);
-        if (!tail)
-        {
-            result_lanes.emplace_back(itr);
-        }
-        else if (
-            distance - tail->bodyLength()
-            > _waitingVehicles.front()->determiner()->calcSafetyDistance(
-                itr->speedLimit() / 3.6, 0, 2.0))
-        {
-            result_lanes.emplace_back(itr);
-        }
-#endif // GENERATE_VEHICLE_VELOCITY_ZERO
+        if (hasSpace(itr, _waitingVehicles.front())) result_lanes.push_back(itr);
     }
 }
 

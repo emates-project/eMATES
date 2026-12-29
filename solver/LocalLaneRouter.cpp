@@ -265,6 +265,23 @@ bool unsafeExit(const Vehicle& vehicle, const Intersection* from,
 } // namespace
 
 //==============================================================================
+bool LocalLaneRouter::hasDepartureExit(
+    const Vehicle& vehicle, const Section* section, const Lane* lane)
+{
+    // 単路内の分岐点を越えて実際の交差点を使う。
+    // A departure lane can end at an internal fork before this junction.
+    const auto* via = section->intersection(section->isUp(lane));
+    if (vehicle.endsRoadLegAt(via)) return true;
+    const auto* from = section->anotherIntersection(via);
+    const auto legal = [&](const Section* candidate) {
+        return !unsafeExit(vehicle, from, via, candidate);
+    };
+    vector<const Lane*> path;
+    size_t budget = 512;
+    return findExit(lane, section, via, legal, path, budget);
+}
+
+//==============================================================================
 void LocalLaneRouter::setVehicle(
     Vehicle* vehicle, VehicleGlobalRoute* globalRoute,
     VehicleLocalRoute* localRoute)
@@ -434,10 +451,8 @@ void LocalLaneRouter::_prepareMandatoryTurn(
                 _routeMatch[LP::Center] = RouteMatch::Fallback;
                 out = via->nextSection(_localRoute->lanesInIntersection().back());
             }
-            else if (!pending)
-            {
-                return;
-            }
+            // 車線変更候補を失っても、行止まりへの進入禁止は維持する。
+            // A lost lateral target must not bypass the terminal guard.
         }
         if (out && out != road) _missedTurn = out->anotherIntersection(via);
         return;
