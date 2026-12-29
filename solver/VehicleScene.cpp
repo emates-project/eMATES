@@ -29,6 +29,10 @@ VehicleScene::VehicleScene()
 //======================================================================
 void VehicleScene::clear()
 {
+    // 隣接車線の投影と前後車は同じ時刻の観測として破棄する。
+    // A target projection expires with its gap observations.
+    _desiredLaneTo = nullptr;
+    _desiredDistanceTo = 0;
     _frontClearance = std::numeric_limits<double>::max();
     for (auto itr : _leaders)
     {
