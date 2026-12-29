@@ -18,7 +18,7 @@ JUNCTION = "000000"
 
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
-             settings=(), crossing=None, seed=1):
+             settings=(), crossing=None, seed=1, goal=1):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -42,7 +42,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             with (p / "init.txt").open("a") as f:
                 f.write(f"GAP_ACCEPTANCE_VEHICLE_CROSS={gap}\n")
         requests = ["11000,1,2,2-1,0"] if turn else []
-        requests.append(f"{11000+offset},3,1,2-1,0")
+        requests.append(f"{11000+offset},3,{goal},2-1,0")
         other = 3
         if crossing:
             truck_speed, other = crossing
@@ -175,7 +175,10 @@ class JunctionEntry(unittest.TestCase):
     def test_downstream_stop_line(self):
         # 中間交差点の有無で同じ停止線への制動が変わらないこと。
         # Segmenting a straight road must preserve braking for the same stop line.
-        phases = [(0, RED, RED), (65000, GREEN, GREEN)]
+        # Earlier, gentler braking leaves a few mm/s at 65 s. Allow the
+        # same extra settling time on every approach before checking restart.
+        release = 68000
+        phases = [(0, RED, RED), (release, GREEN, GREEN)]
         reference = simulate(phases, turn=False, span=822, speed=80)[STRAIGHT_IN]
         for splits_at in ((22,), (22, 40)):
             with self.subTest(splits_at=splits_at):
@@ -184,9 +187,11 @@ class JunctionEntry(unittest.TestCase):
                 approach = "000000000005"
                 last = [r for r in trace if r["road"] == approach]
                 self.assertTrue(last)
-                self.assertHeld(last, 65000, approach)
+                at_65 = next(r for r in last if int(r["ms"]) == 64900)
+                self.assertLess(float(at_65["speed"]), 0.01)
+                self.assertHeld(last, release, approach)
                 self.assertIsNotNone(entry(trace))
-                self.assertGreater(entry(trace), 65000)
+                self.assertGreater(entry(trace), release)
                 self.assertEqual(int(trace[-1]["limits"]), 0)
                 self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
                 self.assertEqual(len(trace), len(reference))
@@ -304,6 +309,59 @@ class JunctionEntry(unittest.TestCase):
                     self.assertLess(entry(trace), start+1700)
                 else:
                     self.assertHeld(trace, 50000)
+
+    def test_yellow_observation_distance(self):
+        # At 80 km/h the normal decision distance exceeds the former horizon.
+        for settings in ((), ("FLAG_YELLOW_LOGIT=true",)):
+            with self.subTest(settings=settings):
+                trace = simulate([(0, RED, GREEN), (41000, RED, YELLOW),
+                                  (43400, RED, RED), (65000, RED, GREEN)],
+                                 turn=False, speed=80, span=600,
+                                 settings=settings)[STRAIGHT_IN]
+                before = next(r for r in trace if int(r["ms"]) == 40900)
+                speed = float(before["speed"])
+                self.assertGreater(clearance(before), 55.)
+                self.assertLess(clearance(before), speed + speed**2 / 6)
+                self.assertTrue(all(float(r["accel"]) < 0 for r in trace
+                                    if 41000 <= int(r["ms"]) < 43400))
+                self.assertHeld(trace, 65000)
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_turning_yellow_feasibility(self):
+        # 黄開始時、左右折車は停止線まで約49.6 m、速度約21.3 m/s。
+        # 2.4秒間の等速走行では届くが、旋回に備えて減速すると届かない。
+        # At yellow onset a turning vehicle could reach the line by coasting
+        # for 2.4 s, but not while slowing for the turn. A longer yellow
+        # must still allow the turn. Goal 1 is straight, 2 left and 4 right.
+        yellow, release = 42800, 65000
+        logit = ("FLAG_YELLOW_LOGIT=true",)
+        for goal, duration, proceed, settings in (
+                (1, 2400, True, ()), (2, 2400, False, ()), (4, 2400, False, ()),
+                (2, 2400, False, logit), (4, 2400, False, logit),
+                (2, 5000, True, ()), (4, 5000, True, logit),
+                (2, 2400, True, ("VELOCITY_AT_TURNING_LEFT=80",)),
+                (4, 2400, True, ("VELOCITY_AT_TURNING_RIGHT=80",))):
+            with self.subTest(goal=goal, duration=duration, settings=settings):
+                red = yellow + duration
+                trace = simulate([(0, RED, GREEN), (yellow, RED, YELLOW),
+                                  (red, RED, RED), (release, RED, GREEN)],
+                                 turn=False, speed=80, span=600, goal=goal,
+                                 settings=settings)[STRAIGHT_IN]
+                before = next(r for r in trace if int(r["ms"]) == yellow - 100)
+                speed = float(before["speed"])
+                self.assertGreater(clearance(before), speed**2 / (2 * 5))
+                self.assertLess(clearance(before), speed * duration / 1000)
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertIsNotNone(entry(trace))
+                if proceed:
+                    # The front can cross one tick before the centre.
+                    if entry(trace) >= red:
+                        last = next(r for r in trace if int(r["ms"]) == red - 100)
+                        self.assertLess(clearance(last), 0)
+                else:
+                    self.assertHeld(trace, release)
+                    self.assertGreater(entry(trace), release)
 
     def test_end_of_turn_arrow(self):
         paths = simulate([(0, RIGHT, RIGHT), (22000, YELLOW, YELLOW),

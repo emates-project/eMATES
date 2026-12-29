@@ -20,6 +20,7 @@
 #include "VehicleBehavior.hpp"
 #include "VehicleBodyProperty.hpp"
 #include "VehicleDecision.hpp"
+#include "VehicleLaneChangePerceiver.hpp"
 #include "VehicleLocation.hpp"
 #include "VehicleScene.hpp"
 #include "VirtualLeader.hpp"
@@ -68,12 +69,75 @@ namespace
             + car->bodyLength() / 2 + car->body()->jamDistance());
     }
 
+    double decisionDistance(const Vehicle* car, double speed) // m/s -> m
+    {
+        const auto& gv = AppMates::getGVManager();
+        const double capacity = -car->body()->maxDeceleration() * 1.e6;
+        const double brake = min(capacity, gv.getNumeric("YELLOW_NORMAL_DECELERATION"));
+        if (brake <= 0) return 0.;
+        return speed * gv.getNumeric("YELLOW_REACTION_TIME")
+            + speed * speed / (2 * brake);
+    }
+
+    double signalRange(const Vehicle* car, double horizon)
+    {
+        // 減速中も信号を見失わないよう、車線の制限速度での判断距離を含める。
+        // Keep sight of the signal under braking by including the decision
+        // distance at the lane speed limit. Allow one observation step.
+        const double speed = max(car->velocity() * 1000.,
+                                 car->location()->lane()->speedLimit() / 3.6);
+        return max(horizon, decisionDistance(car, speed) + car->bodyLength() / 2
+                   + speed * AppMates::getTimeManager().unit() / 1000.);
+    }
+
+    // 旋回の仮想先行車を認知と予測で共有する。中心距離 [m]、速度 [m/ms]。
+    // Share the turn leader geometry and speed between perception and forecast.
+    double turnGap(const Vehicle* car, double centreDistance)
+    {
+        return centreDistance + 2 * car->bodyLength();
+    }
+
+    double turnSpeed(RelativeDirection turn)
+    {
+        return AppMates::getGVManager().getNumeric(
+            turn == RD::RIGHT ? "VELOCITY_AT_TURNING_RIGHT"
+                              : "VELOCITY_AT_TURNING_LEFT") / 3600.;
+    }
+
     bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
     {
-        const auto remaining = signal->yellowRemaining(dir, AppMates::getTimeManager().time());
-        const double speed = car->velocity(); // m/ms
-        return speed <= 0 || (room >= speed * remaining
-            && speed * speed <= -2 * car->body()->maxDeceleration() * room);
+        double speed = car->velocity(); // m/ms
+        if (speed <= 0) return true;
+        const auto* body = car->body();
+        if (speed * speed > -2 * body->maxDeceleration() * room) return false;
+
+        auto& clock = AppMates::getTimeManager();
+        auto remaining = signal->yellowRemaining(dir, clock.time());
+        if (room >= speed * remaining) return true;
+        const auto turn = car->localRoute()->turning();
+        if (turn != RD::LEFT && turn != RD::RIGHT) return false;
+
+        // 旋回のための追従減速だけを時間刻みごとに見積もる。対向車の
+        // 車線変更中の車間は並列更新されるので、標準の希望車頭時間を使う。
+        // Project only turn-induced braking. Use nominal headway because
+        // lane-change headways can be updated concurrently on other cars.
+        const double target = max(0., turnSpeed(turn));
+        const double headway = MAX_DESIRED_HEADWAY * 1000.; // ms
+        while (remaining && speed > target && room >= target * remaining)
+        {
+            const double gap = turnGap(car, room + car->bodyLength() / 2);
+            const double desired = car->determiner()->calcSafetyDistance(
+                speed, speed - target, headway);
+            const double ratio = desired / gap;
+            const double accel = max(body->maxDeceleration(),
+                body->maxAcceleration() * (1 - ratio * ratio));
+            const auto dt = min(clock.unit(), remaining);
+            speed = max(target, speed + min(0., accel) * dt);
+            room -= speed * dt;
+            remaining -= dt;
+            if (room >= speed * remaining) return true;
+        }
+        return false;
     }
 
     // 前端の余裕 [m] を使い、自車と交錯相手で同じ停止判断を行う。
@@ -92,9 +156,7 @@ namespace
         if (mustBrake(car, room, signal, dir)) return true;
 
         const auto& gv = AppMates::getGVManager();
-        const double reaction = gv.getNumeric("YELLOW_REACTION_TIME"); // s
-        const double brake = min(capacity, gv.getNumeric("YELLOW_NORMAL_DECELERATION"));
-        const double stop = speed * reaction + speed * speed / (2 * brake);
+        const double stop = decisionDistance(car, speed);
         if (!logit) return room >= stop;
         const auto seed = car->randomNumberGenerator()->seed();
         const double u = yellow::draw(seed, AppMates::getTimeManager().time());
@@ -178,7 +240,7 @@ void VehiclePerceiver::_observeYellow()
     if (pastStopLine(room)) return;
     if (signal != previous)
     {
-        if (distance >= perceptionRange(_vehicle)) return;
+        if (distance >= signalRange(_vehicle, perceptionRange(_vehicle))) return;
         _yellowStop = decideYellow(_vehicle, room, signal, dir, true);
     }
     else if (!_yellowStop && mustBrake(_vehicle, room, signal, dir))
@@ -762,7 +824,10 @@ bool VehiclePerceiver::_shouldStopBySignal(
     const Section* approach = _location->section();
     const Intersection* lookupFrom = prevInter;
     const Intersection* lookupTo   = nextInter;
-    for (size_t step = 0; distanceToSignal < threshold && step < 512; ++step)
+    // 同じ停止線までの認知距離は途中で単路を分割しても変えない。
+    // Keep the signal horizon across short intermediate sections.
+    const double range = signalRange(_vehicle, threshold);
+    for (size_t step = 0; distanceToSignal < range && step < 512; ++step)
     {
         if (!approach || approach->containsNextLane(lane))
         {
@@ -1455,40 +1520,16 @@ void VehiclePerceiver::_determineTurningVelocity()
     ClockerManager::instance().startClock("VEHICLE_BEFORE_TURN");
 #endif //VEHICLE_RECOG_MEASURE_TIME
 
-    // 直進の場合は何もしない
-    // Do nothing if going straight
-    if (_localRoute->turning() == RD::STRAIGHT)
+    const auto turn = _localRoute->turning();
+    if (turn == RD::RIGHT || turn == RD::LEFT)
     {
-    }
-
-    // 右折前減速
-    // Deceleration before turning right
-    else if (_localRoute->turning() == RD::RIGHT)
-    {
-        const VirtualLeader* leader = new VirtualLeader(
-            _location->section()->distanceToNext(
-                _location->lane(), _location->distance())
-                + _body->bodyLength() * 2,
-            AppMates::getGVManager().getNumeric("VELOCITY_AT_TURNING_RIGHT")
-                / 60.0 / 60.0,
-            VirtualLeader::TURNING_RIGHT,
-            "Section ID:" + _location->section()->id());
-        _scene->addLeader(leader);
-    }
-
-    // 左折前減速
-    // Deceleration before turning left
-    else if (_localRoute->turning() == RD::LEFT)
-    {
-        const VirtualLeader* leader = new VirtualLeader(
-            _location->section()->distanceToNext(
-                _location->lane(), _location->distance())
-                + _body->bodyLength() * 2,
-            AppMates::getGVManager().getNumeric("VELOCITY_AT_TURNING_LEFT")
-                / 60.0 / 60.0,
-            VirtualLeader::TURNING_LEFT,
-            "Section ID:" + _location->section()->id());
-        _scene->addLeader(leader);
+        const double distance = _location->section()->distanceToNext(
+            _location->lane(), _location->distance());
+        _scene->addLeader(new VirtualLeader(
+            turnGap(_vehicle, distance), turnSpeed(turn),
+            turn == RD::RIGHT ? VirtualLeader::TURNING_RIGHT
+                              : VirtualLeader::TURNING_LEFT,
+            "Section ID:" + _location->section()->id()));
     }
 
 #ifdef VEHICLE_RECOG_MEASURE_TIME
