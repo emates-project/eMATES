@@ -278,7 +278,11 @@ protected:
      */
     bool _yields(
         const Intersection* inter, int thisDir, int thatDir,
-        const Vehicle* other);
+        const Vehicle* other) const;
+
+    // 別の進入路と共有する出口の占有を行動前に判定する。
+    // Resolve a shared exit using the pre-action state of both approaches.
+    bool _yieldAtMerge(const Vehicle* other) const;
 
     ///@}
 

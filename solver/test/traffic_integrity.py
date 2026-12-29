@@ -1,7 +1,7 @@
 """Check longitudinal separation, passage order and lane-specific discharge."""
 import csv
 from collections import defaultdict
-from itertools import groupby
+from itertools import combinations, groupby
 import math
 import os
 from pathlib import Path
@@ -23,7 +23,8 @@ def check_motion(rows):
             x, length, room = (float(r[k]) for k in ("x", "length", "room"))
             if not all(math.isfinite(v) for v in (x, length, room)):
                 raise AssertionError(f"{ms} invalid position {r}")
-            if int(r["changing"]) or min(x, room) < length / 2:
+            # Include the entrance even while the rear still spans the junction.
+            if int(r["changing"]) or room < length / 2:
                 continue
             lanes[r["road"], r["lane"]].append((x, r["id"], length))
         for lane, cars in lanes.items():
@@ -99,7 +100,111 @@ def fork_case(span, family="2-1", observe=True, *, side="right", follower_goal=4
         return motion, exits, passages, (result / "vehicleTrip.txt").read_bytes()
 
 
+def overlap(a, b):
+    """Separating axes of two oriented bodies in a common horizontal plane."""
+    def axes(row):
+        x, y = float(row["dx"]), float(row["dy"])
+        norm = math.hypot(x, y)
+        return (x / norm, y / norm), (-y / norm, x / norm)
+
+    def radius(row, axis):
+        return sum(float(row[k]) * abs(u * axis[0] + v * axis[1]) / 2
+                   for k, (u, v) in zip(("length", "width"), axes(row)))
+
+    delta = [float(a[k]) - float(b[k]) for k in ("px", "py")]
+    for u, v in axes(a) + axes(b):
+        if abs(delta[0] * u + delta[1] * v) + 1e-7 >= radius(a, (u, v)) + radius(b, (u, v)):
+            return False
+    return True
+
+
+def merge_case(delay, family="2-1", *, independent=False, hold=False, three=False):
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp)
+        prepare(p, "right", 60, family, 50, 4, False)
+        (p / "network.txt").write_text(
+            "0,11,1\n1,111211,0,2,3\n2,21,1\n3,11,1\n" if independent else
+            "0,11,1\n1,111111,0,2,3\n2,11,1\n3,11,1\n")
+        (p / "mapPosition.txt").write_text(
+            "0,-100,0,0\n1,0,0,0\n2,100,0,0\n3,0,100,0\n")
+        (p / "intersection/000002.txt").unlink()
+        (p / "intersection/000001.txt").write_text(
+            "0,101\n200,102\n100,1\n0,201\n100,201\n200,1\n" if independent else
+            "0,101\n200,101\n100,1\n0,201\n100,201\n200,1\n")
+        (p / "unsignalizedIntersection.txt").write_text("1\n")
+        (p / "fixedGenerateTable.txt").write_text(
+            f"4000,0,2,{family},0\n4000,3,2,{family},0\n")
+        if three:
+            (p / "network.txt").write_text(
+                "0,11,1\n1,11111111,0,4,2,3\n2,11,1\n3,11,1\n4,11,1\n")
+            with (p / "mapPosition.txt").open("a") as f:
+                f.write("4,0,-100,0\n")
+            (p / "intersection/000001.txt").write_text(
+                "".join(f"{i*100},{j*100+1}\n" for i in range(4) for j in range(4) if i != j))
+            with (p / "fixedGenerateTable.txt").open("a") as f:
+                f.write(f"4000,4,2,{family},0\n")
+        args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "40000", "-s", "-L",
+                "--no-generate-random-vehicle", "--no-cache-routing-read",
+                "--no-cache-routing-write"]
+        if family == "8-1":
+            args.append("--gen-ev")
+        env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE",
+                   EMATES_TEST_OBSERVE="1", EMATES_TEST_MERGE=str(delay),
+                   EMATES_TEST_HOLD=str(int(hold)))
+        run = subprocess.run(args, cwd=p, timeout=30, text=True, env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if run.returncode:
+            raise AssertionError((run.returncode, run.stdout[-1200:]))
+        with (p / "motion.csv").open() as f:
+            rows = [r for r in csv.DictReader(f) if int(r["ms"]) >= 8100]
+        with (p / "result/routeObservations.csv").open() as f:
+            exits = list(csv.DictReader(f))
+        return rows, exits
+
+
 class TrafficIntegrity(unittest.TestCase):
+    def test_merge(self):
+        for delay, family, independent, hold in (
+                (0, "2-1", False, False), (-1, "2-1", False, False),
+                (1, "8-1", False, False), (0, "8-1", False, True),
+                (0, "2-1", True, False)):
+            with self.subTest(delay=delay, family=family, independent=independent, hold=hold):
+                rows, exits = merge_case(delay, family, independent=independent, hold=hold)
+                self.assertEqual([r["actual_exit"] for r in exits], ["000002"] * 2)
+                self.assertEqual(len({r["lane"] for r in rows[:2]}), 2)
+                self.assertTrue(all(r["road"] == "000001" for r in rows[:2]))
+                check_motion(rows)
+                entries = {}
+                for tick, group in groupby(rows, lambda r: r["ms"]):
+                    cars = list(group)
+                    if len(cars) == 2:
+                        self.assertFalse(overlap(*cars), (tick, cars))
+                    for car in cars:
+                        if car["road"] == "000001000002":
+                            entries.setdefault(car["id"], (int(tick), car["lane"]))
+                self.assertEqual(len(entries), 2)
+                self.assertEqual(len({lane for t, lane in entries.values()}), 2 if independent else 1)
+                times = [t for t, lane in entries.values()]
+                if independent:
+                    self.assertEqual(times[0], times[1])
+                    self.assertTrue(all(int(car["limits"]) == 0 for car in rows))
+                else:
+                    self.assertLess(times[0], times[1])
+                    self.assertEqual(next(iter(entries)), "000001" if delay < 0 else "000000")
+                if hold:
+                    stopped = [r for r in rows if r["road"] == "000001000002"
+                               and float(r["speed"]) == 0 and float(r["x"]) < float(r["length"]) / 2]
+                    self.assertGreaterEqual(len(stopped), 10)
+
+    def test_three_approaches(self):
+        rows, exits = merge_case(0, three=True)
+        self.assertEqual([r["actual_exit"] for r in exits], ["000002"] * 3)
+        self.assertEqual(len({r["lane"] for r in rows[:3]}), 3)
+        check_motion(rows)
+        for tick, group in groupby(rows, lambda r: r["ms"]):
+            for a, b in combinations(group, 2):
+                self.assertFalse(overlap(a, b), (tick, a, b))
+
     def test_fork_queue_recognition(self):
         for side in ("right", "left"):
             for family in ("2-1", "8-1"):
@@ -166,6 +271,8 @@ class TrafficIntegrity(unittest.TestCase):
             return dict(ms=t, road="r", lane=lane, id=v, length=4, x=x, room=80-x, changing=0)
         a = [car(100, "A", 8), car(100, "B", 13), car(100, "C", 8, "b")]
         check_motion(a)
+        with self.assertRaisesRegex(AssertionError, "gap=-3.99"):
+            check_motion([car(100, "A", .18), car(100, "B", .19)])
         with self.assertRaisesRegex(AssertionError, "200 .*A->B gap=-1"):
             check_motion(a + [car(200, "A", 12), car(200, "B", 15)])
         with self.assertRaisesRegex(AssertionError, "200 .*B->A"):
