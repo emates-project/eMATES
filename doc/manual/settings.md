@@ -374,6 +374,29 @@ The default legacy planner keeps its 50 m threshold. Dynamic lookahead stops at 
 
 For short diagnostics enable `FLAG_TRACE_LANE_LOOKAHEAD=true`. Dynamic `lane_lookahead` records include section, depth, required moves, estimated distances for the tightest entry and reason. Both modes emit `lane_shift` records with start, finish or abort, lane, distance [m] and time [ms]. See [lane change requests and repeated links](../../solver/route-observations.md) for `lane_opportunity` and `lane_traversal` records emitted on exit or shutdown.
 
+### 追従と車線変更時の車間判定 / Following and lane-change gaps
+
+後車の速度を `v`、認知した速度上限を `vMax`、希望車間を `s*`、車体間の空き距離を `g` とします。正の車間では `x = (v/vMax)^4`、`y = (s*/g)^2` を使います。加速度は最大加速度 `a > 0`、符号付き最大減速度 `b < 0` と同じ単位です（内部では m/ms²）。
+
+For the follower, let `v` denote speed, `vMax` the perceived speed limit, `s*` desired gap and `g` bumper clearance. For positive gaps use `x = (v/vMax)^4` and `y = (s*/g)^2`. Accelerations use the same units as maximum acceleration `a > 0` and signed braking limit `b < 0` (internally m/ms²).
+
+| 用途 / Use | 加速度 / Acceleration |
+| --- | --- |
+| 追従候補 / Following candidate | `max(b, a × min(1 − x, 1 − y))` |
+| 車線変更後の予測 / Lane-change prediction | `a × (1 − x − y)` |
+
+追従では厳しい方の制約を使い、さらに他の先行車や信号なども考慮します。車線変更では新たに割り込む際の余裕を取るため、速度と車間の負荷を同時に差し引きます。減速度を制限する前の追従候補より `a × min(x, y)` だけ低い値です。予測を `b` で丸めると制動限界を超える要求も効用1で通るため、丸めません。
+
+変更要求車の対象車線の効用を `U` とし、予測値が `b × U` 以上ならその車間を受容します。前方では変更要求車、後方では変更先の後続車が予測対象の後車です。例えば速度比と車間比がともに0.8なら、追従候補は `0.36a`、予測は `−0.0496a` です。`b = −2a` なら `U = 0.02` で拒否し、`U = 0.03` で受容します。車線変更開始には前後両方の車間と完了可能な残距離が必要です。
+
+`g ≤ 10⁻¹² m` または負の希望車間では変更を認めません。この確認後、変更先の後続車が停止中（速度が `10⁻⁶ m/ms` 未満）なら後方の車間を受容します。
+
+Following uses the tighter constraint and also considers other leaders and signals. To leave a margin for cutting in, the lane-change check charges both penalties. Its prediction is lower than the unclipped following candidate by `a × min(x, y)`. Clipping to `b` would accept excessive braking demand at utility one.
+
+The gap passes when the prediction is at least `b × U`, where `U` is the target lane utility of the requesting vehicle. The follower is the requester for the front gap and the vehicle behind on the target lane for the rear gap. With both ratios equal to 0.8, following gives `0.36a` and prediction gives `−0.0496a`. For `b = −2a`, the gap fails at `U = 0.02` and passes at `U = 0.03`. Starting a move also requires the other gap and enough distance to finish.
+
+Reject `g ≤ 10⁻¹² m` or a negative desired gap first. After those checks a stopped rear vehicle on the target lane (speed below `10⁻⁶ m/ms`) yields the rear gap.
+
 ## 道路と速度 / Roads and speeds
 
 | キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |

@@ -4,6 +4,7 @@
 #include "../Section.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace
 {
@@ -25,6 +26,29 @@ namespace
             _behavior.setLaneTo(&target);
             _behavior.setDistanceTo(distanceTo);
             _localRoute.setTargetUtility(utility);
+        }
+
+        void setMotion(double speed, double limit, double brake = -4e-6)
+        {
+            _body->setMaxAcceleration(2e-6); // m/ms²
+            _body->setMaxDeceleration(brake);
+            _body->setJamDistance(2.);
+            _behavior.setVelocity(speed);
+            _scene.setVMax(limit);
+            _scene.setDesiredHeadway(1000.);
+        }
+
+        bool judge(const Vehicle& leader, double gap, double utility)
+        {
+            _localRoute.setTargetUtility(utility);
+            _decision.setIsLaneChangeRequired(true);
+            _decision.setIsLaneChangeExecutable(false);
+            _scene.setDesiredLaneTo(_location.lane());
+            _scene.setDesiredDistanceTo(_location.distance());
+            _scene.setAdjLeader(&leader, gap);
+            _scene.setAdjFollower(nullptr);
+            _lcDeterminer.determine();
+            return _decision.isLaneChangeExecutable();
         }
 
         void tryShift(Lane& target, LanePosition::Type side, double sourceRoom,
@@ -56,6 +80,66 @@ namespace
             _lcPerceiver.perceive();
         }
     };
+
+    void checkGapPolicy(charging_test::Checks& check, Section& road, Lane& lane)
+    {
+        Car subject("000010", road, lane, 80), other("000011", road, lane, 120);
+        const auto* d = subject.determiner();
+        const auto* lc = subject.laneChangeDeterminer();
+        // Compare both models on exactly the same state. Normalize by a_max
+        // before comparing since internal accelerations are in m/ms².
+        struct Example
+        {
+            double speedRatio, spacingRatio, following, prediction;
+        };
+        const Example cases[] = {
+            {0., .5, .75, .75}, {.5, .5, .75, .6875}, {.8, .8, .36, -.0496},
+            {1., 1., 0., -1.}, {1.2, .5, -1.0736, -1.3236}, {.8, 2., -2., -3.4096}
+        };
+        for (const auto& c : cases)
+        {
+            const double v = .01 * c.speedRatio;
+            subject.setMotion(v, .01);
+            other.setMotion(v, .01);
+            const double s = 2. + 1000. * v;
+            const double gap = s / c.spacingRatio;
+            check.near(d->calcAcceleration(gap, 0., 1000.) / 2e-6,
+                       c.following, "bounded following candidate");
+            const double predicted = d->predictLaneChangeAcceleration(gap, s);
+            check.near(predicted / 2e-6, c.prediction, "unclipped gap prediction");
+            check.expect(d->calcAcceleration(gap, s) == predicted, "legacy gap prediction");
+        }
+
+        // The same 0.8/0.8 example crosses the acceptance threshold at
+        // utility 0.0248. Test the actual decision, not only the formula.
+        subject.setMotion(.01, .0125);
+        other.setMotion(.01, .0125);
+        check.expect(!subject.judge(other, 15., .02), "reject below utility threshold");
+        check.expect(subject.judge(other, 15., .03), "accept above utility threshold");
+
+        // Equal speeds at the limit, s* = 12 m, threshold = -2 m/s².
+        subject.setMotion(.01, .01);
+        other.setMotion(.01, .01);
+        check.expect(!subject.judge(other, 11.99, .5), "reject just below critical gap");
+        check.expect(subject.judge(other, 12., .5), "accept exact threshold");
+        check.expect(subject.judge(other, 12.01, .5), "accept just above critical gap");
+        check.expect(!subject.judge(other, .01, 1.), "full utility cannot hide excess braking");
+        // The rear vehicle supplies the braking limit, the subject the utility.
+        other.setMotion(.01, .01, -2e-6);
+        subject.request(lane, 80., .6);
+        check.expect(!lc->isGapAcceptable(12., &subject, &other), "rear braking limit");
+        other.setMotion(.01, .01);
+        check.expect(lc->isGapAcceptable(12., &subject, &other), "stronger rear brake");
+
+        other.setMotion(.03, .03);
+        check.expect(!lc->isGapAcceptable(100., &other, &subject), "negative desired gap");
+        other.setMotion(0., .01);
+        for (double g : {-1., 0., 1e-13, 1e-12})
+            check.expect(!lc->isGapAcceptable(g, &subject, &other), "contact before courtesy");
+        check.expect(lc->isGapAcceptable(1e-11, &subject, &other), "stopped rear courtesy");
+        subject.setMotion(0., .01);
+        check.expect(!lc->isGapAcceptable(.01, &other, &subject), "no courtesy for subject");
+    }
 }
 
 int main()
@@ -73,6 +157,7 @@ int main()
     Connector from(0, AmuPoint(0, 0, 0)), to(1, AmuPoint(200, 0, 0));
     LaneInSection lane("00000101", &from, &to,
                        new AmuLineSegment(from.point(), to.point()), &road);
+    checkGapPolicy(check, road, lane);
     Car subject("000000", road, lane, 100);
     for (double shift : {0., 20.})
     {

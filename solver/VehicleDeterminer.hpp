@@ -73,34 +73,24 @@ protected:
 
 public:
     /**
-     * @~japanese
-     * Intelligent Driver Model+によって加速度を算出する
-     *
-     * @note
-     * 同時に安全距離を求める
-     *
-     * @~english
-     * Calculate acceleration by the Intelligent Driver Model+
-     *
-     * @note
-     * Find safe distance simultaneously.
+     * @~japanese 追従候補 [m/ms²]。速度と車間の制約の小さい方を使い、
+     * 最大減速度で制限する。引数の単位は m, m/ms, ms。
+     * @~english Following candidate [m/ms²]. Take the smaller speed or
+     * spacing constraint and limit braking. Inputs are in m, m/ms and ms.
      */
     double calcAcceleration(
         double distance, double relVelocity, double desiredHeadway) const;
 
     /**
-     * @~japanese
-     * Intelligent Driver Model+によって加速度を算出する
-     *
-     * @note
-     * 別に求めた安全距離 @p safetyDistance を用いる
-     *
-     * @~english
-     * Calculate acceleration by the Intelligent Driver Model+
-     *
-     * @note
-     * Use safety distance @p safetyDistance obtained separately.
+     * @~japanese 車線変更後に後車に要求する加速度 [m/ms²]。
+     * 車間と希望車間 [m] から速度・車間の両方の負荷を見積もる。
+     * @~english Acceleration demanded of the follower after a lane change
+     * [m/ms²]. Include both penalties using the gap and desired gap [m].
      */
+    double predictLaneChangeAcceleration(
+        double distance, double safetyDistance) const;
+
+    /// 車線変更予測の互換用入口 / Compatibility overload for gap prediction.
     double calcAcceleration(double distance, double safetyDistance) const;
 
     /**
