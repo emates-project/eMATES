@@ -317,23 +317,30 @@ class LaneHorizon(unittest.TestCase):
         # with the right lane. No new intersection or lane boundary is crossed
         # when the right lane becomes available. Waiting for a periodic tick
         # either misses B (100 m) or leaves too little space to shift (115 m).
-        cases = ((100, 6000, True), (115, 6000, True),
-                 (150, 1000, True), (150, 1000, False))
-        for family, case in itertools.product(("2-1", "8-1"), cases):
-            span, release, dynamic = case
-            with self.subTest(family=family, case=case):
-                _, shifts, counters = self.run_case(
-                    span, family=family, speed=80, approach_y=-110,
-                    demand=(release,), dynamic=dynamic)
-                self.assertEqual(counters[1][0][1], "00030100")
+        # Mirror the shift with an approach from the opposite side. Seed 2
+        # enters the right lane and needs the left lane for the through exit.
+        cases = ((100, 6000, -110, 1, 4), (115, 6000, -110, 1, 4),
+                 (150, 1000, -110, 1, 4), (100, 6000, 160, 2, 3))
+        for family, dynamic, case in itertools.product(("2-1", "8-1"), (False, True), cases):
+            span, release, approach_y, seed, goal = case
+            with self.subTest(family=family, dynamic=dynamic, case=case):
+                plans, shifts, counters = self.run_case(
+                    span, family=family, speed=80, approach_y=approach_y, seed=seed,
+                    goal=goal, demand=(release,), dynamic=dynamic)
+                self.assertEqual(bool(plans), dynamic)
+                self.assertEqual(counters[1][0][1], "00030100" if goal == 4 else "00020101")
                 self.check_shift(shifts, DOWNSTREAM)
-                start = float(shifts[0]["distance_m"])
-                if dynamic:
-                    self.assertGreater(start, 0)
-                    self.assertLess(start, 5)
-                else:
-                    # Legacy mode keeps its periodic reassessment.
-                    self.assertGreater(start, 50)
+                self.assertGreater(float(shifts[0]["distance_m"]), 0)
+                self.assertLess(float(shifts[0]["distance_m"]), 5)
+
+    def test_opening_with_reachable_exit(self):
+        # A new neighbor does not require a shift if our exit is reachable.
+        for dynamic, (seed, goal) in itertools.product((False, True), ((1, 3), (2, 4))):
+            with self.subTest(dynamic=dynamic, seed=seed, goal=goal):
+                _, shifts, _ = self.run_case(
+                    100, speed=80, approach_y=-110, seed=seed, goal=goal,
+                    demand=(6000,), dynamic=dynamic)
+                self.assertEqual(shifts, [])
 
     def test_legacy_boundary(self):
         for span, family, goal in itertools.product((58, 59), ("2-1", "8-1"), (3, 4)):

@@ -11,10 +11,21 @@ from lane_horizon import events
 from lane_preparation import prepare
 
 
+OPENING_DETECTOR_M = 40
+
+
 def run_case(span, family, trace, *, dynamic=True, mode="turn"):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
         prepare(root, "right", span, family, 50, 3 if mode == "through" else 4, True)
+        if mode == "opening":
+            # The skew leaves the right lane out of reach on the entry tick.
+            # At 80 km/h, waiting for the next 5 s update forces a return via 3.
+            path = root / "mapPosition.txt"
+            path.write_text(path.read_text().replace("0,-400,0,0", "0,-400,-180,0"))
+            (root / "fixedGenerateTable.txt").write_text(f"6000,0,4,{family},0\n")
+            with (root / "init.txt").open("a") as f:
+                f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n")
         if mode == "direct":
             # Allow a shift on the 400 m upstream section to reach the right entry.
             path = root / "intersection/000001.txt"
@@ -29,8 +40,11 @@ def run_case(span, family, trace, *, dynamic=True, mode="turn"):
             (root / "unsignalizedIntersection.txt").write_text("1\n2\n3\n5\n6\n")
         if mode == "restricted":
             (root / "trafficControlIntersection.txt").write_text(f"1,2,3,-,{family}\n")
+        # Count the skewed approach after the shift. Near the skewed entry,
+        # equal offsets on the two lanes are different cross sections.
+        station = OPENING_DETECTOR_M if mode == "opening" else 2
         (root / "trafficCounter.txt").write_text(
-            "1,1,2,2,10000\n2,2,3,5,10000\n3,2,4,5,10000\n")
+            f"1,1,2,{station},10000\n2,2,3,5,10000\n3,2,4,5,10000\n")
         with (root / "init.txt").open("a") as f:
             if mode == "slow":
                 f.write("ERROR_VELOCITY=1\n")
@@ -81,7 +95,7 @@ class LaneTraversals(unittest.TestCase):
 
     def check_case(self, span, family, dynamic, mode):
         log, times, arrival, outputs = run_case(span, family, True, dynamic=dynamic, mode=mode)
-        if mode in ("turn", "slow"):
+        if mode in ("turn", "slow", "opening"):
             quiet, _, _, reference = run_case(span, family, False, dynamic=dynamic, mode=mode)
             self.assertFalse(events(quiet, "lane_traversal"))
             self.assertFalse(events(quiet, "lane_opportunity"))
@@ -115,9 +129,10 @@ class LaneTraversals(unittest.TestCase):
             self.assertLessEqual(change, 0.300001)
         # Check the plan at the last approach tick, before postact replaces it.
         target = 1000 * float(samples[entry - 100][8])
-        if mode in ("slow", "direct", "through") or span == 58:
+        if mode in ("slow", "direct", "through", "opening") or span == 58:
             self.assertEqual(target, 0)
-            self.assertGreater(speed(entry), 0.95 * 60 / 3.6)
+            speed_limit = 80 if mode == "opening" else 60
+            self.assertGreater(speed(entry), 0.95 * speed_limit / 3.6)
         else:
             self.assertGreater(target, 0)
             self.assertLessEqual(speed(entry), target + 1e-6)
@@ -160,16 +175,22 @@ class LaneTraversals(unittest.TestCase):
                           request["gap_waits"], request["deferred"], request["state"]),
                          ("1", goal, goal, "0", "0", "finished"))
         self.assertEqual([s["event"] for s in moves], ["start", "finish"])
-        self.assertEqual(int(moves[0]["time_ms"]), entry + 100)
-        self.assertEqual(int(request["time_ms"]), entry + 100)
+        # At the skewed entrance the overlap opens one tick after entry.
+        expected = entry + (200 if mode == "opening" else 100)
+        self.assertEqual(int(moves[0]["time_ms"]), expected)
+        self.assertEqual(int(request["time_ms"]), expected)
         self.assertLess(float(moves[0]["distance_m"]), float(moves[1]["distance_m"]))
         self.assertLess(float(moves[1]["distance_m"]), float(samples[entry][9]))
+        if mode == "opening":
+            self.assertLess(float(moves[1]["distance_m"]), OPENING_DETECTOR_M)
+            self.assertLess(int(moves[1]["time_ms"]), times[0][0])
 
     def test_loop(self):
         for family in ("2-1", "8-1"):
             for dynamic in (False, True):
                 for mode, span in (("turn", 20), ("turn", 30), ("turn", 58), ("direct", 30),
-                                   ("through", 30), ("slow", 30), ("restricted", 30)):
+                                   ("through", 30), ("slow", 30), ("restricted", 30),
+                                   ("opening", 100)):
                     with self.subTest(family=family, dynamic=dynamic, mode=mode, span=span):
                         self.check_case(span, family, dynamic, mode)
 
