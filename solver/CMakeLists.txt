@@ -659,6 +659,10 @@ if(BUILD_MATES_CALC)
     set_tests_properties(lane-boundary PROPERTIES LABELS "short;routing" TIMEOUT 240)
     add_solver_scenario(traffic-integrity)
     set_tests_properties(traffic-integrity PROPERTIES LABELS "short;traffic" TIMEOUT 120)
+    add_test(NAME turn-discharge
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/turn_discharge.py"
+              $<TARGET_FILE:traffic-integrity-driver>)
+    set_tests_properties(turn-discharge PROPERTIES LABELS "short;traffic" TIMEOUT 180)
     add_test(NAME lane-horizon
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_horizon.py"
               $<TARGET_FILE:advmates-calc>)
