@@ -843,7 +843,6 @@ Signal::Permission Intersection::permission(
         return Signal::Permission::PROHIBITION;
     }
     const auto mainColor = aspect->mainColor(from);
-    const auto subColor  = aspect->subColor(from);
 
     if (mainColor == SignalColor::MainState::BLUE)
     {
@@ -864,69 +863,10 @@ Signal::Permission Intersection::permission(
     }
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-    // mainColorが赤
-    // mainColor is red
-    else
-    {
-        //----------------------------------------------------------------------
-        // 直進
-        // Going straight
-        if (rd == RD::STRAIGHT)
-        {
-            if (subColor == SignalColor::SubState::ALL
-                || subColor == SignalColor::SubState::STRAIGHT
-                || subColor == SignalColor::SubState::STRAIGHTLEFT
-                || subColor == SignalColor::SubState::STRAIGHTRIGHT)
-            {
-                return Signal::Permission::PERMISSION;
-            }
-            else
-            {
-                return Signal::Permission::PROHIBITION;
-            }
-        }
-        //----------------------------------------------------------------------
-        // 左折
-        // Turning left
-        else if (rd == RD::LEFT)
-        {
-            if (subColor == SignalColor::SubState::ALL
-                || subColor == SignalColor::SubState::LEFT
-                || subColor == SignalColor::SubState::STRAIGHTLEFT
-                || subColor == SignalColor::SubState::LEFTRIGHT)
-            {
-                return Signal::Permission::PERMISSION;
-            }
-            else
-            {
-                return Signal::Permission::PROHIBITION;
-            }
-        }
-        //----------------------------------------------------------------------
-        // 右折
-        // Turning right
-        else if (rd == RD::RIGHT)
-        {
-            if (subColor == SignalColor::SubState::ALL
-                || subColor == SignalColor::SubState::RIGHT
-                || subColor == SignalColor::SubState::STRAIGHTRIGHT
-                || subColor == SignalColor::SubState::LEFTRIGHT)
-            {
-                return Signal::Permission::PERMISSION;
-            }
-            else
-            {
-                return Signal::Permission::PROHIBITION;
-            }
-        }
-        //----------------------------------------------------------------------
-        // その他
-        // Others
-        else
-        {
-            return Signal::Permission::PROHIBITION;
-        }
-    }
+    // 赤では該当する矢印だけが進入を許可する。
+    // On red, only a matching arrow permits this movement.
+    return aspect->allowsArrow(from, rd.value())
+        ? Signal::Permission::PERMISSION : Signal::Permission::PROHIBITION;
 }
 
 //==============================================================================

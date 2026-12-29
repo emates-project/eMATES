@@ -8,6 +8,7 @@
 #ifndef __SIGNAL_ASPECT_HPP__
 #define __SIGNAL_ASPECT_HPP__
 #include "SignalColor.hpp"
+#include "RelativeDirection.hpp"
 #include <AmuConverter.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -134,6 +135,24 @@ public:
     SignalColor::SubState subColor(const int direction) const
     {
         return colors(direction).sub;
+    }
+
+    // 現在の進入許可と次の矢印終了予測で共通の進路判定を使う。
+    // Use the same movement test for current authority and arrow expiry.
+    bool allowsArrow(int direction, RD_t turn) const
+    {
+        using Sub = SignalColor::SubState;
+        const auto arrow = subColor(direction);
+        if (turn == RD::STRAIGHT)
+            return arrow == Sub::ALL || arrow == Sub::STRAIGHT
+                || arrow == Sub::STRAIGHTLEFT || arrow == Sub::STRAIGHTRIGHT;
+        if (turn == RD::LEFT)
+            return arrow == Sub::ALL || arrow == Sub::LEFT
+                || arrow == Sub::STRAIGHTLEFT || arrow == Sub::LEFTRIGHT;
+        if (turn == RD::RIGHT)
+            return arrow == Sub::ALL || arrow == Sub::RIGHT
+                || arrow == Sub::STRAIGHTRIGHT || arrow == Sub::LEFTRIGHT;
+        return false;
     }
 
     SignalColor::WalkerState walkerColor(const int direction) const

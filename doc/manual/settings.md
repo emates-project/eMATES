@@ -318,8 +318,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転回時の対向車との許容ギャップ [s] | Accepted gap to oncoming vehicles when turning [s] |
 | `FLAG_YELLOW_LOGIT` | Flag | `false` | 黄信号で停止・通過を確率選択 | Enable a binary stop/go logit on yellow |
 | `YELLOW_LOGIT_BETA` | Numeric | `0.25` | 停止判断距離との差に対する感度 [1/m]（0以上） | Sensitivity to distance from the stopping threshold [1/m], nonnegative |
-| `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断に使う反応時間 [s]（0以上） | Reaction time for yellow decisions [s], nonnegative |
-| `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号での通常制動の大きさ [m/s²]（正） | Normal braking magnitude on yellow [m/s²], positive |
+| `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断と矢印終了予見に使う反応時間 [s]（0以上） | Reaction time for yellow decisions and arrow expiry [s], nonnegative |
+| `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号と矢印終了予見に使う通常制動の大きさ [m/s²]（正） | Normal braking magnitude for yellow and arrow expiry [m/s²], positive |
 | `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 従来方式で車線変更可能とみなす距離の閾値 [m] | Distance threshold for the legacy lookahead [m] |
 | `FLAG_DYNAMIC_LANE_LOOKAHEAD` | Flag | `false` | 必要な横移動と利用可能な距離を下流から評価 | Plan upstream using the required moves and available distance downstream |
 | `LANE_LOOKAHEAD_GAP_SECONDS` | Numeric | `2` | 横移動1回の車間待ち見込み [s]、0以上 | Expected wait for a gap per move [s], nonnegative |

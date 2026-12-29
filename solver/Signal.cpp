@@ -55,10 +55,34 @@ void Signal::makeCycleSequence()
 }
 
 //==============================================================================
+namespace
+{
+    // 他方向の現示変更で予測を途切れさせず、表示時間0の現示を除く。
+    // Follow this movement through changes on other arms and skip inactive splits.
+    ulint arrowEnd(const SignalSplit* split, int dir, RD_t turn, ulint start, ulint end)
+    {
+        if (!split->aspect().allowsArrow(dir, turn)) return 0;
+        auto until = start;
+        for (auto* p = split; p && until < end; p = p->nextSplit())
+        {
+            if (p->duration())
+            {
+                const auto& aspect = p->aspect();
+                if (aspect.mainColor(dir) != SignalColor::MainState::RED) return 0;
+                if (!aspect.allowsArrow(dir, turn)) return until;
+                until += min(p->duration(), end - until);
+            }
+            if (p->nextSplit() == split) break;
+        }
+        return 0;
+    }
+}
+
 void Signal::setCurrentSplit(const SignalSplit* split, ulint start, ulint end)
 {
     const auto* aspect = &split->aspect();
     _yellowEnds.assign(aspect->numDirections(), 0);
+    _arrowEnds.assign(aspect->numDirections(), ArrowEnds{});
     _previousAspect = (_currentAspect ? _currentAspect : aspect);
     _currentAspect  = aspect;
     _entryAspects.resize(aspect->numDirections(), nullptr);
@@ -67,6 +91,13 @@ void Signal::setCurrentSplit(const SignalSplit* split, ulint start, ulint end)
         if (aspect->mainColor(i) != SignalColor::MainState::YELLOW)
         {
             _entryAspects[i] = aspect;
+            if (aspect->mainColor(i) == SignalColor::MainState::RED
+                && aspect->subColor(i) != SignalColor::SubState::NONE)
+            {
+                _arrowEnds[i] = {arrowEnd(split, i, RD::STRAIGHT, start, end),
+                                 arrowEnd(split, i, RD::LEFT, start, end),
+                                 arrowEnd(split, i, RD::RIGHT, start, end)};
+            }
             continue;
         }
         // 表示時間0の現示を除き、同一方向の黄が続く間を合算。

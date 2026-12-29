@@ -114,6 +114,10 @@ Each phase takes effect at the first simulation step at or after its scheduled s
 
 Entry uses the arrow for the intended movement. A right turn checks the same gap against oncoming through traffic under green and under a straight arrow on red. At the immediate yellow on a section, only previously permitted movements may proceed. Consecutive yellows retain the last non-yellow indication per approach. An initial yellow grants no permission.
 
+主信号が赤のまま、進路に対応する矢印が黄を挟まずに消える場合、車両は現在の時間帯の信号設定を使って消灯を予見します。予見する時間は、通常の停止判断距離を走る時間と計算1刻みの合計に限ります。停止線を越える前に、旋回減速を含めると矢印中に前端が届かず、かつ停止可能なら減速します。進入済みの車両は交差点を通り抜けます。全赤の長さは変えません。これは未校正の挙動仮定です。
+
+When a movement loses its arrow on red without an intervening yellow, the model anticipates the cutoff using the current timing plan. The preview spans the travel time over the normal decision distance plus one simulation tick. A vehicle that can stop brakes if its front would miss the line after accounting for turning slowdown. A vehicle already crossing continues to clear. The all-red duration is unchanged. This behaviour is an uncalibrated modelling assumption.
+
 右左折車は、先行車に追従しながら先頭になる前から旋回減速を準備します。右折時には対向流入車線が空でも、その上流にある直進方向の連続した車線をたどります。経路・通行規制・途中の信号・実際の交錯を確認し、到達時間差が `GAP_ACCEPTANCE_VEHICLE_CROSS` [s] 未満なら減速します。上流の予測だけで停止位置や進入権を固定しません。探索は対向流入方向からの偏角45度未満、最大32レーンに制限しています。いずれも幾何と計算量に対する実装上の制限で、実測した視認距離ではありません。
 
 A turning vehicle can prepare to slow while still following its leader. For a right turn, an empty opposing entry lane triggers a check along its straight continuation upstream. A projected conflict within `GAP_ACCEPTANCE_VEHICLE_CROSS` [s] prompts braking after checking the route, restrictions, signals and crossing geometry. A projection alone imposes no hard stop or reservation. The search follows at most 32 lanes within 45 degrees of the entry direction. The bounds limit geometric ambiguity and computation. Sight distance still needs calibration.

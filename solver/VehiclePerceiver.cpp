@@ -105,7 +105,7 @@ namespace
                               : "VELOCITY_AT_TURNING_LEFT") / 3600.;
     }
 
-    bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
+    bool mustBrake(const Vehicle* car, double room, ulint remaining, RelativeDirection turn)
     {
         double speed = car->velocity(); // m/ms
         if (speed <= 0) return true;
@@ -113,9 +113,7 @@ namespace
         if (speed * speed > -2 * body->maxDeceleration() * room) return false;
 
         auto& clock = AppMates::getTimeManager();
-        auto remaining = signal->yellowRemaining(dir, clock.time());
         if (room >= speed * remaining) return true;
-        const auto turn = car->localRoute()->turning();
         if (turn != RD::LEFT && turn != RD::RIGHT) return false;
 
         // 旋回のための追従減速だけを時間刻みごとに見積もる。対向車の
@@ -139,6 +137,29 @@ namespace
             if (room >= speed * remaining) return true;
         }
         return false;
+    }
+
+    bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
+    {
+        return mustBrake(car, room,
+            signal->yellowRemaining(dir, AppMates::getTimeManager().time()),
+            car->localRoute()->turning());
+    }
+
+    // 黄なしで終わる矢印だけ、通常の停止判断距離を走る時間内で予見する。
+    // Keep a short, speed-dependent horizon for arrows ending without yellow.
+    // Use the same turning forecast and physical stopping limit as on yellow.
+    bool anticipateArrowEnd(const Vehicle* car, double room, const Signal* signal,
+                            int dir, RelativeDirection turn)
+    {
+        if (pastStopLine(room)) return false;
+        auto& clock = AppMates::getTimeManager();
+        const auto remaining = signal->unwarnedArrowRemaining(dir, turn.value(), clock.time());
+        if (!remaining) return false;
+        const double speed = max(car->velocity(), car->body()->maxAcceleration() * clock.unit());
+        if (speed * remaining > decisionDistance(car, speed * 1000.) + speed * clock.unit())
+            return false;
+        return mustBrake(car, room, remaining, turn);
     }
 
     // 前端の余裕 [m] を使い、自車と交錯相手で同じ停止判断を行う。
@@ -874,11 +895,16 @@ bool VehiclePerceiver::_shouldStopBySignal(
             const bool immediate = _location->section() && lookupTo == nextInter;
             double room = distanceToSignal - _body->bodyLength() / 2;
             auto permission = lookupTo->permission(fromDir, rd, _vehicle);
-            if (immediate && permission == Signal::Permission::PERMISSION
-                && signal->mainColor(fromDir) == SignalColor::MainState::YELLOW
-                && stopsOnYellow(room, signal, fromDir))
+            if (permission == Signal::Permission::PERMISSION)
             {
-                permission = Signal::Permission::PROHIBITION;
+                const auto color = signal->mainColor(fromDir);
+                if ((immediate && color == SignalColor::MainState::YELLOW
+                     && stopsOnYellow(room, signal, fromDir))
+                    || (color == SignalColor::MainState::RED
+                        && anticipateArrowEnd(_vehicle, room, signal, fromDir, rd)))
+                {
+                    permission = Signal::Permission::PROHIBITION;
+                }
             }
             switch (permission)
             {
