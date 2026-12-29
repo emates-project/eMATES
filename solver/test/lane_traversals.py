@@ -11,20 +11,30 @@ from lane_horizon import events
 from lane_preparation import prepare
 
 
-def run_case(span, family, trace):
+def run_case(span, family, trace, *, dynamic=True, mode="turn"):
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        prepare(root, "right", span, family, 50, 4, True)
-        net = root / "network.txt"
-        net.write_text(net.read_text().replace("3,11,2", "3,1111,2,6")
-                       .replace("5,11,1", "5,1111,1,6") + "6,1111,3,5\n")
-        with (root / "mapPosition.txt").open("a") as f:
-            f.write(f"6,{span + 300},300,0\n")
-        (root / "unsignalizedIntersection.txt").write_text("1\n2\n3\n5\n6\n")
+        prepare(root, "right", span, family, 50, 3 if mode == "through" else 4, True)
+        if mode == "direct":
+            # Allow a shift on the 400 m upstream section to reach the right entry.
+            path = root / "intersection/000001.txt"
+            path.write_text(path.read_text().replace("1,103", "1,102"))
+        if mode != "through":
+            # A legal return via 3 -> 6 -> 5 -> 1. For the through control 3 is the goal.
+            net = root / "network.txt"
+            net.write_text(net.read_text().replace("3,11,2", "3,1111,2,6")
+                           .replace("5,11,1", "5,1111,1,6") + "6,1111,3,5\n")
+            with (root / "mapPosition.txt").open("a") as f:
+                f.write(f"6,{span + 300},300,0\n")
+            (root / "unsignalizedIntersection.txt").write_text("1\n2\n3\n5\n6\n")
+        if mode == "restricted":
+            (root / "trafficControlIntersection.txt").write_text(f"1,2,3,-,{family}\n")
         (root / "trafficCounter.txt").write_text(
             "1,1,2,2,10000\n2,2,3,5,10000\n3,2,4,5,10000\n")
         with (root / "init.txt").open("a") as f:
-            f.write("FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n"
+            if mode == "slow":
+                f.write("ERROR_VELOCITY=1\n")
+            f.write(f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n"
                     f"FLAG_TRACE_LANE_LOOKAHEAD={str(trace).lower()}\n")
         args = [EXE, "-d", tmp + "/", "-r", "1", "-t", "250000", "-s", "-g", "-L",
                 "--output-monitor-d", "--no-generate-random-vehicle",
@@ -69,47 +79,99 @@ class LaneTraversals(unittest.TestCase):
             self.assertEqual(r["context"], {"via": "waypoint", "charge": "charging",
                                             "miss": "missed_shift"}.get(r["vehicle"], "other"))
 
+    def check_case(self, span, family, dynamic, mode):
+        log, times, arrival, outputs = run_case(span, family, True, dynamic=dynamic, mode=mode)
+        if mode in ("turn", "slow"):
+            quiet, _, _, reference = run_case(span, family, False, dynamic=dynamic, mode=mode)
+            self.assertFalse(events(quiet, "lane_traversal"))
+            self.assertFalse(events(quiet, "lane_opportunity"))
+            self.assertTrue(outputs == reference, "trace changed motion, RNG or files")
+
+        goal = "000003" if mode == "through" else "000004"
+        self.assertEqual(arrival["status"], "exited", arrival)
+        for key in ("requested_goal", "final_goal", "actual_exit"):
+            self.assertEqual(arrival[key], goal, arrival)
+        for key in ("search_failures", "goal_changes", "relaxed_choices", "prohibited_entries"):
+            self.assertEqual(arrival[key], "0", arrival)
+        self.assertNotIn("enters intersection while lane changing", log)
+        path = events(log, "lane_traversal")
+        self.assertEqual([int(r["order"]) for r in path], list(range(1, len(path) + 1)))
+        approach = [r for r in path if (r["from"], r["via"]) == ("000001", "000002")]
+        self.assertEqual(len(approach), len(times[0]))
+        self.assertTrue(all(r["goal"] == r["exit"] == goal for r in path))
+        first = approach[0]
+        entry = int(first["time_ms"])
+        moves = [s for s in events(log, "lane_shift") if s["section"] == "000001000002"]
+        requests = [r for r in events(log, "lane_opportunity") if r["order"] == first["order"]]
+
+        # Columns in the regression driver are post-step speed [m/ms], planned
+        # entry speed [m/ms], lane length [m], interventions and nonpositive gaps.
+        samples = {int(t[0]): t for line in outputs[3].splitlines() for t in [line.split()]}
+        self.assertTrue(all(row[10:] == [b"0", b"0"] for row in samples.values()))
+        speed = lambda t: 1000 * float(samples[t][5])
+        for t in range(entry - 1900, entry + 1, 100):
+            change = speed(t) - speed(t - 100)
+            self.assertGreaterEqual(change, -0.500001)
+            self.assertLessEqual(change, 0.300001)
+        # Check the plan at the last approach tick, before postact replaces it.
+        target = 1000 * float(samples[entry - 100][8])
+        if mode in ("slow", "direct", "through") or span == 58:
+            self.assertEqual(target, 0)
+            self.assertGreater(speed(entry), 0.95 * 60 / 3.6)
+        else:
+            self.assertGreater(target, 0)
+            self.assertLessEqual(speed(entry), target + 1e-6)
+            # 3.5 m at 10 km/h takes 13 ticks. Include one tick of carry-over
+            # and the worst-case 3 m/s² acceleration on the remaining twelve.
+            self.assertLessEqual(1.3 * (target + 1.8), float(samples[entry][9]) + 1e-6)
+
+        if mode == "slow":
+            # A 1 km/h lateral speed leaves no certified entry speed. Do not
+            # force the move or block the legal recovery just to avoid a loop.
+            first, again = approach
+            self.assertEqual([len(xs) for xs in times], [2, 1, 1])
+            request, = requests
+            self.assertEqual((request["planned"], request["actual"], request["state"],
+                              request["missed"], request["recovery"]),
+                             ("000004", "000003", "unstarted", "1", "found"))
+            self.assertEqual(request["gap_waits"], "0")
+            self.assertGreater(int(request["deferred"]), 0)
+            self.assertEqual({s["event"] for s in moves}, {"defer"})
+            self.assertEqual((again["actual"], again["repeat_of"], again["context"]),
+                             ("000004", first["order"], "missed_shift"))
+            elapsed = int(again["time_ms"]) - entry
+            self.assertEqual(int(again["return_ms"]), elapsed)
+            self.assertLessEqual(abs(elapsed - (times[0][1] - times[0][0])), 400)
+            self.assertGreater(int(arrival["recorded_ms"]), times[2][0])
+            return
+
+        self.assertEqual([len(xs) for xs in times], [1, 1, 0] if mode == "through" else [1, 0, 1])
+        self.assertEqual(first["actual"], goal)
+        self.assertFalse(any("repeat_of" in r or r["missed"] == "1" for r in path))
+        self.assertLess(int(arrival["recorded_ms"]) - int(arrival["start_ms"]), 75000)
+        if mode in ("direct", "through"):
+            self.assertFalse(moves)
+            self.assertFalse(requests)
+            if mode == "direct":
+                self.assertEqual(first["lane"], "00020101")
+            return
+        request, = requests
+        self.assertEqual((request["mandatory"], request["planned"], request["actual"],
+                          request["gap_waits"], request["deferred"], request["state"]),
+                         ("1", goal, goal, "0", "0", "finished"))
+        self.assertEqual([s["event"] for s in moves], ["start", "finish"])
+        self.assertEqual(int(moves[0]["time_ms"]), entry + 100)
+        self.assertEqual(int(request["time_ms"]), entry + 100)
+        self.assertLess(float(moves[0]["distance_m"]), float(moves[1]["distance_m"]))
+        self.assertLess(float(moves[1]["distance_m"]), float(samples[entry][9]))
+
     def test_loop(self):
         for family in ("2-1", "8-1"):
-            for span in (20, 30, 58):
-                with self.subTest(family=family, span=span):
-                    log, times, arrival, outputs = run_case(span, family, True)
-                    quiet, _, _, reference = run_case(span, family, False)
-                    self.assertFalse(events(quiet, "lane_traversal"))
-                    self.assertFalse(events(quiet, "lane_opportunity"))
-                    self.assertTrue(outputs[3])
-                    self.assertTrue(outputs == reference, "trace changed motion, RNG or files")
-                    self.assertEqual((arrival["status"], arrival["actual_exit"]),
-                                     ("exited", "000004"))
-                    path = events(log, "lane_traversal")
-                    self.assertEqual([int(r["order"]) for r in path],
-                                     list(range(1, len(path) + 1)))
-                    approach = [r for r in path if (r["from"], r["via"]) == ("000001", "000002")]
-                    self.assertEqual(len(approach), len(times[0]))
-                    self.assertEqual(len(times[2]), 1)
-                    self.assertEqual(approach[-1]["actual"], "000004")
-                    self.assertTrue(all(r["goal"] == r["exit"] == "000004" for r in path))
-                    missed = [r for r in events(log, "lane_opportunity") if r["missed"] == "1"]
-                    if not times[1]:
-                        self.assertEqual(len(approach), 1)
-                        self.assertFalse(missed)
-                        self.assertFalse(any("repeat_of" in r for r in path))
-                        continue
-                    self.assertLess(span, 58)
-                    self.assertEqual(len(times[1]), 1)
-                    first, again = approach
-                    self.assertEqual(len(missed), 1)
-                    request = missed[0]
-                    self.assertEqual((request["order"], request["planned"], request["actual"],
-                                      request["state"], request["recovery"]),
-                                     (first["order"], "000004", "000003", "unstarted", "found"))
-                    self.assertGreater(int(request["deferred"]), 0)
-                    self.assertEqual((again["repeat_of"], again["context"]),
-                                     (first["order"], "missed_shift"))
-                    elapsed = int(again["time_ms"]) - int(first["time_ms"])
-                    self.assertEqual(int(again["return_ms"]), elapsed)
-                    # The detector is 2 m downstream, crossed at different entry speeds.
-                    self.assertLessEqual(abs(elapsed - (times[0][1] - times[0][0])), 400)
+            for dynamic in (False, True):
+                for mode, span in (("turn", 20), ("turn", 30), ("turn", 58), ("direct", 30),
+                                   ("through", 30), ("slow", 30), ("restricted", 30)):
+                    with self.subTest(family=family, dynamic=dynamic, mode=mode, span=span):
+                        self.check_case(span, family, dynamic, mode)
 
 
 if __name__ == "__main__":

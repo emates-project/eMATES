@@ -34,7 +34,10 @@ public:
                 if (!lane) continue;
                 out << clock.time() << ' ' << car->id() << ' ' << lane->parent()->id()
                     << ' ' << lane->id() << ' ' << car->location()->distance() << ' '
-                    << car->velocity() << ' ' << first << ' ' << second << '\n';
+                    << car->velocity() << ' ' << first << ' ' << second << ' '
+                    << car->localRouter()->entrySpeed() << ' ' << lane->length() << ' '
+                    << car->actor()->clearanceStops() << ' '
+                    << car->determiner()->nonpositiveGaps() << '\n';
             }
         }
         out.close();
