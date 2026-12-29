@@ -385,6 +385,32 @@ class JunctionEntry(unittest.TestCase):
             outcomes.add(go)
         self.assertEqual(outcomes, {False, True})
 
+    def test_yellow_preview_before_choice(self):
+        # Both onsets are in the extended preview range. Moving the onset
+        # without changing the feasible choices must not shift the draw.
+        settings = ("FLAG_YELLOW_LOGIT=true", "YELLOW_LOGIT_BETA=0")
+        outcomes = set()
+        for seed in range(1, 9):
+            decisions = []
+            for start in (44900, 45600):
+                with self.subTest(seed=seed, start=start):
+                    trace = simulate([(0, RED, GREEN), (start, RED, YELLOW),
+                                      (53500, RED, RED), (65000, RED, GREEN)],
+                                     turn=False, offset=0, speed=80, span=700,
+                                     seed=seed, settings=settings)[STRAIGHT_IN]
+                    before = next(r for r in trace if int(r["ms"]) == start - 100)
+                    self.assertGreater(clearance(before), 70.)
+                    self.assertLess(clearance(before), 100.)
+                    go = entry(trace) < 53500
+                    if not go:
+                        self.assertHeld(trace, 65000)
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                    decisions.append(go)
+            self.assertEqual(*decisions)
+            outcomes.update(decisions)
+        self.assertEqual(outcomes, {False, True})
+
     def test_yellow_feasibility(self):
         # A short yellow encourages early braking when feasible. A late
         # onset inside the physical braking distance still permits passage.
