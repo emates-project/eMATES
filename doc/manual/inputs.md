@@ -118,6 +118,14 @@ Entry uses the arrow for the intended movement. A right turn checks the same gap
 
 Compare the front bumper distance [m] with `vτ + v²/(2b)` at speed `v` [m/s]. Reaction time `τ` is `YELLOW_REACTION_TIME`. Normal braking `b` is the smaller of `YELLOW_NORMAL_DECELERATION` and the vehicle braking capacity. Defaults of 1 s and 3 m/s² are starting points for calibration. Reaction time affects the decision distance without delaying brake application. Stop at or beyond this distance. Even closer, stop if the front would miss the end of consecutive yellow at current speed and maximum braking can still stop the vehicle. The estimate is bounded by the current timing plan.
 
+`FLAG_YELLOW_LOGIT=true` では、停止・通過がともに可能な場合に限り、前端距離 `d` と判断距離 `d_stop` から `P(go) = 1 / (1 + exp(β (d - d_stop)))` で通過を選びます。同一方向の連続した黄で最初に認知したとき一度だけ抽選し、対向車も同じ判断を参照します。前車の停止などで通過が困難になれば停止を優先します。矢印の制約、交錯、赤での進入制限は維持します。
+
+With `FLAG_YELLOW_LOGIT=true`, when both actions are feasible, the probability of proceeding is `1 / (1 + exp(β (d - d_stop)))` for front distance `d` and decision distance `d_stop`. The first observation draws once per continuous yellow on the approach. Oncoming traffic sees the same decision. Losing the opportunity to cross can override a go decision. Arrow restrictions, conflicts and red-entry protection still apply.
+
+`YELLOW_LOGIT_BETA` は感度 [1/m] です。0なら両方可能な場合は等確率で、大きいほど判断距離付近のばらつきが小さくなります。既定の 0.25 は未校正で、判断距離に対する −5、0、+5 m での通過確率は約78、50、22%です。観測した黄開始時の速度・距離と停止／通過の組で校正してください。
+
+`YELLOW_LOGIT_BETA` [1/m] controls sensitivity. Zero gives equal odds when both options are feasible. Higher values reduce dispersion around the threshold. The uncalibrated default of 0.25 gives about 78%, 50% and 22% at offsets of −5, 0 and +5 m. Calibrate against observed speed, distance and stop/go choices at yellow onset.
+
 進入禁止への切替時に既に前端が停止線を越えていれば、信号だけを理由に交差点内で停止させません。未通過の前端は停止線で移動量を制限します。黄が短すぎるなど通常制動で止まれない場合、この最終制限によって設定した最大減速度を超えることがあります。
 
 A prohibiting indication does not stop a vehicle whose front has already crossed the line. For an upstream front, travel is capped at the immediate stop line. This last resort can exceed the configured braking limit if ordinary braking is insufficient, for example after an unusually short yellow.

@@ -1,4 +1,5 @@
 #include "../SignalAspect.hpp"
+#include "../YellowDecision.hpp"
 
 int main(int argc, char** argv)
 {
@@ -16,6 +17,27 @@ int main(int argc, char** argv)
         // Invalid directions must terminate even when assertions are disabled.
         aspect.colors(std::atoi(argv[1]));
         return EXIT_SUCCESS;
+    }
+
+    if (yellow::goProbability(40, 40, .25) != .5
+        || yellow::goProbability(30, 40, 0) != .5
+        || yellow::goProbability(35, 40, 1) <= yellow::goProbability(35, 40, .25)
+        || yellow::goProbability(45, 40, 1) >= yellow::goProbability(45, 40, .25)
+        || yellow::goProbability(50, 40, 1.e300) != 0
+        || yellow::goProbability(30, 40, 1.e300) != 1)
+        return EXIT_FAILURE;
+    for (double distance : {35., 40., 45.})
+    {
+        int go = 0;
+        const double p = yellow::goProbability(distance, 40, .25);
+        for (unsigned seed = 0; seed < 10000; ++seed)
+        {
+            const double draw = yellow::draw(seed, 23000);
+            if (draw < 0 || draw >= 1 || draw != yellow::draw(seed, 23000))
+                return EXIT_FAILURE;
+            if (draw < p) ++go;
+        }
+        if (std::abs(go / 10000. - p) > .02) return EXIT_FAILURE;
     }
 
     const SignalAspect& alias = aspect;

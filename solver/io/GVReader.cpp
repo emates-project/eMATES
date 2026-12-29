@@ -208,6 +208,8 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "YELLOW_LOGIT_BETA" && number < 0)
+            invalid("a nonnegative yellow logit coefficient in 1/m");
         if (key == "YELLOW_REACTION_TIME" && number < 0)
             invalid("a nonnegative reaction time in seconds");
         if (key == "YELLOW_NORMAL_DECELERATION" && number <= 0)
