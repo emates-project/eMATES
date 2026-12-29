@@ -148,15 +148,45 @@ public:
         const auto end = getGVManager().getMaxTime();
         std::ofstream out("motion.csv");
         out << std::setprecision(15);
-        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts\n";
+        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts,px,py,dx,dy,width\n";
+        const char* merge = std::getenv("EMATES_TEST_MERGE");
+        const char* stop = std::getenv("EMATES_TEST_HOLD");
+        bool hold = merge && stop && *stop == '1';
         // Leave the last tick to the regular batch finalizer.
         while (clock.time() + clock.unit() < end)
         {
             if (!_simulator->run(clock.time() + clock.unit())) return 2;
             const auto& cars = getObjectManager().vehicles();
+            // 同じ出口へ向かう実際のコネクタ上で、合流のタイミングのみを揃える。
+            // Align arrivals on real connectors, then let the solver resolve the merge.
+            if (merge && (clock.time() == 8000 || clock.time() == 8100))
+            {
+                if (cars.size() < 2) return 3;
+                for (const auto* car : cars)
+                {
+                    auto* loc = const_cast<VehicleLocation*>(car->location());
+                    auto* behavior = const_cast<VehicleBehavior*>(car->behavior());
+                    const bool approaching = clock.time() == 8000;
+                    if (approaching != bool(loc->section())) return 3;
+                    const double room = approaching ? .25
+                        : (car->directionFrom() == 0 ? 5.5 : 5.5 + std::atof(merge));
+                    if (loc->lane()->length() < room) return 3;
+                    loc->setDistance(loc->lane()->length() - room);
+                    behavior->setVelocity(.01);
+                }
+            }
             for (const auto* car : cars)
             {
                 const auto* loc = car->location();
+                // Stop the first vehicle just downstream with its rear still in the junction.
+                if (hold && clock.time() > 8100 && loc->section())
+                {
+                    auto* behavior = const_cast<VehicleBehavior*>(car->behavior());
+                    behavior->setVelocity(0);
+                    behavior->setSleepDuration(1000);
+                    const_cast<VehicleDecision*>(car->decision())->setDecidedAccel(0);
+                    hold = false;
+                }
                 const auto* lane = loc->lane();
                 if (!lane) continue;
                 if (loc->section() && cars.size() == 2 && car->scene()->vMax() > 0
@@ -184,7 +214,10 @@ public:
                 out << ',' << (car->decision()->isLaneChangeActive()
                                || std::abs(loc->error()) > 1e-7) << ',' << front
                     << ',' << car->actor()->clearanceStops()
-                    << ',' << car->determiner()->nonpositiveGaps() << '\n';
+                    << ',' << car->determiner()->nonpositiveGaps()
+                    << ',' << loc->position().x() << ',' << loc->position().y()
+                    << ',' << car->directionVector().x() << ',' << car->directionVector().y()
+                    << ',' << car->bodyWidth() << '\n';
             }
         }
         out.close();

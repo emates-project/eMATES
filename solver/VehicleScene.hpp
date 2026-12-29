@@ -67,6 +67,13 @@ public:
         }
     }
 
+    // 合流で譲る側の移動余地 [m]。追従の車間と小さい方を使う。
+    // Available motion [m] when yielding at a merge, also bounded by the leader.
+    void limitMergeMotion(double room)
+    {
+        if (room < _frontClearance) _frontClearance = room;
+    }
+
     double frontClearance() const
     {
         return _frontClearance;

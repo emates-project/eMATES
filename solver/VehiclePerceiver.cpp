@@ -1320,6 +1320,64 @@ void VehiclePerceiver::_determineTurningVelocity()
 }
 
 //======================================================================
+namespace
+{
+const Vehicle* mergeHead(const Lane* lane)
+{
+    const Vehicle* car = lane->headVehicle();
+    while (const auto* ev = dynamic_cast<const VehicleEV*>(car))
+    {
+        if (!ev->isWaiting() && !ev->isChargingInCS()) break;
+        car = lane->followingVehicle(car);
+    }
+    return car;
+}
+double mergeSetback(const Vehicle* car, const Vehicle* other)
+{
+    const auto* lane = car->location()->lane();
+    const auto* rival = other->location()->lane();
+    // 合流点からの角の二等分線で車幅を確保する。半角の余接で
+    // 両側の前端が同時に進入できなくなる位置を求める。
+    // Keep the leading corners apart across the angle bisector. The
+    // longitudinal setback is half the larger width times cot(angle/2).
+    auto a = lane->directionVector(lane->length());
+    auto b = rival->directionVector(rival->length());
+    a.normalize();
+    b.normalize();
+    const double cross = hypot(a.x() - b.x(), a.y() - b.y());
+    const double margin = cross > 0
+        ? max(car->bodyWidth(), other->bodyWidth()) / 2
+              * hypot(a.x() + b.x(), a.y() + b.y()) / cross
+        : min(lane->length(), rival->length());
+    return min(margin, min(lane->length(), rival->length()));
+}
+
+double distanceToMerge(const Vehicle* car)
+{
+    return car->location()->lane()->length() - car->distance() - car->bodyLength() / 2;
+}
+}
+
+bool VehiclePerceiver::_yieldAtMerge(const Vehicle* other) const
+{
+    const double own = distanceToMerge(_vehicle);
+    const double theirs = distanceToMerge(other);
+    const double setback = mergeSetback(_vehicle, other);
+    // 進入済みの車を先に通す。両車が手前なら従来の優先規則を使う。
+    // Clear an occupied merge first. Otherwise preserve right of way.
+    if (min(own, theirs) < setback && own != theirs) return own > theirs;
+    if (other->behavior()->sleepDuration() > 0) return false;
+    if (_behavior->sleepDuration() > 0) return true;
+    const auto* inter = _location->intersection();
+    const int from = _vehicle->directionFrom();
+    const int approach = other->directionFrom();
+    const bool us = _yields(inter, from, approach, other);
+    const bool them = other->perceiver()->_yields(inter, approach, from, _vehicle);
+    if (us != them) return us;
+    return own == theirs ? _vehicle->id() > other->id() : own > theirs;
+}
+
+//======================================================================
 void VehiclePerceiver::_searchPreferentialAgentInIntersection()
 {
 #ifdef VEHICLE_RECOG_MEASURE_TIME
@@ -1369,6 +1427,37 @@ void VehiclePerceiver::_searchPreferentialAgentInIntersection()
 
         int thisDir = _location->intersection()->direction(
             _location->prevIntersection());
+
+        // 交錯点一覧に端点の共有が含まれなくても出口を照合する。
+        // A shared endpoint need not appear in the geometric crossing list.
+        const Lane* exit = _location->nextLane();
+        const bool merging = exit && exit->previousLanes().size() > 1
+            && dynamic_cast<const Section*>(exit->parent())
+            && mergeHead(_location->lane()) == _vehicle;
+        if (merging)
+        {
+            // 全流入路で同じ順序で先頭車を選ぶ。三すくみを避ける。
+            // Elect one leader in a common lane order, even for cyclic priorities.
+            const Vehicle* first = nullptr;
+            double setback = 0;
+            for (const auto* incoming : exit->previousLanes())
+            {
+                if (incoming->parent() != _location->intersection()) continue;
+                const auto* car = mergeHead(incoming);
+                if (!car || car->location()->nextLane() != exit) continue;
+                if (car != _vehicle)
+                    setback = max(setback, mergeSetback(_vehicle, car));
+                if (!first || first->perceiver()->_yieldAtMerge(car))
+                    first = car;
+            }
+            if (first && first != _vehicle)
+            {
+                const double limit = max(0., distanceToMerge(_vehicle) - setback);
+                _scene->limitMergeMotion(limit);
+                _scene->addLeader(new VirtualLeader(
+                    limit, 0, VirtualLeader::VEHICLE_CLINT2, "Merge:" + first->id()));
+            }
+        }
 
         for (auto itr : clInter)
         {
@@ -1463,6 +1552,13 @@ void VehiclePerceiver::_searchPreferentialAgentInIntersection()
                     {
                         continue;
                     }
+                    // 共有する終点の優先判定は上で一度だけ行う。
+                    // Do not yield a second time at the shared endpoint.
+                    if (merging && thisClLane == _location->lane() && thatClLane == itr
+                        && clVehicle == mergeHead(itr) && clVehicle->location()->nextLane() == exit
+                        && abs(thisClDistance - thisClLane->length()) < 1e-6
+                        && abs(thatClDistance - thatClLane->length()) < 1e-6)
+                        continue;
 
                     /*
                      * 自分と相手のどちらかがすでに交錯点を通過
@@ -1529,7 +1625,7 @@ bool VehiclePerceiver::_canWatch(const Vehicle* other) const
 
 //======================================================================
 bool VehiclePerceiver::_yields(
-    const Intersection* inter, int thisDir, int thatDir, const Vehicle* other)
+    const Intersection* inter, int thisDir, int thatDir, const Vehicle* other) const
 {
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 交差点での車両の相互作用を無視するフラグ
