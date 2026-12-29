@@ -61,6 +61,11 @@ public:
     void localReroute(
         const Section* section, const Lane* lane, const double length);
 
+    // 発地で横移動なしに直近の交差点から合法に出られるか。
+    // Can this departure lane reach a legal exit without a lane change?
+    static bool hasDepartureExit(
+        const Vehicle& vehicle, const Section* section, const Lane* lane);
+
     // 目標到達を代替経路より優先する。列の有無と到達可否を区別する。
     // A path to a goal lane outranks a usable fallback.
     enum class RouteMatch { NoPath, Fallback, Reached };
