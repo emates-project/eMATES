@@ -667,6 +667,21 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/turn_discharge.py"
               $<TARGET_FILE:traffic-integrity-driver>)
     set_tests_properties(turn-discharge PROPERTIES LABELS "short;traffic" TIMEOUT 180)
+    # 交通特性は実測値を保存し、計測の整合性だけを検査する。
+    # Record traffic measurements. Only structural invariants gate these tests.
+    function(add_traffic_benchmark name target)
+      string(REPLACE "-" "_" script "${name}")
+      add_test(NAME ${name}-benchmark
+        COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/${script}_benchmark.py"
+                $<TARGET_FILE:${target}> --output "${CMAKE_CURRENT_BINARY_DIR}/${name}-benchmark.json")
+      set_tests_properties(${name}-benchmark PROPERTIES LABELS "traffic;measurement" TIMEOUT 300)
+    endfunction()
+    add_traffic_benchmark(flow traffic-integrity-driver)
+    add_traffic_benchmark(network advmates-calc)
+    add_traffic_benchmark(right-turn advmates-calc)
+    add_traffic_benchmark(interaction traffic-integrity-driver)
+    add_traffic_benchmark(yellow traffic-integrity-driver)
+
     add_test(NAME lane-horizon
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_horizon.py"
               $<TARGET_FILE:advmates-calc>)
