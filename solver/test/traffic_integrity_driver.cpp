@@ -150,6 +150,7 @@ public:
         out << std::setprecision(15);
         out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts,px,py,dx,dy,width,brake_limit_mps2,bound,merge_preview\n";
         const char* merge = std::getenv("EMATES_TEST_MERGE");
+        const bool approach = std::getenv("EMATES_TEST_APPROACH") != nullptr;
         const char* stop = std::getenv("EMATES_TEST_HOLD");
         bool hold = merge && stop && *stop == '1';
         // Leave the last tick to the regular batch finalizer.
@@ -173,6 +174,21 @@ public:
                     if (loc->lane()->length() < room) return 3;
                     loc->setDistance(loc->lane()->length() - room);
                     behavior->setVelocity(.01);
+                }
+            }
+            // 両車とも単路上。以降の速度・進入時刻はソルバーに任せる。
+            // Set both approaches once. Do not reposition either car in the junction.
+            if (approach && clock.time() == 8000)
+            {
+                if (cars.size() != 2) return 3;
+                for (const auto* car : cars)
+                {
+                    auto* loc = const_cast<VehicleLocation*>(car->location());
+                    if (!loc->section()) return 3;
+                    const bool through = car->directionFrom() == 0;
+                    loc->setDistance(loc->lane()->length() - (through ? .25 : 2.));
+                    const_cast<VehicleBehavior*>(car->behavior())->setVelocity(
+                        through ? .008 : .006);
                 }
             }
             for (const auto* car : cars)

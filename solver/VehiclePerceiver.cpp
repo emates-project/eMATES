@@ -451,6 +451,8 @@ void VehiclePerceiver::perceive()
         // Lanes within a section upstream of collision lanes
         vector<const Lane*> clSection;
 
+        if (first && _location->lane()->length() - _vehicle->distance() <= horizon)
+            _previewMerge(nextInter);
         if (first || turn == RD::RIGHT)
             nextInter->getCollisionLanes(
                 _localRoute->lanesInIntersection(), clInter, clSection);
@@ -1801,10 +1803,18 @@ const Vehicle* mergeHead(const Lane* lane)
     }
     return car;
 }
+// 進入前は選択済みの直後の交差点内車線を使う。
+// Before entry, use only the immediately following, already chosen connector.
+const Lane* mergeLane(const Vehicle* car)
+{
+    const auto* loc = car->location();
+    return loc->section() ? loc->nextLane() : loc->lane();
+}
+
 double mergeSetback(const Vehicle* car, const Vehicle* other)
 {
-    const auto* lane = car->location()->lane();
-    const auto* rival = other->location()->lane();
+    const auto* lane = mergeLane(car);
+    const auto* rival = mergeLane(other);
     // 合流点からの角の二等分線で車幅を確保する。半角の余接で
     // 両側の前端が同時に進入できなくなる位置を求める。
     // Keep the leading corners apart across the angle bisector. The
@@ -1823,7 +1833,9 @@ double mergeSetback(const Vehicle* car, const Vehicle* other)
 
 double distanceToMerge(const Vehicle* car)
 {
-    return car->location()->lane()->length() - car->distance() - car->bodyLength() / 2;
+    const auto* loc = car->location();
+    const double approach = loc->section() ? loc->nextLane()->length() : 0.;
+    return loc->lane()->length() - car->distance() + approach - car->bodyLength() / 2;
 }
 }
 
@@ -1834,16 +1846,80 @@ bool VehiclePerceiver::_yieldAtMerge(const Vehicle* other) const
     const double setback = mergeSetback(_vehicle, other);
     // 進入済みの車を先に通す。両車が手前なら従来の優先規則を使う。
     // Clear an occupied merge first. Otherwise preserve right of way.
-    if (min(own, theirs) < setback && own != theirs) return own > theirs;
+    // 制限位置ちょうどでの丸め誤差によって優先を反転させない。
+    // A bumper clamped exactly to the setback has not entered the merge.
+    if (pastStopLine(min(own, theirs) - setback) && own != theirs) return own > theirs;
     if (other->behavior()->sleepDuration() > 0) return false;
     if (_behavior->sleepDuration() > 0) return true;
-    const auto* inter = _location->intersection();
+    const auto* inter = static_cast<const Intersection*>(mergeLane(_vehicle)->parent());
     const int from = _vehicle->directionFrom();
     const int approach = other->directionFrom();
     const bool us = _yields(inter, from, approach, other);
     const bool them = other->perceiver()->_yields(inter, approach, from, _vehicle);
     if (us != them) return us;
     return own == theirs ? _vehicle->id() > other->id() : own > theirs;
+}
+
+//======================================================================
+void VehiclePerceiver::_previewMerge(const Intersection* node)
+{
+    // 共有出口の先頭車だけを比較。予告は速度決定のみに使い、進入順を予約しない。
+    // Compare heads sharing an exit. Give a braking cue, never reserve the exit.
+    const auto* lane = mergeLane(_vehicle);
+    if (!lane || lane->parent() != node || _vehicle->velocity() <= 0) return;
+    const bool outside = _location->section() != nullptr;
+    const auto* exit = outside ? _localRoute->next(lane) : _location->nextLane();
+    if (!exit || exit->previousLanes().size() < 2
+        || !dynamic_cast<const Section*>(exit->parent())
+        || (outside && (mergeHead(lane) || _localRoute->lanesInIntersection().empty())))
+        return;
+    const double own = distanceToMerge(_vehicle);
+    const double v = _vehicle->velocity(); // m/ms
+    const double dt = AppMates::getTimeManager().unit();
+    const double brake = -_body->maxDeceleration();
+    if (brake <= 0) return;
+    // もう1刻み加速しても止まれる間は予告で流出を妨げない。
+    // Leave free flow unchanged while another tick of acceleration is affordable.
+    const double next = v + _body->maxAcceleration() * dt;
+    const double need = next * dt + next * next / (2 * brake);
+    if (own - lane->length() > need) return;
+    for (const auto* rival : exit->previousLanes())
+    {
+        if (rival == lane || rival->parent() != node) continue;
+        const auto consider = [&](const Vehicle* car) {
+            const double setback = mergeSetback(_vehicle, car);
+            const double gap = own - setback;
+            if (gap <= 0 || gap > need || !_yieldAtMerge(car)) return;
+            // 両車の前端進入と後端流出の時間帯が離れていれば干渉しない。
+            // Disjoint front-entry / rear-clearance windows [ms] need no cue.
+            const double u = car->velocity();
+            const double other = distanceToMerge(car);
+            if ((other - setback) * v > (own + _body->bodyLength()) * u
+                || gap * u > (other + car->bodyLength()) * v)
+                return;
+            _scene->addLeader(new VirtualLeader(
+                gap, 0, VirtualLeader::VEHICLE_CLINT2, "MergePreview:" + car->id()));
+        };
+        const auto* inside = mergeHead(rival);
+        if (inside)
+        {
+            if (outside && inside->location()->nextLane() == exit) consider(inside);
+            continue;
+        }
+        for (const auto* source : rival->previousLanes())
+        {
+            const auto* car = mergeHead(source);
+            if (!car || !car->location()->section() || car->location()->nextLane() != rival
+                || car->localRoute()->next(rival) != exit || car->velocity() <= 0
+                || car->localRoute()->lanesInIntersection().empty())
+                continue;
+            const double room = source->length() - car->distance() - car->bodyLength() / 2;
+            const int from = rival->beginDirection(), to = rival->endDirection();
+            if (from < 0 || to < 0 || !projectsThrough(car, node, from, to, room))
+                continue;
+            consider(car);
+        }
+    }
 }
 
 //======================================================================
@@ -1905,6 +1981,7 @@ void VehiclePerceiver::_searchPreferentialAgentInIntersection()
             && mergeHead(_location->lane()) == _vehicle;
         if (merging)
         {
+            _previewMerge(_location->intersection());
             // 全流入路で同じ順序で先頭車を選ぶ。三すくみを避ける。
             // Elect one leader in a common lane order, even for cyclic priorities.
             const Vehicle* first = nullptr;
