@@ -51,10 +51,10 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         requests.append(f"{11000+offset},3,{goal},2-1,0")
         other = 3
         if crossing:
-            truck_speed, other = crossing
+            truck_speed, other, exit_speed = crossing
             write("vehicleFamily.txt", "2-2,12,2.5,3,0,3,-5,1,0.5,0",
                   "2-1,4.4,1.83,1.315,0,3,-5,1,0.5,0")
-            write("speedLimit.txt", f"1,0,{truck_speed}", "0,3,2")
+            write("speedLimit.txt", f"1,0,{truck_speed}", f"0,3,{exit_speed}")
             requests = [f"6500,{other},{(other + 1) % 4 + 1},2-1,0", "11000,1,3,2-2,0"]
         env = dict(os.environ, EMATES_TEST_OBSERVE="1", OMP_NUM_THREADS="1")
         if yellow_pair_ms:
@@ -150,7 +150,7 @@ class JunctionEntry(unittest.TestCase):
                 with self.subTest(speed=speed, leg=leg):
                     paths = simulate([(0, GREEN, RED), (yellow, YELLOW, RED),
                                       (red, RED, RED), (release, RED, GREEN)],
-                                     span=50, crossing=(speed, leg))
+                                     span=50, crossing=(speed, leg, 2))
                     truck, car = paths[TURN_IN], paths[f"{leg:012}"]
                     at_release = next(r for r in truck if int(r["ms"]) == release - 100)
                     self.assertEqual(entry(truck) > release, speed == 4)
@@ -175,6 +175,30 @@ class JunctionEntry(unittest.TestCase):
                     if leg == 4:
                         self.assertEqual(at_entry["road"], STRAIGHT_IN)
                         self.assertLess(float(at_entry["x"]), float(at_entry["length"]) / 2)
+
+    def test_start_while_truck_clears(self):
+        # 青で発進準備を始めても、後端通過までは停止線手前で止まれること。
+        # A clearing truck permits a rolling start on green. Keep enough room
+        # to stop at the line, even if the truck brakes unexpectedly.
+        release = 23000
+        for leg in (2, 4):
+            with self.subTest(leg=leg):
+                paths = simulate([(0, GREEN, RED), (21500, YELLOW, RED),
+                                  (22600, RED, RED), (release, RED, GREEN)],
+                                 span=120, crossing=(50, leg, 50))
+                truck, car = paths[TURN_IN], paths[f"{leg:012}"]
+                edge = float(car[0]["px"]) + float(car[0]["width"]) / 2
+                free = next(int(r["ms"]) for r in truck
+                            if float(r["px"]) - float(r["length"]) / 2 >= edge)
+                waiting = [r for r in car if int(r["ms"]) < free]
+                self.assertTrue(all(r["road"] == car[0]["road"] for r in waiting))
+                self.assertGreaterEqual(min(map(clearance, waiting)), 0)
+                rolling = [r for r in waiting if int(r["ms"]) >= release]
+                self.assertTrue(any(float(r["accel"]) > 1 for r in rolling))
+                for r in rolling:
+                    self.assertGreaterEqual(clearance(r), float(r["speed"])**2 / (2 * 5))
+                self.assertGreater(entry(car), free)
+                self.assertEqual(int(car[-1]["limits"]), 0)
 
     def test_right_turn(self):
         for offset in (400, 2900, 3000, 4500):
