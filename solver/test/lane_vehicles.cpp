@@ -104,6 +104,35 @@ int main()
     place(conventional, junction, lane, 20);
     place(ev, junction, lane, 20);
     Marker before(15), after(25);
+    {
+        // 再登録がないと旧車列は消える。流入だけの車線も処理対象に戻る。
+        // Clear stale occupants and reactivate a lane with arrivals alone.
+        Intersection node("000004", "11", nullptr);
+        node.setRDTable(nullptr);
+        auto* queue = new LaneInIntersection("01000301", start, &north,
+            new AmuLineSegment(start->point(), north.point()), &node);
+        node.addLane(queue);
+        node.renewAgentOrder();
+        check.expect(!node.isUsed() && queue->agents().empty(), "empty lane");
+        queue->putAgent(&after);
+        queue->registerAgentToAdd(&before);
+        node.renewAgentOrder();
+        check.expect(node.isUsed() && queue->agents().size() == 2
+                     && queue->tailAgent() == &before && queue->headAgent() == &after,
+                     "order existing and entering occupants");
+        node.renewAgentOrder();
+        check.expect(!node.isUsed() && queue->agents().empty(), "forget stale occupants");
+        queue->registerAgentToAdd(&after);
+        node.renewAgentOrder();
+        check.expect(node.isUsed() && queue->agents().size() == 1
+                     && queue->headAgent() == &after, "arrival reactivates lane");
+        queue->putAgent(&after);
+        node.renewAgentOrder();
+        check.expect(node.isUsed() && queue->agents().size() == 1
+                     && queue->headAgent() == &after, "retain a registered occupant once");
+        node.renewAgentOrder();
+        check.expect(!node.isUsed() && queue->agents().empty(), "last occupant leaves");
+    }
     for (Vehicle* middle : {&conventional, static_cast<Vehicle*>(&ev)})
     {
         for (bool mixed : {false, true})

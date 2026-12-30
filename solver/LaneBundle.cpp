@@ -197,7 +197,7 @@ void LaneBundle::renewAgentOrder()
 {
     _usedLanes.clear();
     _isUsed = false;
-    for (auto itr : _lanes)
+    for (const auto& itr : _lanes)
     {
         itr.second->renewAgentOrder();
         if (itr.second->agents().size() > 0)
