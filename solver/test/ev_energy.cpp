@@ -2,6 +2,9 @@
 #include "../CSNodeNormal.hpp"
 #include "../EVRouteLabels.hpp"
 #include "../EVRouteForecast.hpp"
+#include "../LaneInSection.hpp"
+#include "../LinkFlowRecord.hpp"
+#include "../Section.hpp"
 #include "../VehicleEVEnergy.hpp"
 #include <algorithm>
 #include <limits>
@@ -476,12 +479,99 @@ namespace
             return *static_cast<VehicleEVBodyProperty*>(_body.get());
         }
 
+        void place(const Section& road, ulint entry, double metres)
+        {
+            _location.setIntersection(nullptr);
+            _location.setSection(&road);
+            _location.setSectionInflowTime(entry);
+            _location.setDistanceFromInflowBorder(metres);
+            motion(0, 0);
+        }
+
         void motion(double speedMps, double accelMps2)
         {
             _behavior.setVelocity(speedMps / 1000.0);
             _behavior.setAccel(accelMps2 / 1e6);
         }
     };
+
+    // 微速の観測時間を残距離で按分し、補機負荷を一度だけ見込む。
+    // Prorate the observed time over the remaining link and count auxiliaries once.
+    void checkCreepingRoute(Checks& check, bool observed, double moved)
+    {
+        using Point = amu::geometry::AmuPoint;
+        using Status = EVRouteForecast::Status;
+        auto& clock = AppMates::getTimeManager();
+        auto& gv = AppMates::getGVManager();
+        const auto start = clock.time();
+        const bool savedEnergy = gv.getFlag("FLAG_USE_EV_LINK_ENERGY");
+        const bool savedAcceleration = gv.getFlag("FLAG_FORECAST_EV_ACCELERATION");
+        gv.resetFlag("FLAG_USE_EV_LINK_ENERGY", observed);
+
+        CSNodeFast a("000001", "11", nullptr);
+        configure(a, 1, 60);
+        Intersection b("000002", "11", nullptr);
+        b.setRDTable(nullptr);
+        a.setCenter(Point(0, 0, 0));
+        b.setCenter(Point(100, 0, 0));
+        a.setNext(&b);
+        b.setNext(&a);
+        Connector from(0, a.center()), to(1, b.center());
+        Section road("000001000002", &a, &b, nullptr);
+        a.setNextSection(0, &road);
+        b.setNextSection(0, &road);
+        road.addVertex(Point(0, -3, 0));
+        road.addVertex(Point(0, 3, 0));
+        road.addVertex(Point(100, 3, 0));
+        road.addVertex(Point(100, -3, 0));
+        road.calcLength();
+        auto* lane = new LaneInSection("00000101", &from, &to,
+            new amu::geometry::AmuLineSegment(from.point(), to.point()), &road);
+        road.addLane(lane);
+        road.setSpeedLimit(true, 36);
+        auto& flow = *b.linkFlowRecord(0);
+        flow.setDirection(0);
+        flow.setSection(&road);
+        road.setLinkFlowRecord(true, &flow);
+        flow.recordPositionsInSection();
+
+        DrivingEV car;
+        car.prepare(a, 60, 9.34);
+        car.properties().setMaxAcceleration(1e-6);
+        car.place(road, start, moved);
+        lane->agents().push_back(&car);
+        clock.setTime(start + 120000);
+        flow.calcMacroQuantities();
+        check.near(flow.estimatedTravelTimeInSection(), 130000, "120 s queue plus 10 s free flow");
+
+        const std::vector<const Intersection*> gates {&b};
+        const double ms = 130000 * (100 - moved) / 100;
+        for (bool accelerate : {false, true})
+        {
+            gv.resetFlag("FLAG_FORECAST_EV_ACCELERATION", accelerate);
+            car.setAccessoryPowerW(0);
+            const EVRouteForecast route(car, nullptr, gates);
+            const Section* failed = nullptr;
+            auto traction = route.initial();
+            check.expect(route.advance(traction, nullptr, &a, &b, failed) == Status::Valid,
+                         "traction only at very low speed");
+            car.setAccessoryPowerW(2000);
+            auto loaded = route.initial();
+            check.expect(route.advance(loaded, nullptr, &a, &b, failed) == Status::Valid,
+                         "creeping queue reachable with 2 kW auxiliaries");
+            check.near(loaded.timeMs - clock.time(), ms, "forecast remaining time [ms]");
+            check.near(traction.budget.remainingJ - loaded.budget.remainingJ, 2 * ms,
+                       "auxiliary demand for remaining time [J]");
+            auto low = route.initial();
+            low.budget.remainingJ = 0.01 * joulesPerKWh;
+            check.expect(route.advance(low, nullptr, &a, &b, failed) == Status::BatteryInfeasible
+                         && failed == &road, "insufficient battery still rejected");
+        }
+        lane->clearAgents();
+        clock.setTime(start);
+        gv.resetFlag("FLAG_USE_EV_LINK_ENERGY", savedEnergy);
+        gv.resetFlag("FLAG_FORECAST_EV_ACCELERATION", savedAcceleration);
+    }
 
     void checkDrivetrain(Checks& check)
     {
@@ -725,5 +815,7 @@ int main()
     checkDriving(check);
     checkDrivetrain(check);
     checkAuxiliaryLoads(check);
+    for (bool observed : {false, true})
+        for (double moved : {0., 0.15}) checkCreepingRoute(check, observed, moved);
     return check.failures != 0;
 }

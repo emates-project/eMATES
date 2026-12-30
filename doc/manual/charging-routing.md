@@ -350,6 +350,22 @@ The default search waits until SoC falls below 0.2, so the reserve must be below
 
 The forecast uses steady motion, observed section travel time (or the speed limit at projected entry for an unobserved section), grade, vehicle properties and auxiliary power. Future starts, stops and changes in congestion can alter actual consumption. Only after reaching the chosen station does the forecast account for waiting and service to the selected target (80% by default) before evaluating the onward route.
 
+### 微速時の予測 / Travel time in creeping traffic
+
+単路長を空間平均速度で割った予測時間には、停止に近い車のわずかな前進を区間全体に外挿しないよう、次の2値の大きい方を上限として適用します。平均速度が0以下のときもこの上限を使います。
+
+- 制限速度での所要時間に、その時点で単路に残る車のうち今回の観測窓内で最も長い滞在時間を加えた値。制限速度が正でない場合は直前の推定値を基準とします。
+- 今回の観測窓で単路を出た車の最長通過時間。流入が前の窓でも、その時点から数えます。交差点での待ちに対する方向別の補正は別に行います。
+
+例えば100 m、36 km/hの単路で、1台が120秒間に0.15 m進み、ほかに車がいなければ、予測は130秒です。補機2 kWの単路全体での消費は約0.072 kWhです。速度・交通量・密度の観測値と走行中の実消費は変更しません。流出のない渋滞が何周期も続くと、予測が実際の待ち時間を下回ることがあります。
+
+The forecast divides section length by space mean speed and caps the result at the larger of the following two times. A nonpositive mean speed uses the same bound.
+
+- Free-flow time at the speed limit plus the longest time a current occupant spent on the section within this window. A nonpositive speed limit uses the previous estimate as the base.
+- The longest full traversal completed in this window, including time since entry in an earlier window. Directional adjustments for intersection delay apply separately.
+
+On a 100 m section at 36 km/h, a single vehicle moving 0.15 m in 120 s yields a 130 s forecast. A 2 kW auxiliary load then uses about 0.072 kWh over the full section. Measured traffic speed, volume, density and actual driving energy are unchanged. With no departures for several cycles, this estimate can understate the actual wait.
+
 既定は上記の物理推定です。`init.txt` で `FLAG_USE_EV_LINK_ENERGY=true` にすると、直近の確定済み観測窓で同車種・同方向の消費実績を参照します。CSV 出力は不要です。探索開始時点で参照可能な旅行時間と電力量を使い、通常探索、キャッシュ経路の再評価、代替経路探索で同じ予測を使います。走行済みの部分がある最初の単路と CS 出庫時の交差点は物理推定を使います。
 
 The physical estimate above is the default. Set `FLAG_USE_EV_LINK_ENERGY=true` in `init.txt` to include observations of the same type and direction from the most recently closed window. CSV output is optional. Route checks, cache replay and alternative searches use the travel time and energy known at decision time. A partially traveled first section and a junction crossed after station service use physics alone.

@@ -71,6 +71,7 @@ public:
     {
         _sumDistanceRecordsInSection = 0.0;
         _sumTimeRecordsInSection     = 0;
+        _longestPassageMs            = 0;
         for (unsigned int i = 0; i < _numOutflows.size(); i++)
         {
             _numOutflows[i]              = 0;
@@ -212,6 +213,10 @@ private:
      * Sum of travel time of vehicles traveling on the section
      */
     ulint _sumTimeRecordsInSection;
+
+    // この窓で単路から流出した車の最長通過時間。流入は前の窓でもよい。
+    // Longest full section traversal ending in this window [ms].
+    ulint _longestPassageMs = 0;
 
     /**
      * @~japanese 単路部の予想リンク旅行時間 [ms]

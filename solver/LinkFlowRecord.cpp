@@ -101,10 +101,11 @@ void LinkFlowRecord::recordOutflowFromSection(const Vehicle* vehicle)
 
     // 計測時間帯における単路部の走行時間
     // Travel time on the section during the observation period
-    ulint duration = AppMates::getTimeManager().time()
-        - max(vehicle->location()->sectionInflowTime(), _startTime)
-        + AppMates::getTimeManager().unit();
-    _sumTimeRecordsInSection += duration;
+    auto& clock = AppMates::getTimeManager();
+    const ulint entry = vehicle->location()->sectionInflowTime();
+    const ulint exit = clock.time() + clock.unit();
+    _sumTimeRecordsInSection += exit - max(entry, _startTime);
+    _longestPassageMs = max(_longestPassageMs, exit - entry);
 }
 
 //==============================================================================
@@ -195,21 +196,17 @@ void LinkFlowRecord::calcMacroQuantities()
     _volumeInSection = area > 0 ? sumDistances / area : 0; //[veh/ms]
     const double freeSpeed = _section->speedLimit(isUp) / 3600.0; //[m/ms]
     _meanVelocityInSection = sumTimes > 0 ? sumDistances / sumTimes : freeSpeed;
-    if (_meanVelocityInSection > 0)
-    {
-        _estimatedTravelTimeInSection = _section->length() / _meanVelocityInSection;
-    }
-    else
-    {
-        // 全車停止時は自由流旅行時間に観測窓内の最長滞在時間を加える。
-        // At standstill add the longest observed stop in this window to free
-        // flow time. Stops overlap, so summing them would count the delay twice.
-        // 制限速度が正でないときは直前の推定値を基準にする。
-        // If the speed limit is nonpositive, retain the last estimate as base.
-        const double baseTime = freeSpeed > 0
-            ? _section->length() / freeSpeed : _estimatedTravelTimeInSection;
-        _estimatedTravelTimeInSection = baseTime + longestStay;
-    }
+    // 微速を全区間へ外挿しすぎない。速度・密度・交通量は観測値のまま。
+    // Bound the forecast, not the measurements. A small displacement at
+    // the end of a queue must approach the same estimate as a full stop.
+    // 実際に長時間かかった通過を、短い観測窓で切り詰めない。
+    // Preserve evidence of longer trips completed across window boundaries.
+    const double length = _section->length();
+    const double baseTime = freeSpeed > 0 ? length / freeSpeed : _estimatedTravelTimeInSection;
+    const double bound = max(baseTime + longestStay, double(_longestPassageMs));
+    _estimatedTravelTimeInSection = _meanVelocityInSection * bound > length
+        ? length / _meanVelocityInSection : bound;
+
     // 物理推定に使う旅行時間も同じ観測時刻で確定する。
     // Preserve the travel-time input alongside observations at the same cutoff.
     const bool keepTime = _densityInSection > 0
