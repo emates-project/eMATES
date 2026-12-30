@@ -93,6 +93,14 @@ Lane::~Lane()
 //==============================================================================
 void Lane::renewAgentOrder()
 {
+    // 再登録がなければ、前ステップの車両だけを除く。
+    // Drop stale occupants even when neither buffer received an agent.
+    if (_tmpAgents.empty() && _tmpAgentsToAdd.empty())
+    {
+        clearAgents();
+        return;
+    }
+
     // _tmpAgentsToAdd を _tmpAgents に統合
     // Merge _tmpAgentsToAdd to _tmpAgents
     if (_tmpAgentsToAdd.size() > 0)

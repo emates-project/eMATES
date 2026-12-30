@@ -201,10 +201,10 @@ void RoadMap::renewRetainedAgentInformation()
     _usedLaneBundles.clear();
     for (auto itr : _laneBundles)
     {
-        if (itr->isUsed())
-        {
-            _usedLaneBundles.push_back(itr);
-        }
+        // 更新後の空のレーン束には退出処理の対象もいない。
+        // Empty bundles have no arrivals after the lane refresh.
+        if (!itr->isUsed()) continue;
+        _usedLaneBundles.push_back(itr);
         if (typeid(*itr) == typeid(ODNode)
             || typeid(*itr) == typeid(CSNodeFast) // [EV]
             || typeid(*itr) == typeid(CSNodeNormal)) // [EV]
