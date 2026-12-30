@@ -680,6 +680,7 @@ if(BUILD_MATES_CALC)
     add_traffic_benchmark(network advmates-calc)
     add_traffic_benchmark(right-turn advmates-calc)
     add_traffic_benchmark(interaction traffic-integrity-driver)
+    add_traffic_benchmark(merge traffic-integrity-driver)
     add_traffic_benchmark(yellow traffic-integrity-driver)
 
     add_test(NAME lane-horizon
