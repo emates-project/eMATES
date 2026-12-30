@@ -141,9 +141,14 @@ namespace
 
     bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
     {
-        return mustBrake(car, room,
-            signal->yellowRemaining(dir, AppMates::getTimeManager().time()),
-            car->localRoute()->turning());
+        auto& clock = AppMates::getTimeManager();
+        const auto remaining = signal->yellowRemaining(dir, clock.time());
+        // 減速中は前車への追従等で、予測より越線が遅れる場合がある。
+        // 停止可能なうちに最後の1刻みに依存する通過を見送る。
+        // While already slowing, following can delay the front crossing.
+        // Leave one observation step if a physical stop is still possible.
+        const auto margin = car->accel() < 0 ? min(remaining, clock.unit()) : 0;
+        return mustBrake(car, room, remaining - margin, car->localRoute()->turning());
     }
 
     // 黄なしで終わる矢印だけ、通常の停止判断距離を走る時間内で予見する。

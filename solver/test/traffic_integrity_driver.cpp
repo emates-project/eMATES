@@ -153,11 +153,34 @@ public:
         const bool approach = std::getenv("EMATES_TEST_APPROACH") != nullptr;
         const char* stop = std::getenv("EMATES_TEST_HOLD");
         bool hold = merge && stop && *stop == '1';
+        const char* pair = std::getenv("EMATES_TEST_YELLOW_PAIR");
+        if (pair)
+        {
+            const int dt = std::atoi(pair);
+            if (dt != 50 && dt != 100 && dt != 200) return 4;
+            clock.setUnit(dt);
+        }
         // Leave the last tick to the regular batch finalizer.
         while (clock.time() + clock.unit() < end)
         {
             if (!_simulator->run(clock.time() + clock.unit())) return 2;
             const auto& cars = getObjectManager().vehicles();
+            // 黄開始400 ms前に追従車列の初期状態だけを揃える。
+            // Set up a following pair 400 ms before yellow, then run freely.
+            if (pair && clock.time() + clock.unit() == 8000)
+            {
+                if (cars.size() != 2
+                    || cars[0]->location()->lane() != cars[1]->location()->lane()) return 4;
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto* car = cars[i];
+                    auto* loc = const_cast<VehicleLocation*>(car->location());
+                    const double room = i ? 60.85 : 19.6;
+                    loc->setDistance(loc->lane()->length() - room - car->bodyLength() / 2);
+                    auto* state = const_cast<VehicleBehavior*>(car->behavior());
+                    state->setVelocity(i ? .0222 : .0195);
+                }
+            }
             // 同じ出口へ向かう実際のコネクタ上で、合流のタイミングのみを揃える。
             // Align arrivals on real connectors, then let the solver resolve the merge.
             if (merge && (clock.time() == 8000 || clock.time() == 8100))
