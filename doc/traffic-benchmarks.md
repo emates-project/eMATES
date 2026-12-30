@@ -11,9 +11,9 @@ ctest -N -L '^measurement$'
 ctest -j2 -L '^measurement$' --output-on-failure
 ```
 
-成功は計測が成立し、各試験の整合性検査を通ったことを示します。流率、波の速度、重なり、急減速、黄での通過台数に合否範囲は設定していません。実測データとの校正には同じ測定位置、需要、現示、車種、時間窓が必要です。短い観測窓から換算した台/時は、需要や上流で制限されることがあります。
+成功は計測が成立し、各試験の整合性検査を通ったことを示します。流率、波の速度、黄での通過台数には合否範囲を設定していません。斜め合流の回帰条件では、車体の重なり、制動限界超過、移動制限の発動を許容しません。実測データとの校正には同じ測定位置、需要、現示、車種、時間窓が必要です。短い観測窓から換算した台/時は、需要や上流で制限されることがあります。
 
-A pass means that the measurements and their consistency checks completed. No acceptance bands are set for flow, wave speeds, body overlaps, braking or yellow crossings. Match detector locations, demand, phases, vehicle types and windows before field calibration. Hourly rates extrapolated from brief windows may be constrained by demand or by upstream flow.
+A pass means that the measurements and their consistency checks completed. No acceptance bands are set for flow, wave speeds or yellow crossings. The oblique merge regression requires zero body overlaps, braking-limit exceedances and clipped motion ticks. Match detector locations, demand, phases, vehicle types and windows before field calibration. Hourly rates extrapolated from brief windows may be constrained by demand or by upstream flow.
 
 ## 流入と信号放流 / Admission and discharge
 
@@ -44,6 +44,6 @@ A pass means that the measurements and their consistency checks completed. No ac
 
 The benchmark varies relative release times at a T-junction, with separate exits as a control and a 16-vehicle stream. It reports centre entry, discharge and headways in ms. Stream flow in vehicles/hour spans the first to last departure. It counts vehicles exceeding their braking limit, overlapping body pairs and clipped motion ticks separately. All virtual leaders matching a binding distance are reported together, or unmatched if none match. Only the test driver records these observations.
 
-追加の斜め合流条件（aligned）は8秒時点で2台を単路上に置き、以降は位置・速度に介入しません。出口が同じ場合の事前減速、制動限界と重なり、別車線の場合に不要な減速予告がないことを検査します。
+合流試験は `short` にも登録し、PRごとに実行します。斜め合流条件（aligned）は8秒時点で2台を単路上に置き、以降は位置・速度に介入しません。出口が同じ場合の事前減速、制動限界と重なり、別車線の場合に不要な減速予告がないことを検査します。
 
-The oblique merge case (aligned) sets the two approaching vehicles once at 8 s. The solver then runs freely. It checks for advance braking at a shared exit, clipping, braking limits and overlap, and rejects a merge cue on separate exits.
+The merge benchmark also runs in the `short` suite on each pull request. The oblique merge case (aligned) sets the two approaching vehicles once at 8 s. The solver then runs freely. It checks for advance braking at a shared exit, clipping, braking limits and overlap, and rejects a merge cue on separate exits.

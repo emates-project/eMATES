@@ -681,6 +681,9 @@ if(BUILD_MATES_CALC)
     add_traffic_benchmark(right-turn advmates-calc)
     add_traffic_benchmark(interaction traffic-integrity-driver)
     add_traffic_benchmark(merge traffic-integrity-driver)
+    # 斜め合流の回帰条件はPRでも検査する。
+    # The oblique merge also checks a regression on pull requests.
+    set_property(TEST merge-benchmark APPEND PROPERTY LABELS short)
     add_traffic_benchmark(yellow traffic-integrity-driver)
 
     add_test(NAME lane-horizon
