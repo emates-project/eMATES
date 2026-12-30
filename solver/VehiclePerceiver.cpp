@@ -1150,6 +1150,33 @@ Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
     return area;
 }
 
+// 交錯車が最大制動しても後端が先に抜けるときだけ停止線へ近づく。
+// Approach the line only if even a braking vehicle will clear first.
+// Distances [m], speeds [m/ms], acceleration [m/ms²], time [ms].
+bool canPrepareStart(const Vehicle* car, const ObjectInLane* other,
+                     double room, double remaining)
+{
+    const auto* crossing = dynamic_cast<const Vehicle*>(other);
+    if (!crossing || remaining > crossing->bodyLength()) return false;
+    const double v = car->velocity(), u = crossing->velocity();
+    const double a = car->body()->maxAcceleration();
+    const double b = -car->body()->maxDeceleration();
+    const double brake = -crossing->body()->maxDeceleration();
+    if (u <= 0 || a <= 0 || b <= 0 || brake <= 0) return false;
+
+    // 速度更新後に移動する。加速中も停止線手前で停止可能な刻みだけ使う。
+    // Find the last full tick for which even maximum acceleration leaves
+    // enough braking room: v*t + a*t*(t+dt)/2 + (v+a*t)^2/(2*b) <= room.
+    const double dt = AppMates::getTimeManager().unit();
+    const double slack = room - v * v / (2 * b);
+    if (slack <= 0) return false;
+    const double k = 1 + a / b;
+    const double p = k * v + a * dt / 2;
+    const double horizon = 2 * slack / (p + sqrt(p * p + 2 * k * a * slack));
+    const double t = floor(min(horizon, u / brake) / dt) * dt;
+    return t * (u - brake * (t + dt) / 2) >= remaining;
+}
+
 // 予定経路と通行規制・信号のすべてが合う場合に限り先読みする。
 // Only project a permitted movement along the actual route.
 bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
@@ -1310,7 +1337,15 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
             ? 100000. : remaining / other->velocity();
         if (arrival >= clearance) return false;
 
-        if (area.end >= 0) _scene->limitMotion(room);
+        if (area.end >= 0)
+        {
+            // 発進準備中も後端が実際に抜けるまで停止線は越えない。
+            // Keep the stop-line bound until the rear actually clears.
+            _scene->limitMotion(room);
+            if (distance < clearanceRange
+                && canPrepareStart(_vehicle, other, room, remaining))
+                return false;
+        }
         _scene->addLeader(new VirtualLeader(
             room, 0, VirtualLeader::VEHICLE_CLINT, "Vehicle ID:" + other->id()));
         return true;
