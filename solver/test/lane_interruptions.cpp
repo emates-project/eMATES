@@ -149,6 +149,19 @@ namespace
         other.setMotion(.01, .01);
         check.expect(lc->isGapAcceptable(12., &subject, &other), "stronger rear brake");
 
+        // 先行車が離れつつあると、予測車間がほぼ0でも加速度条件を満たす。
+        // A receding leader can make the predicted gap nearly zero. At 10 m/s
+        // and 4 m/s², one 100 ms braking step still needs 0.96 m of travel.
+        other.setMotion(.0167, .02);
+        check.expect(!subject.judge(other, .2, 1.), "front gap below one braking step");
+        check.expect(!subject.judge(other, .959, 1.), "short braking step");
+        check.expect(subject.judge(other, .961, 1.), "sufficient braking step");
+        other.setMotion(.01, .01);
+        subject.setMotion(.0167, .02);
+        check.expect(!lc->isGapAcceptable(.2, &subject, &other), "rear gap below one braking step");
+        check.expect(lc->isGapAcceptable(.961, &subject, &other), "receding front at rear");
+        subject.setMotion(.01, .01);
+
         other.setMotion(.03, .03);
         check.expect(!lc->isGapAcceptable(100., &other, &subject), "negative desired gap");
         other.setMotion(0., .01);
