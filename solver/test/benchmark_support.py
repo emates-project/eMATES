@@ -6,7 +6,7 @@ import os
 import subprocess
 
 
-def simulate(exe, directory, until_ms, seed=1, *, trace=False, counters=False, extra=()):
+def simulate(exe, directory, until_ms, seed=1, *, trace=False, counters=False, extra=(), approach=False):
     """Run a single-threaded, fixed-demand case in its own input/output directory."""
     args = [str(exe.resolve()), "-d", directory.resolve().as_posix() + "/",
             "-r", str(seed), "-c", "1", "-t", str(until_ms), "-s", "-L",
@@ -15,8 +15,10 @@ def simulate(exe, directory, until_ms, seed=1, *, trace=False, counters=False, e
     if counters:
         args.append("--output-monitor-d")
     env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
-    for key in ("BRAKE", "MERGE", "HOLD", "OBSERVE"):
+    for key in ("BRAKE", "MERGE", "HOLD", "OBSERVE", "APPROACH", "YELLOW_PAIR"):
         env.pop("EMATES_TEST_" + key, None)
+    if approach:
+        env["EMATES_TEST_APPROACH"] = "1"
     if trace:
         env["EMATES_TEST_OBSERVE"] = "1"
     result = subprocess.run(args, cwd=directory, env=env, stdout=subprocess.PIPE,

@@ -288,6 +288,7 @@ protected:
     // 別の進入路と共有する出口の占有を行動前に判定する。
     // Resolve a shared exit using the pre-action state of both approaches.
     bool _yieldAtMerge(const Vehicle* other) const;
+    void _previewMerge(const Intersection* node);
 
     ///@}
 

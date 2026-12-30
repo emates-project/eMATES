@@ -43,3 +43,7 @@ A pass means that the measurements and their consistency checks completed. No ac
 [merge-benchmark](../solver/test/merge_benchmark.py) は、T字路に2方向から入る車両の発生時刻を前後させ、出口を分けた対照と16台の連続流も測ります。車両中心の交差点進入・流出時刻と流出間隔は ms、連続流の最初から最後までの流率は台/時です。各車の制動限界超過、矩形車体が重なった車両ペア、移動制限が働いた刻みを区別します。制限と距離が一致する仮想先行車を全て記録し、一致しない場合は unmatched とします。記録は試験ドライバーに限定します。
 
 The benchmark varies relative release times at a T-junction, with separate exits as a control and a 16-vehicle stream. It reports centre entry, discharge and headways in ms. Stream flow in vehicles/hour spans the first to last departure. It counts vehicles exceeding their braking limit, overlapping body pairs and clipped motion ticks separately. All virtual leaders matching a binding distance are reported together, or unmatched if none match. Only the test driver records these observations.
+
+追加の斜め合流条件（aligned）は8秒時点で2台を単路上に置き、以降は位置・速度に介入しません。出口が同じ場合の事前減速、制動限界と重なり、別車線の場合に不要な減速予告がないことを検査します。
+
+The oblique merge case (aligned) sets the two approaching vehicles once at 8 s. The solver then runs freely. It checks for advance braking at a shared exit, clipping, braking limits and overlap, and rejects a merge cue on separate exits.

@@ -79,12 +79,15 @@ def measure(p, n):
                 overlap_pairs=len(contacts), peak_decel_mps2=peak)
 
 
-def run(driver, delay, separate=False, count=1):
+def run(driver, delay, separate=False, count=1, *, approach=False):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
         prepare(p, delay, separate=separate, count=count)
-        benchmark.simulate(driver, p, END + STEP, trace=True)
-        return dict(delay_ms=delay, separate=separate, **measure(p, count * 2))
+        if approach:
+            (p / "mapPosition.txt").write_text(
+                "0,-120,0,0\n1,0,0,0\n2,120,0,0\n3,-50,108,0\n")
+        benchmark.simulate(driver, p, END + STEP, trace=True, approach=approach)
+        return dict(delay_ms=delay, separate=separate, aligned=approach, **measure(p, count * 2))
 
 
 def main():
@@ -94,7 +97,13 @@ def main():
     args = parser.parse_args()
     cases = [run(args.driver, d) for d in (-3000, -1500, -500, 0, 500, 1500, 3000)]
     cases += [run(args.driver, 0, separate=True), run(args.driver, 0, count=8)]
-    benchmark.report(cases, args.output)
+    aligned = run(args.driver, 0, approach=True)
+    if (not aligned["preview_vehicles"] or aligned["braking_vehicles"]
+            or aligned["overlap_pairs"] or aligned["clipped_ticks"]):
+        raise AssertionError(aligned)
+    if cases[-2]["preview_vehicles"]:
+        raise AssertionError("prediction across separate exit lanes")
+    benchmark.report(cases + [aligned], args.output)
 
 
 if __name__ == "__main__":
