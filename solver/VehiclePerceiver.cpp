@@ -130,7 +130,7 @@ namespace
         // Project only turn-induced braking. Use nominal headway because
         // lane-change headways can be updated concurrently on other cars.
         const double target = max(0., turnSpeed(turn));
-        const double headway = MAX_DESIRED_HEADWAY * 1000.; // ms
+        const double headway = car->scene()->normalHeadway(); // ms
         while (remaining && speed > target && room >= target * remaining)
         {
             const double gap = turnGap(car, room + car->bodyLength() / 2);
@@ -944,6 +944,33 @@ bool VehiclePerceiver::_shouldStopBySignal(
             const bool immediate = _location->section() && lookupTo == nextInter;
             double room = distanceToSignal - _body->bodyLength() / 2;
             auto permission = lookupTo->permission(fromDir, rd, _vehicle);
+            // 実際の赤で停止した車線先頭だけに、青再発進の反応遅れを適用。
+            // Observe the actual red before yellow or arrow-end anticipation.
+            if (immediate && _scene->startDelay())
+            {
+                const auto* previous = _stoppedSignal;
+                _stoppedSignal = nullptr;
+                if (_behavior->velocity() == 0 && _location->tripLength() > 0
+                    && !pastStopLine(room) && room <= _body->bodyLength()
+                    && approach->isHeadAgent(_vehicle, _location->lane()))
+                {
+                    const auto color = signal->mainColor(fromDir);
+                    const auto now = AppMates::getTimeManager().time();
+                    if (color == SignalColor::MainState::RED
+                        && permission == Signal::Permission::PROHIBITION)
+                    {
+                        _stoppedSignal = signal;
+                        _lastRed = now;
+                    }
+                    else if (previous == signal && color == SignalColor::MainState::BLUE
+                             && permission == Signal::Permission::PERMISSION
+                             && now - _lastRed <= _scene->startDelay())
+                    {
+                        _stoppedSignal = signal;
+                        _scene->holdStart();
+                    }
+                }
+            }
             if (permission == Signal::Permission::PERMISSION)
             {
                 const auto color = signal->mainColor(fromDir);

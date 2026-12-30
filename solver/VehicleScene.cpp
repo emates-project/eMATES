@@ -8,7 +8,13 @@
 #include "VehicleScene.hpp"
 #include "VirtualLeader.hpp"
 #include "Vehicle.hpp"
+#include "AppMates.hpp"
+#include "GVManager.hpp"
+#include "RandomSeedManager.hpp"
+#include "TimeManager.hpp"
+#include <cmath>
 #include <iostream>
+#include <random>
 
 using namespace std;
 
@@ -23,7 +29,34 @@ VehicleScene::VehicleScene()
     _adjFollower          = nullptr;
     _interruptingLeader   = nullptr;
     _interruptingFollower = nullptr;
-    _desiredHeadway       = MAX_DESIRED_HEADWAY * 1000;
+    _normalHeadway        = MAX_DESIRED_HEADWAY * 1000;
+    _desiredHeadway       = _normalHeadway;
+}
+
+//======================================================================
+void VehicleScene::initDriver(unsigned int seed)
+{
+    // 特性別の局所乱数を使い、車両の乱数列やシード割当てを進めない。
+    // Independent streams per trait. Leave vehicle RNG and seed allocation untouched.
+    const auto draw = [seed](unsigned int tag) {
+        seed_seq keys{AppMates::getRandomSeedManager().globalSeed(), seed, tag};
+        minstd_rand engine(keys);
+        return generate_canonical<double, 32>(engine);
+    };
+    const auto& gv = AppMates::getGVManager();
+    const double width = gv.getNumeric("DRIVER_HEADWAY_SPREAD_S");
+    if (width > 0)
+    {
+        _normalHeadway = (MAX_DESIRED_HEADWAY + (2 * draw(0x48454144u) - 1) * width) * 1000;
+        _desiredHeadway = _normalHeadway;
+    }
+
+    // 設定上限を超えない整数刻みから一様に選ぶ。
+    // Sample whole ticks uniformly, including zero and rounding the cap down.
+    const auto dt = AppMates::getTimeManager().unit();
+    const double ticks = floor(gv.getNumeric("DRIVER_START_DELAY_MAX_S") * 1000 / dt);
+    if (ticks > 0)
+        _startDelay = static_cast<ulint>(draw(0x53544152u) * (ticks + 1)) * dt;
 }
 
 //======================================================================
@@ -33,6 +66,7 @@ void VehicleScene::clear()
     // A target projection expires with its gap observations.
     _desiredLaneTo = nullptr;
     _desiredDistanceTo = 0;
+    _holdStart = false;
     _frontClearance = std::numeric_limits<double>::max();
     for (auto itr : _leaders)
     {

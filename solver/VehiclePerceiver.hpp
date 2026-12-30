@@ -315,6 +315,8 @@ private:
     ulint _continuationTime = 0;
     const Signal* _yellowSignal = nullptr;
     bool _yellowStop = false;
+    const Signal* _stoppedSignal = nullptr;
+    ulint _lastRed = 0; // [ms]
 
     //==================================================================
     /**

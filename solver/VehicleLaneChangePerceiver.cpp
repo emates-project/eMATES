@@ -286,8 +286,9 @@ void VehicleLaneChangePerceiver::_searchInterruptingLeader()
 //======================================================================
 void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
 {
+    const double normal = _scene->normalHeadway();
     double headway = _scene->desiredHeadway();
-    headway += (MAX_DESIRED_HEADWAY * 1000 - headway)
+    headway += (normal - headway)
         * static_cast<double>(AppMates::getTimeManager().unit())
         / (DESIRED_HEADWAY_RELAXATION * 1000);
 
@@ -300,7 +301,7 @@ void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
         headway = min(
             headway,
             util * (MIN_DESIRED_HEADWAY * 1000)
-                + (1 - util) * (MAX_DESIRED_HEADWAY * 1000));
+                + (1 - util) * normal);
     }
 
     // 車線変更する車両の処理
@@ -311,7 +312,7 @@ void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
         headway     = min(
             headway,
             util * (MIN_DESIRED_HEADWAY * 1000)
-                + (1 - util) * (MAX_DESIRED_HEADWAY * 1000));
+                + (1 - util) * normal);
     }
 
     _scene->setDesiredHeadway(headway);

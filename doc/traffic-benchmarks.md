@@ -22,6 +22,9 @@ A pass means that the measurements and their consistency checks completed. No ac
 - 速度0.1 m/s未満を停止とし、青直前まで続く停止の開始と青後の再発進で車体中心位置を時刻に対して回帰します。観測は100 ms刻みで、負の速度は上流方向です。
 - Fit centre position against time at the beginning of the last continuous stop before green and again at restart. Sample every 100 ms. Speeds below 0.1 m/s count as stopped. Negative wave speed points upstream.
 
+- 別途 `ctest -R '^driver-headway$' --output-on-failure` で、[2車線各8台の赤待ち車列](../solver/test/headway_variation.py)の発進時刻と停止線通過時刻を調べます。同じ刻みでの2車線同時通過、個別の発進反応、車体重なりを検査します。結果 JSON は生成しません。
+- Run `ctest -R '^driver-headway$' --output-on-failure` separately to compare start and passage times for [two queues of eight vehicles each](../solver/test/headway_variation.py). This checks simultaneous crossings within a tick, individual reaction delays and body overlap. It writes no JSON.
+
 ## 合分流と経路選択 / Merge, diverge and route choice
 
 - [network-benchmark](../solver/test/network_benchmark.py) は無信号合流と1 km下流の信号分岐の各10 m下流で数えます。合流は60秒以上180秒未満、分岐は青開始10秒後の190秒以上250秒未満です。従道路の初回通過と分担率、分岐の方向別台数と実退出先を確認します。

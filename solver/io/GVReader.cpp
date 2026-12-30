@@ -9,6 +9,7 @@
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../VehicleEVActor.hpp"
+#include "../VehicleLaneChangePerceiver.hpp"
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <algorithm>
@@ -208,6 +209,12 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
+        if (key == "DRIVER_HEADWAY_SPREAD_S"
+            && (number < 0 || number > MAX_DESIRED_HEADWAY - MIN_DESIRED_HEADWAY))
+            invalid("a headway half-width in [0,0.7] seconds");
+        if (key == "DRIVER_START_DELAY_MAX_S"
+            && (number < 0 || number > numeric_limits<ulint>::max() / 1000.))
+            invalid("a nonnegative start delay in seconds representable in milliseconds");
         if (key == "YELLOW_LOGIT_BETA" && number < 0)
             invalid("a nonnegative yellow logit coefficient in 1/m");
         if (key == "YELLOW_REACTION_TIME" && number < 0)

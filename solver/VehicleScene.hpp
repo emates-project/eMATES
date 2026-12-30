@@ -7,6 +7,7 @@
  */
 #ifndef __VEHICLE_SCENE_HPP__
 #define __VEHICLE_SCENE_HPP__
+#include "Config.hpp"
 #include "VirtualLeader.hpp"
 #include <iostream>
 #include <limits>
@@ -48,6 +49,7 @@ public:
      * @~english  Clear the recognized result of the previous step
      */
     void clear();
+    void initDriver(unsigned int seed);
 
     /**
      * @~japanese 仮想先行車 @p leader を追加する
@@ -134,6 +136,11 @@ private:
      * @~english  Desired headway [ms]
      */
     double _desiredHeadway;
+    // 通常値は割込み時にも変えず、反応遅れも車両生成時に決める。
+    // Keep the nominal target across cut-ins and draw reaction delay once.
+    double _normalHeadway; // [ms]
+    ulint _startDelay = 0; // [ms]
+    bool _holdStart = false;
 
     /**
      * @~japanese 変更希望車線
@@ -245,6 +252,11 @@ public:
     {
         return _leaders;
     }
+
+    double normalHeadway() const { return _normalHeadway; }
+    ulint startDelay() const { return _startDelay; }
+    bool holdsStart() const { return _holdStart; }
+    void holdStart() { _holdStart = true; }
 
     double desiredHeadway() const
     {
