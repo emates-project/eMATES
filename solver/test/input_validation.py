@@ -101,6 +101,8 @@ class BatchInputTest(unittest.TestCase):
                     "YELLOW_LOGIT_BETA=-0.1", "FLAG_YELLOW_LOGIT=maybe",
                     "YELLOW_REACTION_TIME=-1", "YELLOW_NORMAL_DECELERATION=0",
                     "YELLOW_NORMAL_DECELERATION=-2",
+                    "DRIVER_HEADWAY_SPREAD_S=-0.1", "DRIVER_HEADWAY_SPREAD_S=0.7001",
+                    "DRIVER_START_DELAY_MAX_S=-0.01", "DRIVER_START_DELAY_MAX_S=1e9",
                     "VIS_VIEW_SIZE=large", "NUM_THREAD=1.5", "MAX_TIME=-1", "MAX_TIME=1s",
                     "MAX_TIME=18446744073709551616"):
             with self.subTest(bad=bad):

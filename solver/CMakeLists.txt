@@ -663,6 +663,10 @@ if(BUILD_MATES_CALC)
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/junction_entry.py"
               $<TARGET_FILE:traffic-integrity-driver>)
     set_tests_properties(junction-entry PROPERTIES LABELS "short;traffic" TIMEOUT 180)
+    add_test(NAME driver-headway
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/headway_variation.py"
+              $<TARGET_FILE:traffic-integrity-driver>)
+    set_tests_properties(driver-headway PROPERTIES LABELS "short;traffic" TIMEOUT 180)
     add_test(NAME turn-discharge
       COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/turn_discharge.py"
               $<TARGET_FILE:traffic-integrity-driver>)

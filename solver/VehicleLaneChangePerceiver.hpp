@@ -187,8 +187,8 @@ constexpr double ANTICIPATION_TIME = 67;
 constexpr double VELOCITY_GAIN = 19.444444;
 
 /**
- * @~japanese 希望ヘッドウェイの最大値 [s]
- * @~english  Maximum desired headway [s]
+ * @~japanese 通常時の希望ヘッドウェイの基準値 [s]
+ * @~english  Nominal desired headway [s]
  */
 constexpr double MAX_DESIRED_HEADWAY = 1.4;
 

@@ -316,6 +316,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 |---|---|---|---|---|
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転向時の許容時間差 [s]。低速右折発進時は対向直進車と同じ交錯点で比較 | Accepted gap when turning [s]. Slow right-turn restarts compare arrivals at a common conflict point with oncoming through traffic |
+| `DRIVER_HEADWAY_SPREAD_S` | Numeric | `0.0` | 通常の希望車頭時間 1.4 s からの一様分布の半幅 [s]（0〜0.7） | Uniform half-width around the nominal desired headway of 1.4 s [s], 0 to 0.7 |
+| `DRIVER_START_DELAY_MAX_S` | Numeric | `0.0` | 赤で停止した先頭車の青再発進遅れの上限 [s]（0以上、整数刻みに切り下げ） | Maximum green-start delay of a lane leader stopped at red [s], nonnegative, rounded down to whole ticks |
 | `FLAG_YELLOW_LOGIT` | Flag | `false` | 黄信号で停止・通過を確率選択 | Enable a binary stop/go logit on yellow |
 | `FLAG_YELLOW_CLEARANCE` | Flag | `false` | 追従時の黄の再評価と停止不能な直進車の全赤時の退出判定 | Recheck following on yellow and allow bounded clearance into all-red |
 | `YELLOW_LOGIT_BETA` | Numeric | `0.25` | 停止判断距離との差に対する感度 [1/m]（0以上） | Sensitivity to distance from the stopping threshold [1/m], nonnegative |

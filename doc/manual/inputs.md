@@ -150,6 +150,22 @@ A prohibiting indication does not stop a vehicle whose front has already crossed
 
 At signals, a vehicle whose front crossed before the phase change can still occupy a conflicting path. Entry can resume once its rear clears the conflict area computed from both widths and the crossing angle. Tracking extends into the first successor lane actually taken by its centre. Shared merge and divergence endpoints are excluded from this extra check.
 
+## 車両ごとの追従と発進 / Driver headway and start delay
+
+`init.txt` で個別に有効化できます。ともに既定値は0です。各特性は車両生成時に別々の乱数列で一度だけ決まり、既存の車両乱数列は進みません。同じシードと生成順で再現できます。以下の値は感度分析用です。
+
+Enable each setting independently in `init.txt`. Both default to zero. Each trait is drawn once per vehicle on a separate stream, leaving existing vehicle random streams untouched. Use the same seed and creation order to reproduce the draws. The following values are examples for sensitivity analysis.
+
+```ini
+DRIVER_HEADWAY_SPREAD_S=0.14
+DRIVER_START_DELAY_MAX_S=0.3
+```
+
+- 通常の希望車頭時間は 1.4 s を中心とする一様分布です。半幅 0.14 s なら 1.26〜1.54 s です。実車と仮想先行車への追従に使い、割込みによる一時的な短縮後は各車の通常値に戻します。<br>
+  Nominal desired headway is uniform around 1.4 s. A half-width of 0.14 s gives 1.26 to 1.54 s. This target applies to real and virtual leaders. After a cut-in, the temporarily reduced headway relaxes to the driver's own target.
+- 走行後に赤で停止線手前に停止した車線先頭車だけが、青で進行可能になったときに発進を遅らせます。遅れは0から設定上限以下の整数刻みまで一様です。100 ms 刻みなら上限 0.3 s で 0、100、200、300 ms の4通り、0.1 s 未満の上限では遅れはありません。後続車に同じ遅れを重ねません。<br>
+  Only a lane leader that has travelled and stopped near the line at red delays its restart on a permitted green. The delay is uniform over whole ticks from zero through the largest tick count within the cap. With 100 ms ticks, a 0.3 s cap gives 0, 100, 200 or 300 ms. Caps below 0.1 s give no delay. Followers receive no additional start delay.
+
 ## 交通需要とOD / Demand and OD selection
 
 | 設定キー / Key | 既定 / Default | 入力順・用途 / Fields and purpose |

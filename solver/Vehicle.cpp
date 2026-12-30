@@ -48,6 +48,7 @@ using namespace amu::math;
 Vehicle::Vehicle() : _id()
 {
     _rng.reset();
+    _scene.initDriver(_rng.seed());
     _routingParams[toUnderlying(RoutingParamIndex::CS_WAIT_TIME)] = DEFAULT_CS_WAIT_TIME_WEIGHT;
 
     _body->setVehicle(this);

@@ -61,7 +61,9 @@ void VehicleDeterminer::_determineAcceleration()
     // Flee flow (Not consider conditions ahead)
     double aMax = _body->maxAcceleration()
         * (1 - (_vehicle->velocity() / _scene->vMax()));
-    accelCandidates.push_back(aMax);
+    // 発進だけを遅らせ、制動候補と物理上限は維持する。
+    // Hold positive acceleration only. Keep braking and physical limits.
+    accelCandidates.push_back(_scene->holdsStart() ? min(0., aMax) : aMax);
 
     // 前方の状況に応じた最適な加速度の算出
     // Calculate optimal acceleration according to conditions ahead

@@ -91,10 +91,10 @@ namespace
             _lcActor.act();
         }
 
-        void observe()
+        void observe(bool reset = true)
         {
             _scene.clear();
-            _scene.setDesiredHeadway(1400);
+            if (reset) _scene.setDesiredHeadway(1400);
             _lcPerceiver.perceive();
         }
     };
@@ -176,6 +176,32 @@ int main()
     LaneInSection lane("00000101", &from, &to,
                        new AmuLineSegment(from.point(), to.point()), &road);
     checkGapPolicy(check, road, lane);
+    // 割り込み後に本人の希望値へ戻る。既存の乱数列を進めない。
+    // Recover the driver's own target after a cut-in. Keep existing RNG streams.
+    app.getGVManager().resetNumeric("DRIVER_HEADWAY_SPREAD_S", .14);
+    app.getGVManager().resetNumeric("DRIVER_START_DELAY_MAX_S", .3);
+    {
+        Connector x(20, AmuPoint(0, 3, 0)), y(21, AmuPoint(200, 3, 0));
+        LaneInSection side("00002021", &x, &y, new AmuLineSegment(x.point(), y.point()), &road);
+        Car car("000021", road, lane, 100), front("000022", road, side, 110);
+        const double normal = car.scene()->desiredHeadway();
+        check.expect(normal >= 1260. && normal <= 1540.
+                     && normal != front.scene()->desiredHeadway(), "distinct fixed headways");
+        check.expect(car.randomNumberGenerator()->numCalled() == 0
+                     && front.randomNumberGenerator()->seed() == car.randomNumberGenerator()->seed() + 1,
+                     "no new seed or vehicle draw");
+        front.request(lane, 110, .5);
+        road.addWatchedVehicle(&front);
+        car.observe(false);
+        const double reduced = (normal + 700.) / 2;
+        check.near(car.scene()->desiredHeadway(), reduced, "individual cut-in headway");
+        road.eraseWatchedVehicle(&front);
+        car.observe(false);
+        check.near(car.scene()->desiredHeadway(), reduced + (normal - reduced) * .005,
+                   "relax to individual headway");
+    }
+    app.getGVManager().resetNumeric("DRIVER_HEADWAY_SPREAD_S", 0.);
+    app.getGVManager().resetNumeric("DRIVER_START_DELAY_MAX_S", 0.);
     Car subject("000000", road, lane, 100);
     for (double shift : {0., 20.})
     {
