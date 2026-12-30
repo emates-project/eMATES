@@ -7,6 +7,7 @@
  */
 #ifndef __VEHICLE_PERCEIVER_H__
 #define __VEHICLE_PERCEIVER_H__
+#include "Config.hpp"
 #include <vector>
 
 class Intersection;
@@ -309,6 +310,9 @@ protected:
 private:
     void _observeYellow();
     bool _yellowLogit;
+    bool _yellowClearance;
+    const Lane* _committedLane = nullptr;
+    ulint _continuationTime = 0;
     const Signal* _yellowSignal = nullptr;
     bool _yellowStop = false;
 

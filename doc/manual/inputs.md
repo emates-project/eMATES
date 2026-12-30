@@ -134,6 +134,10 @@ Compare the front bumper distance [m] with `vτ + v²/(2b)` at speed `v` [m/s]. 
 
 With `FLAG_YELLOW_LOGIT=true`, when both actions are feasible, the probability of proceeding is `1 / (1 + exp(β (d - d_stop)))` for front distance `d` and decision distance `d_stop`. At long range the driver reassesses the deterministic rule each step. The decision is fixed inside the ordinary perception horizon (50 m from vehicle centre to stop line, or braking distance plus margins if greater), with at most one draw per continuous yellow on the approach. Oncoming traffic sees the same decision. Losing the opportunity to cross can override a go decision. Arrow restrictions, conflicts and red-entry protection still apply.
 
+`FLAG_YELLOW_CLEARANCE=true` は黄の最終刻みに依存する追従車に、停止できる間に制動する余裕を取ります。黄で既に停止できず通過を選んだ直進車に限り、直後の全赤の最初の刻みで前端が停止線を越える場合があります。進路が空いた単一の交差点内レーンで、最大制動を見込んでもその刻みに前端が越線し、現在の全赤が終わる前に後端が流出できることを条件とします。矢印・歩行者進行中は適用しません。既定は無効です。評価時には前端の赤越線と交錯域の退出を区別してください。
+
+With `FLAG_YELLOW_CLEARANCE=true`, a following vehicle can brake while stopping remains feasible if crossing depends on the final step of yellow. A through vehicle already committed on yellow inside its stopping distance may cross the line on the first all-red step. This requires one clear connector and an empty exit, front entry in that step and rear clearance before the current all-red split ends even under maximum braking. No arrow or pedestrian release is allowed. The option defaults to off. Report red front crossings separately from conflict clearance.
+
 `YELLOW_LOGIT_BETA` は感度 [1/m] です。0なら両方可能な場合は等確率で、大きいほど判断距離付近のばらつきが小さくなります。既定の 0.25 は未校正で、判断距離に対する −5、0、+5 m での通過確率は約78、50、22%です。判断確定時点に対応する速度・距離と停止／通過の観測値で校正してください。
 
 `YELLOW_LOGIT_BETA` [1/m] controls sensitivity. Zero gives equal odds when both options are feasible. Higher values reduce dispersion around the threshold. The uncalibrated default of 0.25 gives about 78%, 50% and 22% at offsets of −5, 0 and +5 m. Calibrate against observed speed, distance and stop/go choices at the time of commitment.
