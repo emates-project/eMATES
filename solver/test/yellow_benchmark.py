@@ -13,7 +13,7 @@ N = 24
 APPROACH = "000000000001"
 
 
-def prepare(root, duration, logit):
+def prepare(root, duration, logit, settings=()):
     def write(name, *lines):
         (root / name).write_text("\n".join(lines) + "\n", encoding="ascii")
 
@@ -21,7 +21,7 @@ def prepare(root, duration, logit):
     write("mapPosition.txt", "0,-700,0,0", "1,0,0,0", "2,250,0,0", "3,0,-200,0", "4,0,200,0")
     write("init.txt", "NUM_THREAD=1", "RUN_INFO_INTERVAL_MS=1000000",
           "SPEED_LIMIT_SECTION=80", "SPEED_LIMIT_INTERSECTION=80",
-          "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true", f"FLAG_YELLOW_LOGIT={str(logit).lower()}")
+          "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true", f"FLAG_YELLOW_LOGIT={str(logit).lower()}", *settings)
     write("fixedGenerateTable.txt", *(f"{1000+2800*i},0,2,2-1,0" for i in range(N)))
     (root / "signals").mkdir()
     write("signals/000001.msf",
@@ -62,18 +62,31 @@ def main():
     parser.add_argument("driver", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--seeds", nargs="+", type=int, default=[1])
+    parser.add_argument("--reaction-time", type=float, help="yellow decision time [s]")
+    parser.add_argument("--headway-spread", type=float, help="headway half-width [s]")
+    parser.add_argument("--start-delay", type=float, help="maximum green restart delay [s]")
+    parser.add_argument("--clearance", action="store_true", help="enable yellow clearance checks")
     args = parser.parse_args()
+    values = (("YELLOW_REACTION_TIME", args.reaction_time),
+              ("DRIVER_HEADWAY_SPREAD_S", args.headway_spread),
+              ("DRIVER_START_DELAY_MAX_S", args.start_delay))
+    settings = [f"{name}={value}" for name, value in values if value is not None]
+    if args.clearance:
+        settings.append("FLAG_YELLOW_CLEARANCE=true")
     cases = []
     for logit in (False, True):
         for duration in (2400, 10000):
             for seed in args.seeds:
                 with tempfile.TemporaryDirectory() as tmp:
                     root = Path(tmp)
-                    prepare(root, duration, logit)
+                    prepare(root, duration, logit, settings)
                     simulate(args.driver, root, 160000, seed, trace=True)
                     cases.append(dict(logit=logit, yellow_ms=duration, seed=seed,
                                       **measure(root, duration)))
-    report(dict(yellow_start_ms=ONSET, demand=N, cases=cases), args.output)
+    data = dict(yellow_start_ms=ONSET, demand=N, cases=cases)
+    if settings:
+        data["settings"] = settings
+    report(data, args.output)
 
 
 if __name__ == "__main__":

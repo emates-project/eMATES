@@ -158,6 +158,17 @@ class DriverHeadway(unittest.TestCase):
                     self.assertEqual(first, start[delay])
                     print("width, delay, green, yellow, next green:", width, delay, *counts)
 
+    def test_yellow_reaction_and_green_restart(self):
+        # 黄の判断距離を変えても、先頭の発進反応と青中の通過を変えない。
+        # A change of yellow decision distance must not retime the preceding green.
+        cfg = ("FLAG_YELLOW_LOGIT=true", "FLAG_YELLOW_CLEARANCE=true")
+        runs = [replay(DRIVER, .14, .3, seed=132, pulse=True,
+                       settings=cfg + (f"YELLOW_REACTION_TIME={value}",)) for value in (1., 1.1)]
+        self.assertEqual(runs[0].starts, runs[1].starts)
+        self.assertEqual(discharge(runs[0])[0], discharge(runs[1])[0])
+        for run in runs:
+            self.assertGreater(discharge(run)[1], 0)
+
     def test_free_flow(self):
         self.assertTrue(replay(DRIVER, solo=True) == replay(DRIVER, .14, .30, solo=True))
 
