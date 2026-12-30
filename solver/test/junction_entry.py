@@ -511,6 +511,63 @@ class JunctionEntry(unittest.TestCase):
             outcomes.update(decisions)
         self.assertEqual(outcomes, {False, True})
 
+    def test_storage_clears_before_arrival(self):
+        # 先行車が減速を始めても、停止線に達する前に確実に空く。
+        # Even at maximum braking the leader frees the exit before arrival.
+        paths = simulate([(0, GREEN, GREEN)], turn=False, span=600, speed=80,
+                         storage=(90, 1800, 60000))
+        follower = {int(r["ms"]): r for r in paths[STRAIGHT_IN]}
+        checked = 0
+        for lead in paths["lead"]:
+            if lead["road"] != "000000000005":
+                continue
+            t = int(lead["ms"])
+            before = follower[t]
+            room = float(lead["x"]) - float(lead["length"]) / 2
+            required = float(before["length"]) + 2
+            if room >= required:
+                break
+            self.assertEqual(before["road"], STRAIGHT_IN)
+            self.assertLess(float(lead["accel"]), 0)
+            # At the known acceleration bounds, compare one full second.
+            self.assertLess(float(before["speed"]) + 3 * .55, clearance(before))
+            self.assertGreater(room + float(lead["speed"]) - 5 * .55, required)
+            # No stop-line braking pulse. The downstream red still applies.
+            self.assertGreaterEqual(float(follower[t+100]["accel"]), 0)
+            checked += 1
+        self.assertGreater(checked, 1)
+        for trace in paths.values():
+            stopped = next(r for r in trace if int(r["ms"]) == 59000)
+            self.assertEqual(stopped["road"], "000000000005")
+            self.assertEqual(float(stopped["speed"]), 0)
+            self.assertGreaterEqual(clearance(stopped), 0)
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_storage_occupied(self):
+        # 低速で減速する車・停止車で実際に空きが不足する場合は待機を維持する。
+        # The short exit is full. Approach a crawling or already stopped car.
+        release = 65000
+        for interval in (3000, 15000):
+            with self.subTest(interval=interval):
+                paths = simulate([(0, GREEN, GREEN)], turn=False, span=300, speed=30,
+                                 storage=(20, interval, release))
+                lead = {int(r["ms"]): r for r in paths["lead"]}
+                trace = paths[STRAIGHT_IN]
+                arriving = next(r for r in trace if clearance(r) < 8)
+                tail = lead[int(arriving["ms"])]
+                self.assertEqual(tail["road"], "000000000005")
+                if interval == 3000:
+                    self.assertGreater(float(tail["speed"]), 0)
+                    self.assertLess(float(tail["accel"]), 0)
+                else:
+                    self.assertEqual(float(tail["speed"]), 0)
+                rear = float(tail["x"]) - float(tail["length"]) / 2
+                self.assertLess(rear + float(tail["speed"])**2 / 10,
+                                float(arriving["length"]) + 2)
+                self.assertHeld(trace, release)
+                self.assertGreater(entry(trace), release)
+                self.assertEqual(int(trace[-1]["limits"]), 0)
+
     def test_yellow_accelerating_follower(self):
         # 通過までの余裕が1刻み未満。青の対照走行で判断前の状態を確認する。
         # A still-accelerating follower would need the last tick of yellow.

@@ -60,6 +60,15 @@ namespace
         return room < -1e-8;
     }
 
+    // 最大制動時に停止までの完了刻みで進む距離 [m]。更新後の速度で移動する。
+    // Distance [m] under maximum braking over complete steps before rest.
+    // Speed is updated before movement. Units are m and ms.
+    double brakingTravel(double v, double b, double horizon, double dt)
+    {
+        const double t = floor(min(horizon, v / b) / dt) * dt;
+        return t * (v - b * (t + dt) / 2);
+    }
+
     double perceptionRange(const Vehicle* car)
     {
         const double speed = car->velocity(); // m/ms
@@ -836,8 +845,8 @@ bool clearsOnAllRed(const Vehicle* car, const Signal* signal, double room)
         || car->location()->lane()->frontAgent(car))
         return false;
 
-    const double t = floor(min(double(free - 1), v / b) / dt) * dt;
-    return t * (v - b * (t + dt) / 2) >= room + lanes.front()->length() + car->bodyLength();
+    return brakingTravel(v, b, free - 1, dt)
+        >= room + lanes.front()->length() + car->bodyLength();
 }
 
 // approach は進入側単路に達するまで nullptr。局所経路の先では
@@ -1221,8 +1230,7 @@ bool canPrepareStart(const Vehicle* car, const ObjectInLane* other,
     const double k = 1 + a / b;
     const double p = k * v + a * dt / 2;
     const double horizon = 2 * slack / (p + sqrt(p * p + 2 * k * a * slack));
-    const double t = floor(min(horizon, u / brake) / dt) * dt;
-    return t * (u - brake * (t + dt) / 2) >= remaining;
+    return brakingTravel(u, brake, horizon, dt) >= remaining;
 }
 
 // 予定経路と通行規制・信号のすべてが合う場合に限り先読みする。
@@ -1765,38 +1773,60 @@ bool VehiclePerceiver::_shouldStopByLaneInInter(const Intersection* inter)
 }
 
 //======================================================================
+namespace
+{
+// 停止線までに止まれない場合だけ、最早到達までの出口車両の前進を見込む。
+// For a car too close to stop, allow only the space a braking tail will
+// release by the earliest front crossing of the stop line.
+bool freesExitSpace(const Vehicle* car, const ObjectInLane* tail,
+                    double room, double needed)
+{
+    const auto* moving = dynamic_cast<const Vehicle*>(tail);
+    if (!moving || room <= 0 || moving->velocity() < 1.e-6
+        || moving->behavior()->sleepDuration() > 0)
+        return false;
+
+    const double v = car->velocity(), a = car->body()->maxAcceleration();
+    const double b = -car->body()->maxDeceleration();
+    const double brake = -moving->body()->maxDeceleration();
+    if (v <= 0 || a <= 0 || b <= 0 || brake <= 0 || v * v <= 2 * b * room)
+        return false;
+
+    // 最大加速時の移動距離 v*t + a*t*(t+dt)/2 = room を解く。
+    // Solve v*t + a*t*(t+dt)/2 = room at maximum acceleration.
+    const double dt = AppMates::getTimeManager().unit();
+    const double q = v + a * dt / 2;
+    const double earliest = 2 * room / (q + sqrt(q * q + 2 * a * room));
+    return brakingTravel(moving->velocity(), brake, earliest, dt) >= needed;
+}
+}
+
 bool VehiclePerceiver::_shouldStopByShortSpace()
 {
 #ifdef VEHICLE_RECOG_MEASURE_TIME
     ClockerManager::instance().startClock("VEHICLE_SHORTSPACE");
 #endif //VEHICLE_RECOG_MEASURE_TIME
 
+    // 交差点通過後の最初のレーンで自車長と停止車間を確保する。
+    // Reserve our length and standstill gap on the first exit lane.
+    const auto* exit = _localRoute->lastLane();
+    const auto* tail = exit->tailAgent();
+    const double required = _body->bodyLength() + _body->jamDistance();
+    const double available = tail ? tail->distance() - tail->bodyLength() / 2 : 0.;
+    double room = 0;
     bool result = false;
-
-    // 停車するのに十分な距離
-    // Enough distance for the car to stop
-    double enoughDistance = _body->bodyLength() + _body->jamDistance();
-
-    /*
-     * _localRouteの最後には交差点通過後の最初のレーンが入っている
-     *
-     * The last element of _localRoute is the first lane after passing
-     * the intersection
-     */
-    const ObjectInLane* tail = _localRoute->lastLane()->tailAgent();
-    if (!tail)
-    {
-        // result = false;
-    }
-    else if (
-        tail->distance() - tail->bodyLength() / 2 < enoughDistance
+    if (tail && available < required
         && (tail->velocity() < 1.0e-6 || tail->accel() < 0))
     {
+        room = _location->section()->distanceToNext(
+            _location->lane(), _location->distance()) - _body->bodyLength() / 2;
+        result = exit->length() < required
+            || !freesExitSpace(_vehicle, tail, room, required - available);
+    }
+    if (result)
+    {
         const VirtualLeader* leader = new VirtualLeader(
-            _location->section()->distanceToNext(
-                _location->lane(), _location->distance())
-                - _body->bodyLength() / 2,
-            0, VirtualLeader::VEHICLE_TAIL, "Vehicle ID:" + tail->id());
+            room, 0, VirtualLeader::VEHICLE_TAIL, "Vehicle ID:" + tail->id());
         _scene->addLeader(leader);
 
         // 他の車両の進行を妨げないように休止状態になる
@@ -1805,7 +1835,6 @@ bool VehiclePerceiver::_shouldStopByShortSpace()
         {
             _decision->setShouldSleep(true);
         }
-        result = true;
     }
 
 #ifdef VEHICLE_RECOG_MEASURE_TIME
