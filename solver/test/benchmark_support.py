@@ -15,7 +15,7 @@ def simulate(exe, directory, until_ms, seed=1, *, trace=False, counters=False, e
     if counters:
         args.append("--output-monitor-d")
     env = dict(os.environ, OMP_NUM_THREADS="1", OMP_WAIT_POLICY="PASSIVE")
-    for key in ("BRAKE", "MERGE", "HOLD", "OBSERVE", "APPROACH", "YELLOW_PAIR"):
+    for key in ("BRAKE", "MERGE", "HOLD", "OBSERVE", "APPROACH", "YELLOW_PAIR", "CONFLICT_SLEEP"):
         env.pop("EMATES_TEST_" + key, None)
     if approach:
         env["EMATES_TEST_APPROACH"] = "1"

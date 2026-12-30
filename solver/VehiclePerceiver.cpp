@@ -35,6 +35,7 @@
 #endif //INCLUDE_PEDESTRIANS
 #include <algorithm>
 #include <iostream>
+#include <limits>
 #include <utility>
 #include <vector>
 #include <typeinfo>
@@ -1163,11 +1164,25 @@ struct TurnStart
     }
 };
 
+// 出口の停止列に自車長と停止車間を確保できない対向車。
+// A stopped opponent cannot enter while a standing queue fills its exit.
+bool standingExitQueue(const Vehicle* car)
+{
+    if (car->velocity() >= 1.e-6 || car->localRoute()->turning() != RD::STRAIGHT)
+        return false;
+    const auto* exit = car->localRoute()->lastLane();
+    const auto* tail = exit ? exit->tailAgent() : nullptr;
+    return tail && tail->velocity() < 1.e-6
+        && tail->distance() - tail->bodyLength() / 2
+               < car->bodyLength() + car->body()->jamDistance();
+}
+
 struct Crossing
 {
     bool projected = false;
     bool blocked = false;
     double first = -1; // First centreline intersection [m]
+    double begin = numeric_limits<double>::max(); // Front reaches crossing [m]
     double end   = -1; // Rear clearance station on the crossing lane [m]
 };
 
@@ -1208,6 +1223,7 @@ Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
         const double dot = abs(a.x() * b.x() + a.y() * b.y());
         const double margin = (entering->bodyWidth() * scale
                                + other->bodyWidth() * dot) / (2 * cross);
+        area.begin = min(area.begin, along - margin);
         area.end = max(area.end, min(crossing->length(), along + margin));
         if (start)
         {
@@ -1296,7 +1312,8 @@ bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
 // braking cue, never a crossing reservation. Range [m], latest arrival [ms].
 const Vehicle* upstreamOpponent(
     const Vehicle* turning, const Intersection* target, const Lane* entry,
-    int dir, double range, double latest, const TurnStart& start)
+    int dir, double range, double latest, const TurnStart& start,
+    const Lane* through = nullptr)
 {
     // 分岐を列挙せず，環状経路でも探索量を制限する。
     // Bound work even on cycles. Do not enumerate branches behind a fork.
@@ -1358,8 +1375,19 @@ const Vehicle* upstreamOpponent(
         if (exit < 0 || !projectsThrough(car, target, dir, exit, room)) break;
         const auto turn = target->relativeDirection(dir, exit);
         if (turn != RD::STRAIGHT && turn != RD::LEFT) break;
-        const auto* planned = car->localRoute()->next(entry);
-        for (const auto* branch : entry->nextLanes())
+        // 対向車が隣の専用車線に入っても、直進に車線変更が必要なら追う。
+        // A through car entering a turn-only lane must change lanes before
+        // this junction. Do not project a shift if it can keep its lane.
+        if (through)
+        {
+            if (turn != RD::STRAIGHT) break;
+            for (const auto* branch : entry->nextLanes())
+                if (branch->parent() == target && branch->endDirection() == exit)
+                    return nullptr;
+        }
+        const Lane* across = through ? through : entry;
+        const auto* planned = car->localRoute()->next(across);
+        for (const auto* branch : across->nextLanes())
         {
             if (planned && planned != branch) continue;
             if (branch->parent() != target || branch->endDirection() != exit) continue;
@@ -1587,6 +1615,23 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             }
             const auto* other = upstreamOpponent(
                 _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap, start);
+            // 短い対向区間で隣接専用車線に入る直進車の見落としを防ぐ。
+            // Trace one adjacent feeder when the actual opposing entry is empty.
+            const auto* entry = clSection[i];
+            const double v = _behavior->velocity(), brake = -_body->maxDeceleration();
+            if (!other && entry->length() < range && brake > 0 && v * v <= 2 * brake * ownRoom)
+            {
+                const double mid = entry->length() / 2;
+                for (const auto* side : {entry->rightLane(mid), entry->leftLane(mid)})
+                {
+                    if (!side || side->parent() != entry->parent()
+                        || side->headVehicle()
+                        || nextInter->direction(side->endConnector()) != thatDir) continue;
+                    other = upstreamOpponent(_vehicle, nextInter, side, thatDir,
+                                             range, arrival + gap, start, entry);
+                    if (other) break;
+                }
+            }
             if (!other) continue;
             _scene->addLeader(new VirtualLeader(
                 ownRoom, 0, VirtualLeader::VEHICLE_CLSEC, "Vehicle ID:" + other->id()));
@@ -1619,18 +1664,40 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             }
         }
 
-        // 旧現示で前端だけが進入した交錯車にも、中心の進入まで先を譲る。
-        // Give a committed front precedence until its centre enters. Do not
-        // reverse priorities if both movements already crossed the line.
-        if (!preview && signal && thatPermission == Signal::Permission::PROHIBITION
-            && !pastStopLine(ownRoom))
+        // 前端だけ進入済みの交錯車は、休止しても再発進しうる。
+        // Keep braking for a committed front during its temporary sleep.
+        // Do not reverse priority after both fronts crossed the line.
+        const bool prohibited = thatPermission == Signal::Permission::PROHIBITION;
+        if (!preview && signal && !pastStopLine(ownRoom)
+            && (prohibited || headVehicle->behavior()->sleepDuration() > 0))
         {
+            const double room = nextInter->nextSection(thatDir)->distanceToNext(
+                clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
+            // 出口閉塞中の直進車が交錯域の手前なら、右折発進を妨げない。
+            // Keep the normal restart rule when the through car is stuck
+            // short of the conflict. Never waive the phase-change guard.
+            const bool blocked = !prohibited && launching && standingExitQueue(headVehicle);
             const auto& lanes = headVehicle->localRoute()->lanesInIntersection();
-            if (any_of(lanes.begin(), lanes.end(), [&](const Lane* lane) {
-                    return crossingArea(_vehicle, lane, headVehicle).end >= 0;
-                }))
+            bool conflict = false;
+            double offset = room;
+            if (pastStopLine(room))
             {
-                _scene->limitMotion(ownRoom);
+                for (const auto* lane : lanes)
+                {
+                    const auto area = crossingArea(_vehicle, lane, headVehicle);
+                    if (area.end >= 0 && (!blocked || offset + area.begin <= 0))
+                    {
+                        conflict = true;
+                        break;
+                    }
+                    offset += lane->length();
+                }
+            }
+            if (conflict)
+            {
+                // 旧現示で進入済みなら停止線を守り、休止だけなら予防減速。
+                // Bound travel on a phase change. Sleep alone is only a braking cue.
+                if (prohibited) _scene->limitMotion(ownRoom);
                 _scene->addLeader(new VirtualLeader(
                     ownRoom, 0, VirtualLeader::VEHICLE_CLSEC,
                     "Vehicle ID:" + headVehicle->id()));

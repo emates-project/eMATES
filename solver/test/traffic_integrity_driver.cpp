@@ -154,6 +154,7 @@ public:
         const char* stop = std::getenv("EMATES_TEST_HOLD");
         bool hold = merge && stop && *stop == '1';
         const char* pair = std::getenv("EMATES_TEST_YELLOW_PAIR");
+        const char* sleeping = std::getenv("EMATES_TEST_CONFLICT_SLEEP");
         if (pair)
         {
             const int dt = std::atoi(pair);
@@ -165,6 +166,32 @@ public:
         {
             if (!_simulator->run(clock.time() + clock.unit())) return 2;
             const auto& cars = getObjectManager().vehicles();
+            // 停止線付近での休止と、右折車の接近を同時に再現。
+            // Set the front at the line or just inside, then allow a normal restart.
+            if (sleeping && clock.time() == 14000)
+            {
+                const bool queue = std::getenv("EMATES_TEST_BLOCKED_EXIT") != nullptr;
+                if (cars.size() != (queue ? 3u : 2u)) return 4;
+                for (const auto* car : cars)
+                {
+                    auto* loc = const_cast<VehicleLocation*>(car->location());
+                    auto* state = const_cast<VehicleBehavior*>(car->behavior());
+                    // 対向車の出口だけを一時的に塞ぐ。譲りの判定は通常通り。
+                    // Hold the queue tail on the opposing exit, not the opponent.
+                    const bool tail = queue && car->id() == "000000";
+                    if (tail && (!loc->section() || loc->section()->id() != "000000000001"))
+                        return 4;
+                    const bool turning = !tail && car->directionFrom() == 0;
+                    const double room = turning ? (queue ? 2. : 70.) : std::atof(sleeping);
+                    if (tail) loc->setDistance(car->bodyLength() / 2 + 3.);
+                    else loc->setDistance(loc->lane()->length() - room - car->bodyLength() / 2);
+                    state->setVelocity(turning && !queue ? .02055 : 0.);
+                    state->setAccel(0);
+                    const_cast<VehicleDecision*>(car->decision())->setDecidedAccel(0);
+                    if (tail) state->setSleepDuration(20000);
+                    else if (!turning && !queue) state->setSleepDuration(1500);
+                }
+            }
             // 黄開始400 ms前に追従車列の初期状態だけを揃える。
             // Set up a following pair 400 ms before yellow, then run freely.
             if (pair && clock.time() + clock.unit() == 8000)

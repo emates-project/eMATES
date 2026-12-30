@@ -19,7 +19,8 @@ JUNCTION = "000000"
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
-             exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None):
+             exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
+             feeder=False, sleeping=None, blocked=False):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -44,6 +45,14 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
               *([f"{via},{-distance},0,0"] if storage else []),
               f"3,{span},0,0", f"4,0,{span},0",
               *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
+        if feeder:
+            # 短い複数車線の直前で1台が分岐し、後続直進車が専用車線から戻る。
+            # One car branches off, the following through car must change lanes.
+            chain = [0, 5, 3]
+            write("network.txt", "0,11112211,1,2,5,4", "1,11,0", "2,11,0",
+                  "3,22,5", "4,11,0", "5,221122,0,6,3", "6,11,5")
+            write("mapPosition.txt", "0,0,0,0", "1,-520,0,0", "2,0,-400,0",
+                  "3,520,0,0", "4,0,400,0", "5,85,0,0", "6,85,-160,0")
         write("init.txt", "NUM_THREAD=1", "FLAG_OUTPUT_RUN_INFO=false",
               f"SPEED_LIMIT_SECTION={speed}",
               f"SPEED_LIMIT_INTERSECTION={speed}", *settings)
@@ -64,6 +73,13 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             write("speedLimit.txt", f"1,0,{truck_speed}", f"0,3,{exit_speed}")
             requests = [f"6500,{other},{(other + 1) % 4 + 1},2-1,0", "11000,1,3,2-2,0"]
         env = dict(os.environ, EMATES_TEST_OBSERVE="1", OMP_NUM_THREADS="1")
+        if blocked:
+            requests.insert(0, "1000,3,1,2-1,0")
+            env["EMATES_TEST_BLOCKED_EXIT"] = "1"
+        if sleeping is not None:
+            env["EMATES_TEST_CONFLICT_SLEEP"] = str(sleeping)
+        if feeder:
+            requests.insert(-1, f"{11000+offset-1000},3,6,2-1,0")
         if yellow_pair_ms:
             requests = ["1000,3,1,2-1,0", "4000,3,1,2-1,0"]
             env["EMATES_TEST_YELLOW_PAIR"] = str(yellow_pair_ms)
@@ -79,7 +95,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                                         for i in (2, 3, 4)) for ms, a, b in phases))
         for node in chain[1:-1]:
             write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
-            write(f"signals/{node:06d}.msa", "1", f"{upstream} 2 {upstream} 2")
+            write(f"signals/{node:06d}.msa", "1", " ".join([f"{upstream} 2"] * (3 if feeder else 2)))
         if storage:
             change = storage[2]
             write(f"signals/{via:06d}.msf", f"0 86400000 120000 {change} {120000-change}")
@@ -101,10 +117,13 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             raise AssertionError(f"overlapping bodies at {ms} ms")
         for car in cars:
             paths.setdefault(car["id"], []).append(car)
+    if feeder:
+        branch = next(k for k, t in paths.items() if any(r["road"] == "000005000006" for r in t))
+        paths.pop(branch)
     # The straight exit and the right turn's approach share an undirected road ID.
-    if lead or yellow_pair_ms or storage:
+    if lead or yellow_pair_ms or storage or blocked:
         # The first of two cars generated on the same approach goes straight.
-        approach = STRAIGHT_IN if yellow_pair_ms or storage else TURN_IN
+        approach = STRAIGHT_IN if yellow_pair_ms or storage or blocked else TURN_IN
         same = [key for key, trace in paths.items() if trace[0]["road"] == approach]
         if len(same) != 2:
             raise AssertionError("missing leader or follower")
@@ -114,7 +133,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                    "".join(f"{node:06d}" for node in sorted(chain[-2:])))
     if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
-    if lead or yellow_pair_ms or storage:
+    if lead or yellow_pair_ms or storage or blocked:
         paths["lead"] = leader
     return paths
 
@@ -310,6 +329,43 @@ class JunctionEntry(unittest.TestCase):
                     self.assertEqual(row["ms"], expected["ms"])
                     for key in ("px", "speed"):
                         self.assertAlmostEqual(float(row[key]), float(expected[key]), delta=1e-6)
+
+    def test_dedicated_feeder(self):
+        # 直進予定の対向車は、上流分岐後に右折専用車線から直進車線へ移る。
+        # Anticipate the through opponent before its mandatory lane change.
+        paths = simulate([(0, GREEN, GREEN)], offset=1800, speed=80, feeder=True)
+        through, turning = paths["000003000005"], paths[TURN_IN]
+        self.assertTrue(any(int(r["changing"]) for r in through))
+        self.assertLess(entry(through), entry(turning))
+        for trace in paths.values():
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+            self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+    def test_sleeping_front(self):
+        # 休止中の相手が前端を出しているときだけ早めに減速する。
+        # Retain the cue only when the sleeping opponent is already committed.
+        for room in (0, -.47):
+            with self.subTest(room=room):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, span=520, sleeping=room)
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                other = next(r for r in straight if int(r["ms"]) == 15400)
+                self.assertAlmostEqual(clearance(other), room)
+                self.assertEqual(float(other["speed"]), 0)
+                first = next(r for r in turn if int(r["ms"]) == 14100)
+                self.assertEqual(float(first["accel"]) < 0, room < 0)
+                self.assertLess(entry(straight), entry(turn))
+                self.assertEqual(int(turn[-1]["limits"]), 0)
+
+    def test_sleeping_front_blocked_exit(self):
+        # 出口の列が動く前でも、交錯域に届かない対向車の前を右折できる。
+        # The turn clears before the opposing queue restarts. The through
+        # car must keep waiting until its own exit actually opens.
+        paths = simulate([(0, GREEN, GREEN)], speed=80, span=150, sleeping=-1, blocked=True)
+        turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+        self.assertLess(entry(turn), 34000)
+        self.assertGreaterEqual(entry(straight), 34000)
+        self.assertTrue(any(r["road"] == "000000000002" and int(r["ms"]) < 34000 for r in turn))
+        self.assertEqual(int(turn[-1]["limits"]), 0)
 
     def test_oncoming_lookahead(self):
         # 道路の分割により対向車が見えなくなってはならない。
