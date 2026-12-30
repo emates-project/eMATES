@@ -10,6 +10,7 @@
 #include "GVManager.hpp"
 #include "LoggerManager.hpp"
 #include "Section.hpp"
+#include "TimeManager.hpp"
 #include "Vehicle.hpp"
 #include "VehicleBehavior.hpp"
 #include "VehicleBodyProperty.hpp"
@@ -119,6 +120,16 @@ bool VehicleLaneChangeDeterminer::isGapAcceptable(
     ASSERT_MSG((leader != _vehicle) || (follower != _vehicle));
     // Reject contact before the stopped-follower courtesy exception.
     if (!(gap > 1e-12))
+    {
+        return false;
+    }
+
+    // 相対速度で希望車間が小さくなっても、車線変更先で追従する車の
+    // 1刻みの移動制限は残る。行動前の車間で最大制動時の前進量を確保する。
+    // A receding leader can reduce the desired gap to almost zero. The
+    // movement cap still uses the observed gap, even under maximum braking.
+    const double dt = AppMates::getTimeManager().unit(); // ms
+    if ((follower->velocity() + follower->body()->maxDeceleration() * dt) * dt > gap)
     {
         return false;
     }
