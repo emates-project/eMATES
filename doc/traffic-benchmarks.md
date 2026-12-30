@@ -37,3 +37,9 @@ A pass means that the measurements and their consistency checks completed. No ac
 - On Data1, use 900 veh/h per approach for 600 s. Add 3 s yellow after each turn arrow while retaining 5 s all-red, extending the cycle from 140 to 146 s. Count each pair once by first site when oriented rectangles overlap by more than 5 cm on every separating axis, including near the origin. Count vehicles exceeding 5.05 m/s² deceleration. Measure from scheduled departure to the requested exit and censor unsuccessful trips at the horizon.
 - [yellow-benchmark](../solver/test/yellow_benchmark.py) は80 km/hの直進路で24台を2.8秒間隔で発生させ、55.3秒からの黄2.4秒と10秒を決定論とロジットで比較します。車両前端の初回越線を現示別に分類し、黄後半の通過、移動制限を受けた車両、最大減速度も記録します。標準はシード1です。スクリプトの `--seeds` で複数指定できます。
 - Request 24 through vehicles 2.8 s apart on an 80 km/h approach. Compare 2.4 and 10 s yellows beginning at 55.3 s with deterministic and logit decisions. Classify first front crossings by phase, including the latter half of yellow. Record motion limits and peak deceleration. The script defaults to seed 1 and supports multiple seeds via `--seeds`.
+
+## 共有出口での合流 / Merging into a shared exit
+
+[merge-benchmark](../solver/test/merge_benchmark.py) は、T字路に2方向から入る車両の発生時刻を前後させ、出口を分けた対照と16台の連続流も測ります。車両中心の交差点進入・流出時刻と流出間隔は ms、連続流の最初から最後までの流率は台/時です。各車の制動限界超過、矩形車体が重なった車両ペア、移動制限が働いた刻みを区別します。制限と距離が一致する仮想先行車を全て記録し、一致しない場合は unmatched とします。記録は試験ドライバーに限定します。
+
+The benchmark varies relative release times at a T-junction, with separate exits as a control and a 16-vehicle stream. It reports centre entry, discharge and headways in ms. Stream flow in vehicles/hour spans the first to last departure. It counts vehicles exceeding their braking limit, overlapping body pairs and clipped motion ticks separately. All virtual leaders matching a binding distance are reported together, or unmatched if none match. Only the test driver records these observations.

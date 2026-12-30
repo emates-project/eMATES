@@ -148,7 +148,7 @@ public:
         const auto end = getGVManager().getMaxTime();
         std::ofstream out("motion.csv");
         out << std::setprecision(15);
-        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts,px,py,dx,dy,width\n";
+        out << "ms,id,road,lane,x,length,room,speed,accel,front,changing,leader,limits,contacts,px,py,dx,dy,width,brake_limit_mps2,bound,merge_preview\n";
         const char* merge = std::getenv("EMATES_TEST_MERGE");
         const char* stop = std::getenv("EMATES_TEST_HOLD");
         bool hold = merge && stop && *stop == '1';
@@ -211,13 +211,28 @@ public:
                         break;
                     }
                 }
+                // 移動上限と一致した制約を列挙。制限の発動は limits の差分で判定。
+                // Report all matching bounds. Only a rise in limits means clipping.
+                std::string bound;
+                bool preview = false;
+                for (const auto* leader : car->scene()->leaders())
+                {
+                    const auto& note = leader->annotation();
+                    preview |= note.compare(0, 13, "MergePreview:") == 0;
+                    if (std::abs(leader->distance() - car->scene()->frontClearance()) > 1e-8)
+                        continue;
+                    if (!bound.empty()) bound += "|";
+                    bound += note.compare(0, 6, "Merge:") == 0
+                        ? note : leader->vlTypeString();
+                }
                 out << ',' << (car->decision()->isLaneChangeActive()
                                || std::abs(loc->error()) > 1e-7) << ',' << front
                     << ',' << car->actor()->clearanceStops()
                     << ',' << car->determiner()->nonpositiveGaps()
                     << ',' << loc->position().x() << ',' << loc->position().y()
                     << ',' << car->directionVector().x() << ',' << car->directionVector().y()
-                    << ',' << car->bodyWidth() << '\n';
+                    << ',' << car->bodyWidth() << ',' << -car->body()->maxDeceleration() * 1e6
+                    << ',' << bound << ',' << preview << '\n';
             }
         }
         out.close();
