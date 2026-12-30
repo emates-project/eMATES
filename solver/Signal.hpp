@@ -161,6 +161,7 @@ private:
     // 方向別に最後の黄以外の現示を保持する。表示用の履歴とは区別する。
     // Last non-yellow aspect per approach, separate from display history.
     std::vector<const SignalAspect*> _entryAspects;
+    ulint _allRedEnd = 0; // ms, end of the current all-red split
     std::vector<ulint> _yellowEnds; // ms, consecutive active yellow splits
     struct ArrowEnds
     {
@@ -276,6 +277,11 @@ public:
     }
 
     void setCurrentSplit(const SignalSplit* split, ulint start, ulint end);
+
+    ulint allRedRemaining(ulint now) const
+    {
+        return now < _allRedEnd ? _allRedEnd - now : 0;
+    }
 
     ulint yellowRemaining(int direction, ulint now) const
     {

@@ -85,9 +85,17 @@ void Signal::setCurrentSplit(const SignalSplit* split, ulint start, ulint end)
     _arrowEnds.assign(aspect->numDirections(), ArrowEnds{});
     _previousAspect = (_currentAspect ? _currentAspect : aspect);
     _currentAspect  = aspect;
+    // 歩行者や矢印を含む他の現示をまたいで全赤時間を延長しない。
+    // Only the current split counts. Arrows and pedestrian releases end clearance.
+    _allRedEnd = start < end ? start + min(split->duration(), end - start) : 0;
     _entryAspects.resize(aspect->numDirections(), nullptr);
     for (int i = 0; i < aspect->numDirections(); ++i)
     {
+        const auto walk = aspect->walkerColor(i);
+        if (aspect->mainColor(i) != SignalColor::MainState::RED
+            || aspect->subColor(i) != SignalColor::SubState::NONE
+            || (walk != SignalColor::WalkerState::RED && walk != SignalColor::WalkerState::NONE))
+            _allRedEnd = 0;
         if (aspect->mainColor(i) != SignalColor::MainState::YELLOW)
         {
             _entryAspects[i] = aspect;

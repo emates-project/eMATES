@@ -317,6 +317,7 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 | `REACTION_TIME_VEHICLE` | Numeric | `0.74` | 車両の反応遅れ [s] † | Vehicle reaction delay [s] † |
 | `GAP_ACCEPTANCE_VEHICLE_CROSS` | Numeric | `3.0` | 転向時の許容時間差 [s]。低速右折発進時は対向直進車と同じ交錯点で比較 | Accepted gap when turning [s]. Slow right-turn restarts compare arrivals at a common conflict point with oncoming through traffic |
 | `FLAG_YELLOW_LOGIT` | Flag | `false` | 黄信号で停止・通過を確率選択 | Enable a binary stop/go logit on yellow |
+| `FLAG_YELLOW_CLEARANCE` | Flag | `false` | 追従時の黄の再評価と停止不能な直進車の全赤時の退出判定 | Recheck following on yellow and allow bounded clearance into all-red |
 | `YELLOW_LOGIT_BETA` | Numeric | `0.25` | 停止判断距離との差に対する感度 [1/m]（0以上） | Sensitivity to distance from the stopping threshold [1/m], nonnegative |
 | `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断と矢印終了予見に使う反応時間 [s]（0以上） | Reaction time for yellow decisions and arrow expiry [s], nonnegative |
 | `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号と矢印終了予見に使う通常制動の大きさ [m/s²]（正） | Normal braking magnitude for yellow and arrow expiry [m/s²], positive |

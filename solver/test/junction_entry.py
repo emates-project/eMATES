@@ -19,7 +19,7 @@ JUNCTION = "000000"
 
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
-             exit_limit=None, yellow_pair_ms=None):
+             exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -30,11 +30,18 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         # 直進側の道路を青信号の二枝交差点で分割する。単位は原点からの距離 [m]。
         # Split the straight approach at green two-arm nodes, at offsets [m] from 0.
         chain = [0, *range(5, 5 + len(splits_at)), 3]
-        write("network.txt", f"0,11111111,1,2,{chain[1]},4", "1,11,0", "2,11,0",
+        # storage = (downstream signal distance [m], request interval [ms], red end [ms])
+        via = 5 + len(splits_at)
+        node = via if storage else 1
+        write("network.txt", f"0,11111111,{node},2,{chain[1]},4",
+              f"1,11,{via if storage else 0}", "2,11,0",
+              *([f"{via},1111,0,1"] if storage else []),
               f"3,11,{chain[-2]}", "4,11,0",
               *(f"{node},1111,{prev},{nxt}" for prev, node, nxt in
                 zip(chain, chain[1:], chain[2:])))
-        write("mapPosition.txt", "0,0,0,0", f"1,{-span},0,0", f"2,0,{-span},0",
+        distance = storage[0] if storage else 0
+        write("mapPosition.txt", "0,0,0,0", f"1,{-span-distance},0,0", f"2,0,{-span},0",
+              *([f"{via},{-distance},0,0"] if storage else []),
               f"3,{span},0,0", f"4,0,{span},0",
               *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
         write("init.txt", "NUM_THREAD=1", "FLAG_OUTPUT_RUN_INFO=false",
@@ -60,17 +67,23 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         if yellow_pair_ms:
             requests = ["1000,3,1,2-1,0", "4000,3,1,2-1,0"]
             env["EMATES_TEST_YELLOW_PAIR"] = str(yellow_pair_ms)
+        if storage:
+            requests = ["1000,3,1,2-1,0", f"{1000+storage[1]},3,1,2-1,0"]
         write("fixedGenerateTable.txt", *requests)
         (p / "signals").mkdir()
         times = [ms for ms, _, _ in phases] + [120000]
         splits = " ".join(str(b-a) for a, b in zip(times, times[1:]))
         write("signals/000000.msf", "0 86400000 120000 " + splits)
         write("signals/000000.msa", str(len(phases)),
-              *(f"{a} 2 " + " ".join((b if i == other else RED) + " 2"
-                                        for i in (2, 3, 4)) for _, a, b in phases))
+              *(f"{a} {1 if ms == walk_at else 2} " + " ".join((b if i == other else RED) + " 2"
+                                        for i in (2, 3, 4)) for ms, a, b in phases))
         for node in chain[1:-1]:
             write(f"signals/{node:06d}.msf", "0 86400000 120000 120000")
             write(f"signals/{node:06d}.msa", "1", f"{upstream} 2 {upstream} 2")
+        if storage:
+            change = storage[2]
+            write(f"signals/{via:06d}.msf", f"0 86400000 120000 {change} {120000-change}")
+            write(f"signals/{via:06d}.msa", "2", "2 0 2 2 0 2", "1 0 2 1 0 2")
         result = subprocess.run(
             [str(DRIVER), "-d", str(p) + "/", "-r", str(seed), "-t", "85000" if crossing else "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
@@ -89,9 +102,9 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         for car in cars:
             paths.setdefault(car["id"], []).append(car)
     # The straight exit and the right turn's approach share an undirected road ID.
-    if lead or yellow_pair_ms:
+    if lead or yellow_pair_ms or storage:
         # The first of two cars generated on the same approach goes straight.
-        approach = STRAIGHT_IN if yellow_pair_ms else TURN_IN
+        approach = STRAIGHT_IN if yellow_pair_ms or storage else TURN_IN
         same = [key for key, trace in paths.items() if trace[0]["road"] == approach]
         if len(same) != 2:
             raise AssertionError("missing leader or follower")
@@ -101,7 +114,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                    "".join(f"{node:06d}" for node in sorted(chain[-2:])))
     if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
-    if lead or yellow_pair_ms:
+    if lead or yellow_pair_ms or storage:
         paths["lead"] = leader
     return paths
 
@@ -497,6 +510,63 @@ class JunctionEntry(unittest.TestCase):
             self.assertEqual(*decisions)
             outcomes.update(decisions)
         self.assertEqual(outcomes, {False, True})
+
+    def test_yellow_accelerating_follower(self):
+        # 通過までの余裕が1刻み未満。青の対照走行で判断前の状態を確認する。
+        # A still-accelerating follower would need the last tick of yellow.
+        # Check the unbraked state on a matched all-green approach.
+        red, release = 37100, 57100
+        inputs = dict(turn=False, span=598.1, speed=80, storage=(90, 1800, 60000),
+                      settings=("FLAG_YELLOW_LOGIT=true", "FLAG_YELLOW_CLEARANCE=true"))
+        control = simulate([(0, GREEN, GREEN)], **inputs)[STRAIGHT_IN]
+        before = next(r for r in control if int(r["ms"]) == red - 2400 - 100)
+        speed = float(before["speed"])
+        self.assertGreater(float(before["accel"]), 0)
+        self.assertTrue(before["front"])
+        self.assertGreater(clearance(before), speed**2 / 10)
+        self.assertLess(clearance(before), speed * 2.4)
+        self.assertGreater(clearance(before), speed * 2.3)
+        paths = simulate([(0, GREEN, GREEN), (red - 10000, GREEN, YELLOW),
+                          (red, RIGHT, RIGHT), (release, GREEN, GREEN)], **inputs)
+        self.assertLess(entry(paths["lead"]), red)
+        trace = paths[STRAIGHT_IN]
+        self.assertHeld(trace, release)
+        self.assertGreater(entry(trace), release)
+        self.assertEqual(int(trace[-1]["limits"]), 0)
+        self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+    def test_committed_yellow_clearance(self):
+        # 黄で既に停止不能、直進・出口に空き・全赤内に後端退出可能な場合だけ。
+        # Only the next tick after an unavoidable yellow decision can use all-red.
+        for logit in ("false", "true"):
+            for mode in ("clear", "off", "late", "short", "arrow", "green", "walk", "direct"):
+                with self.subTest(logit=logit, mode=mode):
+                    red = 44900 if mode == "late" else 45000
+                    release = red + (300 if mode == "short" else 3000)
+                    opposing = {"arrow": RIGHT, "green": GREEN}.get(mode, RED)
+                    phases = [(0, RED, GREEN)]
+                    if mode != "direct":
+                        phases.append((44000, RED, YELLOW))
+                    phases.extend([(red, opposing, RED), (release, GREEN, RED),
+                                   (56000, RED, GREEN)])
+                    settings = (f"FLAG_YELLOW_LOGIT={logit}",)
+                    if mode != "off":
+                        settings += ("FLAG_YELLOW_CLEARANCE=true",)
+                    tr = simulate(phases, turn=False, speed=80, span=600,
+                                  walk_at=red if mode == "walk" else None,
+                                  settings=settings)[STRAIGHT_IN]
+                    prior = next(r for r in tr if int(r["ms"]) == red - 100)
+                    self.assertGreater(clearance(prior), 0)
+                    if mode != "clear":
+                        self.assertHeld(tr, 56000)
+                        continue
+                    front = next(r for r in tr if int(r["ms"]) == red)
+                    self.assertLess(clearance(front), 0)
+                    rear = next(r for r in tr if r["road"] == TURN_IN
+                                and float(r["x"]) >= float(r["length"]) / 2)
+                    self.assertLess(int(rear["ms"]), release)
+                    self.assertEqual(int(tr[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in tr), -5.000001)
 
     def test_yellow_following_at_step_boundary(self):
         # 等速予測は黄の最終刻みに越線するが、追従減速では届かない。

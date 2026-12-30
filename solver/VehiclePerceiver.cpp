@@ -139,7 +139,8 @@ namespace
         return false;
     }
 
-    bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir)
+    bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir,
+                   bool clearance)
     {
         auto& clock = AppMates::getTimeManager();
         const auto remaining = signal->yellowRemaining(dir, clock.time());
@@ -147,7 +148,12 @@ namespace
         // 停止可能なうちに最後の1刻みに依存する通過を見送る。
         // While already slowing, following can delay the front crossing.
         // Leave one observation step if a physical stop is still possible.
-        const auto margin = car->accel() < 0 ? min(remaining, clock.unit()) : 0;
+        // 前車がいる場合、今は加速中でも次の刻みで追従減速しうる。
+        // A following vehicle can start slowing after its last possible stop.
+        const auto step = min(remaining, clock.unit());
+        const bool following = clearance && room >= car->velocity() * (remaining - step)
+            && car->location()->lane()->frontAgent(car);
+        const auto margin = car->accel() < 0 || following ? step : 0;
         return mustBrake(car, room, remaining - margin, car->localRoute()->turning());
     }
 
@@ -170,7 +176,7 @@ namespace
     // 前端の余裕 [m] を使い、自車と交錯相手で同じ停止判断を行う。
     // Distances in m. Use the same decision for self and oncoming traffic.
     bool decideYellow(Vehicle* car, double room, const Signal* signal, int dir,
-                      bool logit)
+                      bool logit, bool clearance)
     {
         if (pastStopLine(room)) return false;
         const double speed = car->velocity() * 1000.; // m/s
@@ -180,7 +186,7 @@ namespace
 
         // 黄の間に前端が線を越せず、まだ止まれる場合は制動を始める。
         // Brake while feasible if the front cannot cross during this yellow.
-        if (mustBrake(car, room, signal, dir)) return true;
+        if (mustBrake(car, room, signal, dir, clearance)) return true;
 
         const auto& gv = AppMates::getGVManager();
         const double stop = decisionDistance(car, speed);
@@ -204,6 +210,7 @@ VehiclePerceiver::VehiclePerceiver()
     _scene       = nullptr;
 
     _yellowLogit = AppMates::getGVManager().getFlag("FLAG_YELLOW_LOGIT");
+    _yellowClearance = AppMates::getGVManager().getFlag("FLAG_YELLOW_CLEARANCE");
     _checksCollisionStrictly
         = AppMates::getGVManager().getFlag("STRICT_COLLISION_CHECK");
 
@@ -272,9 +279,9 @@ void VehiclePerceiver::_observeYellow()
         // Keep evaluating the deterministic preview at long range. Commit
         // to the shared choice only inside the ordinary perception horizon.
         if (distance >= perceptionRange(_vehicle)) return;
-        _yellowStop = decideYellow(_vehicle, room, signal, dir, true);
+        _yellowStop = decideYellow(_vehicle, room, signal, dir, true, _yellowClearance);
     }
-    else if (!_yellowStop && mustBrake(_vehicle, room, signal, dir))
+    else if (!_yellowStop && mustBrake(_vehicle, room, signal, dir, _yellowClearance))
     {
         // 待ち行列などで通過不能になったら再抽選せず停止する。
         // A queue can invalidate a go decision. Never draw a second time.
@@ -288,7 +295,7 @@ bool VehiclePerceiver::stopsOnYellow(double room, const Signal* signal, int dir)
 {
     if (pastStopLine(room)) return false;
     if (signal == _yellowSignal) return _yellowStop;
-    return decideYellow(_vehicle, room, signal, dir, false);
+    return decideYellow(_vehicle, room, signal, dir, false, _yellowClearance);
 }
 
 //==============================================================================
@@ -811,6 +818,28 @@ void VehiclePerceiver::_searchFrontSpeedLimit(double threshold)
 //======================================================================
 namespace
 {
+// 黄で止まれなかった直進車だけが、直後の1刻みで停止線を越える。
+// Under maximum braking the front must pass in this tick and the rear must
+// clear the entire connector before the end of all-red. Distances in m, time in ms.
+bool clearsOnAllRed(const Vehicle* car, const Signal* signal, double room)
+{
+    auto& clock = AppMates::getTimeManager();
+    const auto free = signal->allRedRemaining(clock.time());
+    const double dt = clock.unit(), v = car->velocity();
+    const double b = -car->body()->maxDeceleration();
+    if (free <= dt || room < 0 || b <= 0 || (v - b * dt) * dt <= room) return false;
+    const auto& lanes = car->localRoute()->lanesInIntersection();
+    const auto* exit = car->localRoute()->lastLane();
+    if (lanes.size() != 1 || lanes.front() != car->location()->nextLane()
+        || lanes.front()->tailAgent() || !exit || exit->tailAgent()
+        || exit->length() < car->bodyLength() + car->body()->jamDistance()
+        || car->location()->lane()->frontAgent(car))
+        return false;
+
+    const double t = floor(min(double(free - 1), v / b) / dt) * dt;
+    return t * (v - b * (t + dt) / 2) >= room + lanes.front()->length() + car->bodyLength();
+}
+
 // approach は進入側単路に達するまで nullptr。局所経路の先では
 // 大域経路の出口につながるレーンだけをたどる。
 // Keep approach null until the incoming section is reached. Beyond the
@@ -915,6 +944,25 @@ bool VehiclePerceiver::_shouldStopBySignal(
                         && anticipateArrowEnd(_vehicle, room, signal, fromDir, rd)))
                 {
                     permission = Signal::Permission::PROHIBITION;
+                }
+            }
+            if (_yellowClearance && immediate && rd == RD::STRAIGHT && room >= 0)
+            {
+                auto& clock = AppMates::getTimeManager();
+                const double v = _vehicle->velocity(), b = -_body->maxDeceleration();
+                if (b > 0 && v * v > 2 * b * room)
+                {
+                    if (permission == Signal::Permission::PERMISSION
+                        && signal->mainColor(fromDir) == SignalColor::MainState::YELLOW)
+                    {
+                        _committedLane = lane;
+                        _continuationTime = clock.time() + clock.unit();
+                    }
+                    else if (permission == Signal::Permission::PROHIBITION
+                             && lane == _committedLane && clock.time() == _continuationTime
+                             && signal->prevMainColor(fromDir) == SignalColor::MainState::YELLOW
+                             && clearsOnAllRed(_vehicle, signal, room))
+                        permission = Signal::Permission::PERMISSION;
                 }
             }
             switch (permission)
