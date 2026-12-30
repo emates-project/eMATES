@@ -41,6 +41,16 @@ A pass means that the measurements and their consistency checks completed. No ac
 - [yellow-benchmark](../solver/test/yellow_benchmark.py) は80 km/hの直進路で24台を2.8秒間隔で発生させ、55.3秒からの黄2.4秒と10秒を決定論とロジットで比較します。車両前端の初回越線を現示別に分類し、黄後半の通過、移動制限を受けた車両、最大減速度も記録します。標準はシード1です。スクリプトの `--seeds` で複数指定できます。
 - Request 24 through vehicles 2.8 s apart on an 80 km/h approach. Compare 2.4 and 10 s yellows beginning at 55.3 s with deterministic and logit decisions. Classify first front crossings by phase, including the latter half of yellow. Record motion limits and peak deceleration. The script defaults to seed 1 and supports multiple seeds via `--seeds`.
 
+### 黄と再発進の感度試験 / Yellow and restart sensitivity
+
+`yellow_benchmark.py` に次のオプションを付け、同じシードの標準試験と比較できます。各時定数は秒単位です。例の値は感度試験用です。実測値に合わせるときは、青開始から先頭の発進までの時間、青中の車頭時間、黄開始時の前端位置・速度と停止選択を別々に比較してください。反応時間を長くすると黄の判断距離が伸び、同じ位置・速度なら通過確率が上がります。発進遅れは停止後の青に適用します。
+
+Pass these options to `yellow_benchmark.py` and compare against a baseline with the same seeds. The timing parameters use seconds. These are example sensitivity settings. Fit first departure after green, discharge headways and stop choices by front position and speed at yellow onset separately. A longer reaction time increases the yellow decision distance and hence the probability of going at a given distance and speed. Restart delay applies to a stopped leader on green.
+
+```text
+--seeds 131 132 --reaction-time 1.1 --headway-spread 0.14 --start-delay 0.3 --clearance
+```
+
 ## 共有出口での合流 / Merging into a shared exit
 
 [merge-benchmark](../solver/test/merge_benchmark.py) は、T字路に2方向から入る車両の発生時刻を前後させ、出口を分けた対照と16台の連続流も測ります。車両中心の交差点進入・流出時刻と流出間隔は ms、連続流の最初から最後までの流率は台/時です。各車の制動限界超過、矩形車体が重なった車両ペア、移動制限が働いた刻みを区別します。制限と距離が一致する仮想先行車を全て記録し、一致しない場合は unmatched とします。記録は試験ドライバーに限定します。
