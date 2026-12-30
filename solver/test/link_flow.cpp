@@ -5,6 +5,7 @@
 #include "../RoadMap.hpp"
 #include "../Section.hpp"
 #include <cfenv>
+#include <string>
 
 namespace
 {
@@ -252,7 +253,30 @@ int main()
     lane->agents().push_back(&creeping);
     clock.setTime(clock.time() + 1000);
     measure();
-    check.near(flow.estimatedTravelTimeInSection(), 11000, "fresh queue [ms]");
+    check.near(flow.estimatedTravelTimeInSection(), 11009, "fresh queue [ms]");
     lane->clearAgents();
+
+    // 短い窓で観測した通常走行を、停止車用の予測で切り詰めない。
+    // One second of motion at 20 km/h implies 18 s, even without a departure.
+    int nextId = 8;
+    auto forecast = [&](double kmh) {
+        Car moving(std::to_string(nextId++).c_str(), clock.time());
+        moving.progress(kmh / 3.6);
+        lane->agents().push_back(&moving);
+        clock.setTime(clock.time() + 1000);
+        measure();
+        lane->clearAgents();
+        return flow.estimatedTravelTimeInSection();
+    };
+    check.near(forecast(20), 18000, "moving traffic retains observed speed");
+    check.near(forecast(10), 36000, "at creep speed");
+    check.near(forecast(9.999), 35997.5, "continuous below creep speed");
+    check.near(forecast(10.001), 360000 / 10.001, "continuous above creep speed");
+    check.near(forecast(0), 11000, "zero speed after a slow window");
+    app.getGVManager().resetNumeric("VELOCITY_CREEP", 5);
+    check.near(forecast(6), 60000, "configured creep speed");
+    app.getGVManager().resetNumeric("VELOCITY_CREEP", 0);
+    check.near(forecast(5), 72000, "no positive creep range");
+    check.near(forecast(0), 11000, "zero speed with no creep range");
     return check.failures == 0 ? 0 : 1;
 }

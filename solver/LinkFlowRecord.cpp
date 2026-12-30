@@ -204,8 +204,23 @@ void LinkFlowRecord::calcMacroQuantities()
     const double length = _section->length();
     const double baseTime = freeSpeed > 0 ? length / freeSpeed : _estimatedTravelTimeInSection;
     const double bound = max(baseTime + longestStay, double(_longestPassageMs));
-    _estimatedTravelTimeInSection = _meanVelocityInSection * bound > length
-        ? length / _meanVelocityInSection : bound;
+    const double v = _meanVelocityInSection;
+    _estimatedTravelTimeInSection = bound;
+    if (v > 0)
+    {
+        // 徐行速度以上では短い観測窓でも実測速度を優先する。
+        // A short window must not clip ordinary traffic. Use the original
+        // estimate from the configured creep speed [km/h] upwards.
+        const double creep = AppMates::getGVManager().getNumeric("VELOCITY_CREEP") / 3600.;
+        if (v * bound >= length || v >= creep)
+            _estimatedTravelTimeInSection = length / v;
+        else if (creep * bound < length)
+        {
+            // 停止時の上限が徐行所要時間より短い場合、境界まで線形補間。
+            // Join the standstill bound continuously to the time at creep speed.
+            _estimatedTravelTimeInSection += (v / creep) * (length / creep - bound);
+        }
+    }
 
     // 物理推定に使う旅行時間も同じ観測時刻で確定する。
     // Preserve the travel-time input alongside observations at the same cutoff.

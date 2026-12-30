@@ -352,17 +352,21 @@ The forecast uses steady motion, observed section travel time (or the speed limi
 
 ### 微速時の予測 / Travel time in creeping traffic
 
-単路長を空間平均速度で割った予測時間には、停止に近い車のわずかな前進を区間全体に外挿しないよう、次の2値の大きい方を上限として適用します。平均速度が0以下のときもこの上限を使います。
+単路の空間平均速度が徐行速度（`VELOCITY_CREEP`、既定10 km/h）以上なら、単路長を平均速度で割って旅行時間を予測します。停止時の見込み時間は、次の2値の大きい方です。
 
 - 制限速度での所要時間に、その時点で単路に残る車のうち今回の観測窓内で最も長い滞在時間を加えた値。制限速度が正でない場合は直前の推定値を基準とします。
 - 今回の観測窓で単路を出た車の最長通過時間。流入が前の窓でも、その時点から数えます。交差点での待ちに対する方向別の補正は別に行います。
 
+微速時は停止時の見込みを上限として、わずかな前進を全区間へ外挿する影響を抑えます。この上限が徐行速度での所要時間より短い場合、停止から徐行速度まで上限を線形に補間します。徐行速度の設定が0以下なら、正の速度は従来どおり外挿します。
+
 例えば100 m、36 km/hの単路で、1台が120秒間に0.15 m進み、ほかに車がいなければ、予測は130秒です。補機2 kWの単路全体での消費は約0.072 kWhです。速度・交通量・密度の観測値と走行中の実消費は変更しません。流出のない渋滞が何周期も続くと、予測が実際の待ち時間を下回ることがあります。
 
-The forecast divides section length by space mean speed and caps the result at the larger of the following two times. A nonpositive mean speed uses the same bound.
+At or above the creep speed (`VELOCITY_CREEP`, default 10 km/h), the forecast divides section length by space mean speed. At a standstill it uses the larger of the following two times.
 
 - Free-flow time at the speed limit plus the longest time a current occupant spent on the section within this window. A nonpositive speed limit uses the previous estimate as the base.
 - The longest full traversal completed in this window, including time since entry in an earlier window. Directional adjustments for intersection delay apply separately.
+
+Below creep speed, the standstill estimate limits extrapolation of tiny movements. If that limit is shorter than the time at creep speed, the limit increases linearly between the two values as speed rises. A nonpositive creep speed leaves all positive speeds uncapped.
 
 On a 100 m section at 36 km/h, a single vehicle moving 0.15 m in 120 s yields a 130 s forecast. A 2 kW auxiliary load then uses about 0.072 kWh over the full section. Measured traffic speed, volume, density and actual driving energy are unchanged. With no departures for several cycles, this estimate can understate the actual wait.
 
