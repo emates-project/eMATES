@@ -13,11 +13,12 @@ from traffic_integrity import overlap
 
 
 GREEN, END = 85000, 145000  # ms
+YELLOW, STOP, RESUME = GREEN + 10000, GREEN + 14500, GREEN + 26000
 PAIRS = 8
 Run = namedtuple("Run", "pairs stops starts passes motion trips")
 
 
-def replay(driver, width=None, delay=None, *, solo=False, seed=131):
+def replay(driver, width=None, delay=None, *, solo=False, seed=131, pulse=False, settings=()):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
         (p / "network.txt").write_text("0,22,1\n1,2222,0,2\n2,22,1\n")
@@ -25,6 +26,7 @@ def replay(driver, width=None, delay=None, *, solo=False, seed=131):
         (p / "init.txt").write_text(
             "NUM_THREAD=1\nRUN_INFO_INTERVAL_MS=1000000\nFLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n"
             "SPEED_LIMIT_SECTION=50\nSPEED_LIMIT_INTERSECTION=50\n"
+            + "".join(line + "\n" for line in settings)
             + ("" if width is None else f"DRIVER_HEADWAY_SPREAD_S={width}\n")
             + ("" if delay is None else f"DRIVER_START_DELAY_MAX_S={delay}\n"))
         if solo:
@@ -32,8 +34,15 @@ def replay(driver, width=None, delay=None, *, solo=False, seed=131):
             demand = "1000,0,2,2-1,0\n"
         else:
             (p / "signals").mkdir()
-            (p / "signals/000001.msf").write_text(f"0 86400000 {END} {GREEN} {END-GREEN}\n")
-            (p / "signals/000001.msa").write_text("2\n2 0 2 2 0 2\n1 0 2 1 0 2\n")
+            red, green, yellow = "2 0 2", "1 0 2", "3 0 2"
+            phases = [(0, red), (GREEN, green)]
+            if pulse:
+                phases.extend([(YELLOW, yellow), (STOP, red), (RESUME, green)])
+            times = [t for t, _ in phases] + [END]
+            durations = " ".join(str(b-a) for a, b in zip(times, times[1:]))
+            (p / "signals/000001.msf").write_text(f"0 86400000 {END} {durations}\n")
+            (p / "signals/000001.msa").write_text(
+                f"{len(phases)}\n" + "".join(f"{c} {c}\n" for _, c in phases))
             demand = "".join(f"{t*1000},0,2,2-1,0\n" * 2 for t in range(1, PAIRS+1))
         (p / "fixedGenerateTable.txt").write_text(demand)
         (p / "trafficCounter.txt").write_text("1,0,1,-0.01,10000\n")
@@ -77,6 +86,22 @@ def replay(driver, width=None, delay=None, *, solo=False, seed=131):
                    (p / "result/vehicleTrip.txt").read_bytes())
 
 
+def discharge(run):
+    # 停止線を越えた前端と検出器での中心通過を区別する。
+    # Classify front crossings separately from centre passages at the counter.
+    front = {}
+    for row in csv.DictReader(run.motion.decode().splitlines()):
+        if row["road"] != "000000000001" or float(row["room"]) < float(row["length"]) / 2 - 1e-8:
+            front.setdefault(row["id"], int(row["ms"]))
+    if set(front) != set(run.stops) or min(front.values()) < GREEN:
+        raise AssertionError("missing or early front crossing")
+    if any(STOP <= t < RESUME for t in front.values()):
+        raise AssertionError("front crossed during red")
+    green = sum(t < YELLOW for t in front.values())
+    yellow = sum(YELLOW <= t < STOP for t in front.values())
+    return green, yellow, len(front) - green - yellow
+
+
 class DriverHeadway(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -113,6 +138,25 @@ class DriverHeadway(unittest.TestCase):
                 self.assertEqual(delayed.passes[lane], {t + dt for t in control.passes[lane]})
                 shifts.append(dt)
         self.assertGreater(len(set(shifts)), 1)
+
+    def test_discharge_by_phase(self):
+        # 青開始の遅れと追従車頭時間を独立に切り替え、黄を含む短い放流を確認。
+        # Toggle each driver trait separately, keeping the signal and demand fixed.
+        cfg = ("FLAG_YELLOW_LOGIT=true", "FLAG_YELLOW_CLEARANCE=true")
+        start = {}
+        for width in (0, .14):
+            for delay in (0, .3):
+                with self.subTest(width=width, delay=delay):
+                    run = replay(DRIVER, width, delay, seed=132, pulse=True, settings=cfg)
+                    counts = discharge(run)
+                    self.assertTrue(all(counts), counts)
+                    first = {lane: min(run.starts[i] for i, l in run.stops.items() if l == lane)
+                             for lane in run.passes}
+                    self.assertTrue(all(GREEN <= t <= GREEN + 1000 * delay for t in first.values()))
+                    if not width:
+                        start[delay] = first
+                    self.assertEqual(first, start[delay])
+                    print("width, delay, green, yellow, next green:", width, delay, *counts)
 
     def test_free_flow(self):
         self.assertTrue(replay(DRIVER, solo=True) == replay(DRIVER, .14, .30, solo=True))
