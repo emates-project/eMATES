@@ -6,6 +6,7 @@
  * @file GVReader.cpp
  */
 #include "GVReader.hpp"
+#include "TableInput.hpp"
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../VehicleEVActor.hpp"
@@ -190,13 +191,8 @@ bool GVReader::readGV(GVManager* gv)
             continue;
         }
 
-        // 数値は文字列の末尾まで読み、オーバーフロー・非有限値を拒否。
-        // Validate the entire numeric field, including range and finiteness.
-        char* end;
-        errno = 0;
-        const double number = std::strtod(value.c_str(), &end);
-        const bool valid = errno != ERANGE && end != value.c_str()
-            && end == value.c_str() + value.size() && std::isfinite(number);
+        double number;
+        const bool valid = table_input::finiteNumber(value, number);
         if ((key == "EV_COMM_PREDICTION_TIME_SLOT" || key == "EV_LINK_ENERGY_MIN_SAMPLES"
              || key == "CS_LOGIT_K")
             && (!valid || number < 1 || number > numeric_limits<int>::max()

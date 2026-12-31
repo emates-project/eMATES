@@ -17,7 +17,7 @@ struct MonitorInput
         std::string id;
         std::string from;
         std::string to;
-        std::string distance;
+        double      distance = 0;
         ulint       interval = 0;
 
         bool isUp() const

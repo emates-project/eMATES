@@ -346,6 +346,10 @@ A missing monitor file installs no monitors of that kind. Assign unique IDs with
 
 For counters, directed link flow, origin inflow and convoy monitors, `1` and `000001` are the same ID within a kind. Different kinds may share a number. Install at most one link monitor per direction of a section and one inflow monitor per origin. The reverse direction is a separate site. Violations stop startup with both line numbers before any monitor output files are opened. Place counters on the same directed section at distinct positions.
 
+第4列の距離（m）は単位記号なしの有限数で指定します。例えば `50` や `-10.5` は有効です。`50m`、`5 0`、`nan` などは、出力を無効にしていても起動時にエラーになります。距離の絶対値が単路長を超えると警告してその感知器を設置しません。0 m や単路の両端も読み込めますが、境界上では通過を検出できない場合があります。
+
+Enter a finite distance in metres in column 4, for example `50` or `-10.5`. Values such as `50m`, `5 0` and `nan` stop startup even when output is disabled. An absolute distance beyond the section length produces a warning and skips that counter. Offsets at the endpoints, including 0 m, are accepted but may miss crossings.
+
 `trafficCounter.txt` の第5列は、実際の計算刻みの正の整数倍（ms）にします。100 ms 刻みでは 30,000 ms は有効で、25,050 ms は無効です。50 ms 刻みならどちらも指定できます。明細・集計を両方とも無効にした場合も起動時に検査します。
 
 Column 5 of `trafficCounter.txt` must be a positive integer multiple of the simulation step in ms. A 100 ms step accepts 30,000 ms and rejects 25,050 ms. A 50 ms step accepts both. Validation runs at startup even when both detail and summary output are disabled.

@@ -5,10 +5,7 @@
 #ifndef EMATES_VEHICLE_TYPE_INPUT_HPP
 #define EMATES_VEHICLE_TYPE_INPUT_HPP
 #include "../VehicleType.hpp"
-#include <AmuStringOperator.hpp>
-#include <cerrno>
-#include <cmath>
-#include <cstdlib>
+#include "TableInput.hpp"
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -47,18 +44,10 @@ struct VehicleRuleInput
 
     bool next(std::istream& input)
     {
-        const char* whitespace = " \t\n\r\f\v";
         while (std::getline(input, line))
         {
             ++lineNumber;
-            amu::string_operator::getSubstantialString(&line, '#');
-            if (line.find_first_not_of(whitespace) == std::string::npos) continue;
-            amu::string_operator::getTokens(&fields, line, ',');
-            for (auto& field : fields)
-            {
-                field.erase(0, field.find_first_not_of(whitespace));
-                field.erase(field.find_last_not_of(whitespace) + 1);
-            }
+            if (!table_input::splitRow(line, fields)) continue;
             types.clear();
             return true;
         }
@@ -84,12 +73,8 @@ struct VehicleRuleInput
         {
             return reject("expected from,to,probability and at least one vehicle type");
         }
-        const auto& field = fields[2];
-        char* end = nullptr;
-        errno = 0;
-        const double value = std::strtod(field.c_str(), &end);
-        if (field.empty() || end != field.c_str() + field.size()
-            || errno == ERANGE || !std::isfinite(value) || value < 0 || value > 1)
+        double value;
+        if (!table_input::finiteNumber(fields[2], value) || value < 0 || value > 1)
         {
             return reject("expected a finite routing probability in [0,1] in column 3");
         }

@@ -158,6 +158,46 @@ class TrafficCounterTest(unittest.TestCase):
                         self.assertEqual(sum(int(row[6]) for row in summary), len(expected))
                         self.assertEqual(int(summary[-1][3]), len(expected))
 
+    def test_invalid_distance(self):
+        # Numeric syntax is checked even without counter output.
+        for value in ("abc", "50m", "5 0", "nan", "+inf", "-infinity", "1e400", ""):
+            options = (NO_DETAIL, NO_SUMMARY) if value == "nan" else ()
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                counters = f"1,1,0,20,1000\n# another counter\n\n7,1,0,{value},1000\n"
+                proc = simulate(case, "1000,1,3,20,0\n", counters, *options, duration=1000)
+                self.assertEqual(proc.returncode, 1, proc.stdout[-1000:])
+                self.assertIn(f"trafficCounter.txt:4: traffic counter ID=000007 "
+                              f"distance_m={value} ", proc.stdout)
+                self.assertNotRegex(proc.stdout, r"(?m)^Time:")
+                self.assertFalse(list((case / "result/inst").glob("trc*.txt")))
+
+    def test_signed_distance_and_section_bounds(self):
+        # Endpoints are valid inputs, independently of crossing detection there.
+        length = DATA1_APPROACH_M
+        offsets = (" +5e1 ", 0, length, -length, length + 0.01, -length - 0.01)
+        counters = "".join(f"{i},1,0,{offset},1000\n"
+                           for i, offset in enumerate(offsets, 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            proc = simulate(case, "1000,1,3,20,0\n", counters, duration=30000)
+            self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+            inst = case / "result/inst"
+            for i in range(1, 7):
+                self.assertEqual((inst / f"trcd{i:06d}.txt").exists(), i <= 4)
+            self.assertEqual(proc.stdout.count("is too large for section"), 2)
+            positive = rows((inst / "trcd000001.txt").read_text())
+            self.assertEqual(len(positive), 1)
+        # Measure the same position from downstream, in a separate run
+        # because two detectors must not share a site.
+        with tempfile.TemporaryDirectory() as tmp:
+            case = Path(tmp)
+            proc = simulate(case, "1000,1,3,20,0\n", f"1,1,0,{50 - length},1000\n",
+                            duration=30000)
+            self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+            negative = rows((case / "result/inst/trcd000001.txt").read_text())
+            self.assertEqual(negative, positive)
+
     def test_invalid_interval(self):
         for value in ("0", "25050", "-100", "", "100.0", "100ms", "4294967300"):
             for flags in ((), (NO_DETAIL, NO_SUMMARY)):

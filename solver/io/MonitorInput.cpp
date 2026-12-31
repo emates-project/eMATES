@@ -3,21 +3,19 @@
  * All Rights Reserved
  * ************************************************************************** */
 #include "MonitorInput.hpp"
+#include "TableInput.hpp"
 #include "../AppMates.hpp"
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../TimeManager.hpp"
 #include <AmuConverter.hpp>
-#include <AmuStringOperator.hpp>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <limits>
 #include <map>
 
 using namespace std;
 using namespace amu::converter;
-using namespace amu::string_operator;
 
 namespace
 {
@@ -36,18 +34,9 @@ ulint counterInterval(
     const string& file, size_t line, const string& id, const string& field)
 {
     const ulint step = AppMates::getTimeManager().unit();
-    ulint interval = 0;
-    for (const char c : field)
-    {
-        if (c < '0' || c > '9'
-            || interval > (numeric_limits<ulint>::max() - (c - '0')) / 10)
-        {
-            interval = 0;
-            break;
-        }
-        interval = interval * 10 + (c - '0');
-    }
-    if (!interval || !step || interval % step)
+    ulint interval;
+    if (!table_input::milliseconds(field, interval)
+        || !interval || !step || interval % step)
     {
         invalidMonitor(
             file, line, "traffic counter ID=" + id + " interval_ms=" + field
@@ -80,10 +69,8 @@ vector<MonitorInput::Row> readRows(
     while (getline(fin, line))
     {
         ++lineNumber;
-        getAdjustString(&line);
-        if (line.empty()) continue;
         vector<string> tokens;
-        getTokens(&tokens, line, ',');
+        if (!table_input::splitRow(line, tokens)) continue;
         if (tokens.size() != columns)
         {
             if (kind == Kind::Counter)
@@ -134,7 +121,12 @@ vector<MonitorInput::Row> readRows(
         }
         if (kind == Kind::Counter)
         {
-            row.distance = tokens[3];
+            if (!table_input::finiteNumber(tokens[3], row.distance))
+            {
+                invalidMonitor(
+                    file, lineNumber, "traffic counter ID=" + row.id
+                        + " distance_m=" + tokens[3] + " expected a finite distance in metres");
+            }
             row.interval = counterInterval(file, lineNumber, row.id, tokens[4]);
         }
         rows.push_back(row);
