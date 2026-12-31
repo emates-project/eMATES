@@ -1,5 +1,6 @@
 // Observe completed ticks in the regression binary only.
 #include "../AppCalc.hpp"
+#include "../io/VehicleTripWriter.hpp"
 #include "../GVManager.hpp"
 #include "../Lane.hpp"
 #include "../ObjectManager.hpp"
@@ -136,6 +137,9 @@ public:
                     if (std::abs(ev->stepEnergy().drive.wheelJ - work) > 1e-6) return false;
                 }
             }
+            // This injected step bypasses the simulator's normal output barrier.
+            if (getGVManager().getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
+                VehicleTripWriter::writeMotionDiagnostics();
             return before.records().size() == unsigned(cross || lead > 0)
                 && beyond.records().empty();
         }

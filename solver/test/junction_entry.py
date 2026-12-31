@@ -21,7 +21,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
              feeder=False, sleeping=None, blocked=False, skew=False, narrow=False,
-             turn_gap=None, turn_start=(6.5, 5.4)):
+             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -132,6 +132,12 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             raise AssertionError(result.stdout[-1500:])
         with (p / "motion.csv").open() as f:
             rows = list(csv.DictReader(f))
+        diagnostic_file = p / "result/motionDiagnostics.csv"
+        if diagnostics is not None:
+            with diagnostic_file.open() as f:
+                diagnostics.extend(csv.DictReader(f))
+        elif diagnostic_file.exists():
+            raise AssertionError("motion diagnostics must be opt-in")
     check_motion(rows)
     paths = {}
     for ms, tick in groupby(rows, lambda r: r["ms"]):
@@ -194,6 +200,66 @@ class JunctionEntry(unittest.TestCase):
         self.assertGreaterEqual(min(map(clearance, held)), -1e-7)
         self.assertEqual(int(held[-1]["ms"]), until - dt)
         self.assertEqual(float(held[-1]["speed"]), 0)
+
+    def test_motion_diagnostics(self):
+        phases = [(0, GREEN, GREEN)]
+        control = simulate(phases, speed=80, offset=2000)
+        flags = ("FLAG_OUTPUT_MOTION_DIAGNOSTICS=true",)
+        rows = []
+        traced = simulate(phases, speed=80, offset=2000, diagnostics=rows,
+                          settings=flags + ("MOTION_TRACE_VEHICLE=all",))
+        self.assertEqual(control, traced)
+        actual = {(r["ms"], r["id"]): r for trace in control.values() for r in trace}
+        self.assertTrue(rows)
+        self.assertEqual(len(rows), len({(r["time_ms"], r["vehicle_id"]) for r in rows}))
+        for r in rows:
+            self.assertNotIn(None, r)
+            self.assertIsNotNone(r["turn"])
+            key = r["time_ms"], r["vehicle_id"]
+            if key in actual:
+                self.assertAlmostEqual(float(r["after_mps"]), float(actual[key]["speed"]))
+            self.assertAlmostEqual(float(r["actual_mps2"]),
+                                   (float(r["after_mps"]) - float(r["before_mps"])) * 10)
+            if r["bound"] == "none":
+                self.assertEqual((r["room_m"], r["bound_source"]), ("", ""))
+        self.assertTrue(any(r["node_id"] == JUNCTION and r["main"] == "1" for r in rows))
+        self.assertTrue(any(r["road_id"] == JUNCTION and not r["main"] for r in rows))
+        selected = control[STRAIGHT_IN][0]["id"]
+        self.assertTrue(any(r["bound"] == "conflict" and r["bound_source"] == selected
+                            and r["main"] == "1" and r["clearance_limited"] == "0"
+                            for r in rows))
+        single = []
+        simulate(phases, speed=80, offset=2000, diagnostics=single,
+                 settings=flags + ("MOTION_TRACE_VEHICLE=" + selected,))
+        self.assertEqual(single, [r for r in rows if r["vehicle_id"] == selected
+                                  or "1" in (r["excess"], r["boundary_limited"],
+                                             r["clearance_limited"])])
+        red = []
+        simulate([(0, RED, RED)], turn=False, diagnostics=red,
+                 settings=flags + ("MOTION_TRACE_VEHICLE=all",))
+        self.assertTrue(any(r["decision"] == "SIGNAL_RED" and r["main"] == "2"
+                            and r["bound"] == "signal" and r["bound_source"] == JUNCTION
+                            and float(r["stop_room_m"]) >= 0 for r in red))
+
+        # Same car across a signal transition, interleaved cars and a missing tick.
+        script = Path(__file__).resolve().parents[2] / "doc/manual/motion_events.py"
+        data = [dict(rows[0], vehicle_id=car, time_ms=str(t), actual_mps2=str(a),
+                     main=color, excess="1") for car, t, a, color in (
+                         ("A", 100, -6, "1"), ("B", 100, -7, "1"),
+                         ("A", 200, -12, "3"), ("A", 400, -8, "2"))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "brakes.csv"
+            with path.open("w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=data[0])
+                w.writeheader()
+                w.writerows(data)
+            output = subprocess.check_output([sys.executable, str(script), str(path)], text=True)
+        events = list(csv.DictReader(output.splitlines()))
+        self.assertEqual(len(events), 3)
+        peak = next(r for r in events if r["ticks"] == "2")
+        self.assertEqual((peak["vehicle_id"], peak["peak_ms"], peak["main"]), ("A", "200", "3"))
+        self.assertEqual(float(peak["peak_mps2"]), 12)
+
 
     def test_phase_clearance(self):
         # At 4 km/h the cab is across the stop line but the centre remains

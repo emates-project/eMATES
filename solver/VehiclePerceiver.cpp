@@ -1076,7 +1076,7 @@ bool VehiclePerceiver::_shouldStopBySignal(
                         break;
                     }
                     room = max(0., room);
-                    _scene->limitMotion(room);
+                    _scene->limitMotion(room, MotionObservation::Bound::Signal, lookupTo->id());
                 }
                 const VirtualLeader* leader = new VirtualLeader(
                     room, 0, VirtualLeader::SIGNAL_RED,
@@ -1588,7 +1588,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
         {
             // 発進準備中も後端が実際に抜けるまで停止線は越えない。
             // Keep the stop-line bound until the rear actually clears.
-            _scene->limitMotion(room);
+            _scene->limitMotion(room, MotionObservation::Bound::Conflict, other->id());
             if (distance < clearanceRange
                 && canPrepareStart(_vehicle, other, room, remaining))
                 return false;
@@ -1846,7 +1846,9 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             {
                 // 旧現示で進入済みなら停止線を守り、休止だけなら予防減速。
                 // Bound travel on a phase change. Sleep alone is only a braking cue.
-                if (prohibited) _scene->limitMotion(ownRoom);
+                if (prohibited)
+                    _scene->limitMotion(ownRoom, MotionObservation::Bound::Conflict,
+                                        headVehicle->id());
                 _scene->addLeader(new VirtualLeader(
                     ownRoom, 0, VirtualLeader::VEHICLE_CLSEC,
                     "Vehicle ID:" + headVehicle->id()));
@@ -2360,7 +2362,7 @@ void VehiclePerceiver::_searchPreferentialAgentInIntersection()
             if (first && first != _vehicle)
             {
                 const double limit = max(0., distanceToMerge(_vehicle) - setback);
-                _scene->limitMotion(limit);
+                _scene->limitMotion(limit, MotionObservation::Bound::Merge, first->id());
                 _scene->addLeader(new VirtualLeader(
                     limit, 0, VirtualLeader::VEHICLE_CLINT2, "Merge:" + first->id()));
             }
