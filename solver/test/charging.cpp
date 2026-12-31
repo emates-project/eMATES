@@ -171,6 +171,74 @@ namespace
         }
     }
 
+    void individualCommands(Checks& check)
+    {
+        for (bool reverse : {false, true})
+        {
+            CSNodeNormal station("000031", "11", nullptr);
+            configure(station, 3, 5);
+            station.setOutPower(3);
+            EV a, b, c, d;
+            a.setId("A");
+            b.setId("B");
+            c.setId("C");
+            d.setId("D");
+            for (auto* car : {reverse ? &c : &a, &b, reverse ? &a : &c, &d})
+            {
+                car->prepare(station, 50, 30);
+                station.addEV(car);
+            }
+            check.expect(station.setOutPower("A", 2) && station.setOutPower("B", 3)
+                             && station.setOutPower("C", 5), "three connected IDs");
+            check.expect(!station.setOutPower("", 2) && !station.setOutPower("D", 1)
+                             && !station.clearOutPower("unknown") && !station.setOutPower("A", -1)
+                             && !station.setOutPower("A", std::numeric_limits<double>::infinity())
+                             && !station.setOutPower("A", std::numeric_limits<double>::quiet_NaN()),
+                         "invalid or queued commands leave allocations intact");
+            check.near(station.chargingTimeForRouting(&a), 18000, "10 kWh at individual 2 kW");
+            station.initCharge();
+            check.near(c.chargeStepJ(), 500, "C 5 kW");
+            check.near(a.chargeStepJ(), 200, "A 2 kW");
+            check.near(b.chargeStepJ(), 300, "B 3 kW");
+            check.near(station.instantaneousCharge(), 1000, "10 kW delivered for 100 ms");
+            check.expect(station.setOutPower("A", 0) && station.clearOutPower("B")
+                             && station.setOutPower("C", 8), "pause, reset, cap");
+            check.expect(std::isinf(station.chargingTimeForRouting(&a)), "paused prediction");
+            station.initCharge();
+            check.near(a.chargeStepJ(), 0, "paused A");
+            check.near(b.chargeStepJ(), 300, "B uses common command");
+            check.near(station.instantaneousCharge(), 300, "sum only applied energy");
+            check.near(c.chargeStepJ(), 500, "individual limit follows the rating");
+            station.removeEV(&a);
+            check.expect(!station.setOutPower("A", 1), "disconnect expires commands");
+            check.near(d.chargeStepJ(), 300, "promoted waiter cannot inherit pause");
+            station.removeEV(&d);
+            station.addEV(&a);
+            check.near(a.chargeStepJ(), 300, "reconnect same pointer and ID");
+            station.setOutPower("A", 1);
+            station.setChargingConversion(CSNodeBase::PowerBasis::AC, .8);
+            station.setSitePowerKW(5);
+            station.initCharge();
+            check.near(c.chargeStepJ(), 160, "AC allocation C");
+            check.near(b.chargeStepJ(), 160, "AC allocation B");
+            check.near(a.chargeStepJ(), 80, "AC command A");
+            check.near(station.instantaneousCharge(), 400, "site AC power converted once");
+        }
+
+        CSNodeNormal ambiguous("000033", "11", nullptr);
+        configure(ambiguous, 2, 5);
+        EV first, second;
+        for (auto* ev : {&first, &second})
+        {
+            ev->setId("duplicate");
+            ev->prepare(ambiguous, 50, 30);
+            ambiguous.addEV(ev);
+        }
+        check.expect(!ambiguous.setOutPower("duplicate", 0)
+                         && !ambiguous.clearOutPower("duplicate"), "ambiguous IDs rejected");
+        check.near(first.chargeStepJ() + second.chargeStepJ(), 1000, "neither connection changed");
+    }
+
     void commands(Checks& check)
     {
         CSNodeNormal station("000003", "11", nullptr);
@@ -774,7 +842,7 @@ namespace
 
         struct Customer : EV
         {
-            void request(CSNodeFast& station, const Plan& plan, double arrivalKWh)
+            void request(CSNodeBase& station, const Plan& plan, double arrivalKWh)
             {
                 prepare(station, 50, arrivalKWh);
                 setTargetCS(&station);
@@ -828,6 +896,40 @@ namespace
                      && offline.chargingVisits().back().quantity.acceptedJ == 0,
                      "release after loss of power");
         station.removeEV(&offline);
+
+        CSNodeNormal normal("000032", "11", nullptr);
+        configure(normal, 1, 5);
+        Customer paused;
+        paused.setId("P");
+        paused.request(normal, small, 10);
+        check.expect(normal.setOutPower("P", 0) && !normal.applyChargingStep(&paused)
+                         && paused.isChargingInCS(), "zero command keeps the quantity session");
+        check.expect(normal.clearOutPower("P") && !normal.applyChargingStep(&paused)
+                         && normal.instantaneousCharge() > 0, "resume the same quantity session");
+        normal.removeEV(&paused);
+
+        CSNodeNormal site("000034", "11", nullptr);
+        configure(site, 2, 75);
+        site.setSitePowerKW(75);
+        Customer timed;
+        timed.setId("T");
+        timed.request(site, limited, 10);
+        EV other;
+        other.setId("U");
+        other.prepare(site, 50, 10);
+        site.addEV(&other);
+        check.expect(site.setOutPower("T", 0), "pause one timed session");
+        site.initCharge();
+        check.expect(!site.applyChargingStep(&timed), "keep paused connection under site limit");
+        check.near(timed.chargingVisits().back().quantity.seconds, 0, "do not spend timed allowance");
+        check.near(other.chargeStepJ(), 75 * 300000, "active connection receives full site power");
+        site.removeEV(&other);
+        check.expect(site.clearOutPower("T"), "restore timed connection");
+        site.initCharge();
+        check.expect(site.applyChargingStep(&timed), "resume and finish in 240 s");
+        check.near(timed.chargingVisits().back().quantity.seconds, 240, "active charging time");
+        check.near(site.instantaneousCharge(), 5 * kWh, "only requested energy accepted");
+        site.removeEV(&timed);
         AppMates::getTimeManager().setUnit(unit);
     }
 
@@ -856,6 +958,7 @@ int main()
     chargingWaypoints(check);
     repeatedVisits(check);
     perVehiclePower(check);
+    individualCommands(check);
     commands(check);
     occupancy(check);
     CSNodeNormal normal("000003", "11", nullptr);
