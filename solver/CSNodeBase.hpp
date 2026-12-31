@@ -9,6 +9,7 @@
 #include "CSWaitInformation.hpp"
 #include "ODNode.hpp"
 #include <cstddef>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -108,6 +109,11 @@ public:
     bool setChargingConversion(PowerBasis basis, double efficiency);
     double chargingEfficiency() const { return _chargingEfficiency; }
     double batteryPowerKW() const;
+
+    // 定格と同じ基準点の施設合計 [kW]。刻み間に設定する。0 は休止。
+    // Total kW on the same basis as the rating. Configure between steps.
+    bool setSitePowerKW(double value);
+    double sitePowerKW() const { return _sitePowerKW; }
     // 新規の給電先として利用可能か。既に接続中の車両や道路通過には適用しない。
     // Availability for new charging visits, not existing connections or road access.
     bool availableForCharging() const { return capacity() > 0 && batteryPowerKW() > 0; }
@@ -194,6 +200,20 @@ protected:
 
     // 電池側の累計受入量 [J] / Cumulative battery gain [J].
     double _integratedCharge;
+
+    virtual double batteryPowerForUnlocked(const VehicleEV*) const
+    {
+        return batteryPowerKW();
+    }
+    double batterySitePowerKW() const;
+
+    double _sitePowerKW {std::numeric_limits<double>::infinity()};
+    struct Allocation
+    {
+        VehicleEV* vehicle;
+        double joules, seconds, acceptedJ;
+    };
+    std::vector<Allocation> _allocations;
 
     PowerBasis _powerBasis {PowerBasis::Battery};
     double _chargingEfficiency {1.0};

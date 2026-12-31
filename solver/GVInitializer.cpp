@@ -182,6 +182,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString("SPEED_LIMIT_FILE", dataPath + "speedLimit.txt");
     // [EV]
     gv.setNewString("CS_LIST_FILE", dataPath + "csList.txt");
+    gv.setNewString("CS_SITE_POWER_FILE", "");
 
     //--------------------------------------------------------------------------
     // 交差点属性指定ファイル用ディレクトリ

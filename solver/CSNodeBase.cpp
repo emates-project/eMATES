@@ -7,6 +7,7 @@
 #include "AppMates.hpp"
 #include "VehicleEV.hpp"
 #include "VehicleEVBodyProperty.hpp"
+#include "SiteCharging.hpp"
 
 #include <AmuConverter.hpp>
 #include <algorithm>
@@ -17,6 +18,23 @@
 #include <string>
 
 using amu::converter::formatId;
+
+namespace
+{
+    site_power::Load chargingLoad(VehicleEV* ev, const CSNodeBase* station, double portKW)
+    {
+        const auto* body = static_cast<const VehicleEVBodyProperty*>(ev->body());
+        const auto* session = ev->quantitySession(station);
+        const double start = ev->batteryRemain();
+        const double target = session
+            ? std::min(session->plan.targetJ, start + session->remainingBudgetJ(station->chargingEfficiency()))
+            : body->energyAtSOC(CSNodeBase::chargingTargetSOC());
+        return {ev_energy::acceptance(body->chargingCurve()), body->batteryCapacityWs(),
+                start, target, portKW, session ? session->remainingSeconds()
+                                               : std::numeric_limits<double>::infinity(),
+                start, 0};
+    }
+}
 
 ////======================================================================
 CSNodeBase::CSNodeBase(const std::string& id, const std::string& type, RoadMap* parent) : ODNode(id, type, parent)
@@ -55,13 +73,44 @@ void CSNodeBase::initCharge()
 {
     std::lock_guard<std::mutex> lock(_stationMutex);
     _instantaneousCharge = 0;
+    _allocations.clear();
+    if (!std::isfinite(_sitePowerKW) || _waitingLine.empty()) return;
+
+    // 並列行動前の接続車だけに配分。途中の入庫や繰上げは次の刻みから。
+    // Freeze connections before parallel actions. New admissions start next tick.
+    const auto n = std::min(_waitingLine.size(), static_cast<std::size_t>(_capacity));
+    std::vector<site_power::Load> loads;
+    loads.reserve(n);
+    std::vector<site_power::Load*> connected;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        auto* ev = _waitingLine[i];
+        loads.push_back(chargingLoad(ev, this, batteryPowerForUnlocked(ev)));
+        connected.push_back(&loads.back());
+    }
+    double remaining = AppMates::getTimeManager().unit() / 1000.;
+    while (remaining > 0)
+    {
+        const double dt = site_power::advance(connected, batterySitePowerKW(), remaining);
+        if (!(dt > 0)) break;
+        remaining -= dt;
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const auto& load = loads[i];
+        _allocations.push_back({_waitingLine[i], load.energyJ - load.startJ, load.seconds, 0});
+    }
 }
 
 ////======================================================================
 double CSNodeBase::instantaneousCharge() const
 {
     std::lock_guard<std::mutex> lock(_stationMutex);
-    return _instantaneousCharge;
+    // 給電を実際に適用した分だけ、実行順に依存せず集計する。
+    // Sum only accepted deliveries in snapshot order, independent of thread order.
+    double joules = _instantaneousCharge;
+    for (const auto& slot : _allocations) joules += slot.acceptedJ;
+    return joules;
 }
 
 ////======================================================================
@@ -130,6 +179,8 @@ void CSNodeBase::removeEV(VehicleEV* vehicle)
         assert(false && "Missing assigned charging port");
         return;
     }
+    for (auto& slot : _allocations)
+        if (slot.vehicle == vehicle) slot.vehicle = nullptr;
     _waitingLine.erase(it);
     vehicle->setChargingInCS(false);
     vehicle->setWaiting(false);
@@ -176,15 +227,24 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
     auto* session = vehicle->quantitySession(this);
     const double targetJ = session ? session->plan.targetJ : body.energyAtSOC(chargingTargetSOC());
     const double startJ = vehicle->batteryRemain();
-    const double powerKW = batteryPowerKW();
+    const double powerKW = batteryPowerForUnlocked(vehicle);
     const double budgetJ = session ? session->remainingBudgetJ(_chargingEfficiency)
                                    : std::numeric_limits<double>::infinity();
     const double seconds = session ? std::min(unitMs / 1000.0, session->remainingSeconds())
                                    : unitMs / 1000.0;
-    const auto step = body.chargeForSeconds(
-        startJ, std::min(targetJ, startJ + budgetJ), powerKW, seconds);
+    Allocation* slot = nullptr;
+    if (std::isfinite(_sitePowerKW))
+    {
+        for (auto& entry : _allocations)
+            if (entry.vehicle == vehicle) { slot = &entry; break; }
+        if (!slot) return false;
+        slot->vehicle = nullptr; // 一回限り / consume once
+    }
+    const auto step = slot ? ev_energy::Charge{slot->joules, slot->seconds}
+        : body.chargeForSeconds(startJ, std::min(targetJ, startJ + budgetJ), powerKW, seconds);
     const double deliveredJ = vehicle->applyStationEnergy(step.joules, _chargingEfficiency);
-    _instantaneousCharge += deliveredJ;
+    if (slot) slot->acceptedJ = deliveredJ;
+    else _instantaneousCharge += deliveredJ;
     _occupancy += unitMs;
     if (session)
     {
@@ -195,6 +255,7 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
                 session->plan.budgetYen / session->plan.pricePerKWh);
         if (std::isfinite(step.seconds)) session->seconds += step.seconds;
         if (vehicle->batteryRemain() >= targetJ) session->reason = "target";
+        else if (slot && !(powerKW > 0)) return false; // 休止中 / paused
         else if (!(powerKW > 0)) session->reason = "power_unavailable";
         else if (session->remainingSeconds() <= 1e-8) session->reason = "time_limit";
         else if (budgetJ <= deliveredJ + 1e-7) session->reason = "budget";
@@ -214,9 +275,21 @@ bool CSNodeBase::setChargingConversion(PowerBasis basis, double efficiency)
 }
 
 //======================================================================
+bool CSNodeBase::setSitePowerKW(double value)
+{
+    if (!(value >= 0) || !std::isfinite(value * 1000)) return false;
+    _sitePowerKW = value;
+    return true;
+}
+
+double CSNodeBase::batterySitePowerKW() const
+{
+    return _powerBasis == PowerBasis::AC ? _sitePowerKW * _chargingEfficiency : _sitePowerKW;
+}
+
 double CSNodeBase::batteryPowerKW() const
 {
-    const double limit = outPower();
+    const double limit = std::min(outPower(), _sitePowerKW);
     if (!std::isfinite(limit) || limit <= 0) return 0;
     return _powerBasis == PowerBasis::AC ? limit * _chargingEfficiency : limit;
 }
