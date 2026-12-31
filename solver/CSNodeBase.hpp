@@ -232,6 +232,10 @@ protected:
     // 電池側の累計受入量 [J] / Cumulative battery gain [J].
     double _integratedCharge;
 
+    // 個別制御の有効期間は接続中のみ。呼出元がCSをロックする。
+    // Connection-scoped controls. The caller holds the station lock.
+    virtual void disconnectUnlocked(const VehicleEV*) {}
+    virtual bool pausedUnlocked(const VehicleEV*) const { return false; }
     virtual double batteryPowerForUnlocked(const VehicleEV*) const
     {
         return batteryPowerKW();

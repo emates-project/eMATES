@@ -7,6 +7,7 @@
 
 #include "CSNodeBase.hpp"
 #include <limits>
+#include <unordered_map>
 
 class ChargerNormal;
 
@@ -26,6 +27,11 @@ public:
     void setRatingPower(double ratingPower) override;
     // 1台あたりの出力上限 [kW]。0 は停止。
     void setOutPower(double outPower) override;
+
+    // 今回の接続だけに有効。未指定は共通値、明示した 0 kW は休止。
+    // This connection only. An absent command uses the default, 0 kW pauses.
+    bool setOutPower(const std::string& vehicleId, double kW);
+    bool clearOutPower(const std::string& vehicleId);
 
     // 現在枠の価格 / Current price, prices()[0] [as supplied]
     double priceForRouting() const override;
@@ -55,6 +61,16 @@ protected:
     // 基底クラスのオーバーライド
 
     ChargerBase* _findCharger(VehicleEV* vehicle) const override;
+
+private:
+    const VehicleEV* connectedEVUnlocked(const std::string& id) const;
+    double batteryPowerForUnlocked(const VehicleEV* vehicle) const override;
+    bool pausedUnlocked(const VehicleEV* vehicle) const override;
+    void disconnectUnlocked(const VehicleEV* vehicle) override
+    {
+        _commandsKW.erase(vehicle);
+    }
+    std::unordered_map<const VehicleEV*, double> _commandsKW;
 
 };
 

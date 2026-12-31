@@ -196,6 +196,7 @@ void CSNodeBase::removeEV(VehicleEV* vehicle)
     }
     for (auto& slot : _allocations)
         if (slot.vehicle == vehicle) slot.vehicle = nullptr;
+    if (connected) disconnectUnlocked(vehicle);
     _waitingLine.erase(it);
     vehicle->setChargingInCS(false);
     vehicle->setWaiting(false);
@@ -270,7 +271,7 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
                 session->plan.budgetYen / session->plan.pricePerKWh);
         if (std::isfinite(step.seconds)) session->seconds += step.seconds;
         if (vehicle->batteryRemain() >= targetJ) session->reason = "target";
-        else if (slot && !(powerKW > 0)) return false; // 休止中 / paused
+        else if (!(powerKW > 0) && (slot || pausedUnlocked(vehicle))) return false; // 休止中 / paused
         else if (!(powerKW > 0)) session->reason = "power_unavailable";
         else if (session->remainingSeconds() <= 1e-8) session->reason = "time_limit";
         else if (budgetJ <= deliveredJ + 1e-7) session->reason = "budget";

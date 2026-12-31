@@ -484,3 +484,13 @@ The forecast copies connected and queued requests, honoring confirmed targets, r
 上記の 90 kW の例で残り 1 kWh と 4 kWh、損失・待機車なしなら、1 台目は 80 秒後、2 台目は残り 3 kWh を 60 kW で受け取り開始から 260 秒後に完了します。100 ms 刻みの回帰試験 `site-power` では、それぞれ 800、2,600 刻みで予測と一致します。
 
 At the 90 kW site above, with 1 and 4 kWh outstanding, no losses and no queued EVs, the first EV finishes after 80 s. Its peer receives the remaining 3 kWh at 60 kW and finishes at 260 s. The `site-power` regression checks zero timing error at steps 800 and 2,600 with a 100 ms step.
+
+### 普通CSの車両別出力指令 / Per-EV commands at normal stations
+
+普通CSの C++ API では、`setOutPower(3.0)` が未指定車の共通値です。接続後、各ステップの `initCharge()` より前に `setOutPower("A", 2.0)` と指定すると、接続中のIDが A の車両だけに 2 kW を指令します。個別の 0 kW は接続を維持した休止です。`clearOutPower("A")` で共通値に戻り、離脱すると個別指令は失効します。接続車を一意に特定できないID、負値、非有限値は `false` を返し、従来の指令を保持します。
+
+The normal-station C++ API uses `setOutPower(3.0)` as the default per EV. After connection, before the step's `initCharge()`, call `setOutPower("A", 2.0)` to request 2 kW for the connected EV with ID A. An explicit 0 kW pauses the connection. `clearOutPower("A")` restores the default. Disconnecting expires the override. If the ID does not uniquely identify a connected EV, or the value is negative or non-finite, the call returns `false` without changing the command.
+
+指令は定格と同じ電力基準を用い、定格・車両の受電上限・施設上限を適用します。実給電の合計は `instantaneousCharge()` が返す電池側の J をステップ幅の ms で割って kW に換算します。例えば損失や追加制約がなければ、2・3・5 kW の3台は 100 ms で合計 1,000 J、平均 10 kW です。
+
+Commands use the same power basis as the rating and remain subject to the rating, vehicle acceptance and site limit. Divide the accepted battery energy in J from `instantaneousCharge()` by the step length in ms to obtain mean battery kW. Without losses or further constraints, 2, 3 and 5 kW deliver 1,000 J in 100 ms, averaging 10 kW in total.
