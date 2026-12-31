@@ -100,6 +100,9 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // Whether to output rearmost vehicle data in convoy
     gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", true);
 
+    // 車線別の停止列と交差点閉塞 / Lane queues and upstream junction blockage
+    gv.setNewFlag("FLAG_OUTPUT_LANE_QUEUES", false);
+
     // 旅行距離，旅行時間を出力するか
     // Whether to output trip-distance and trip time
     gv.setNewFlag("FLAG_OUTPUT_TRIP_INFO", true);

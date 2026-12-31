@@ -222,6 +222,7 @@ Provide definitions for each monitor. The current `-m` / `-M` switches toggle tr
 | `FLAG_OUTPUT_LINK_FLOW_MONITOR_S` | Flag | `true` | リンク交通流の統計を出力 | Write aggregate link flow observations |
 | `FLAG_OUTPUT_INFLOW_MONITOR` | Flag | `true / false` | 流入観測結果を出力 | Write inflow measurements |
 | `FLAG_OUTPUT_CONVOY_MONITOR` | Flag | `true / false` | 車列最後尾を出力 | Write queue tail observations |
+| `FLAG_OUTPUT_LANE_QUEUES` | Flag | `false` | 車線別の停止列・上流交差点閉塞を出力 | Write lane queues and upstream blockage |
 | `INTERVAL_CONVOY_MONITOR` | Numeric | `30` | 車列最後尾の出力間隔 [s]。正の整数 | Queue tail output interval [s], positive integer |
 | `FLAG_OUTPUT_TRIP_INFO` | Flag | `true / false` | トリップの距離・時間を出力 | Write trip distance and time |
 | `FLAG_OUTPUT_RUN_INFO` | Flag | `true` | 完了ステップと刻み幅を進捗ファイルに出力 | Write the completed step and step duration to the progress file |

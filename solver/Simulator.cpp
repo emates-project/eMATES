@@ -10,11 +10,13 @@
 #include "CSNodeBase.hpp"
 #include "ClockerManager.hpp"
 #include "Config.hpp"
+#include "ConvoyMonitor.hpp"
 #include "CustomMessage.hpp"
 #include "GVManager.hpp"
 #include "Intersection.hpp"
 #include "Lane.hpp"
 #include "LaneBundle.hpp"
+#include "LinkFlowRecord.hpp"
 #include "LoggerManager.hpp"
 #include "ObjectManager.hpp"
 #include "ODNode.hpp"
@@ -705,6 +707,20 @@ void Simulator::_observeLinkFlow()
 
     AppMates::getScheduleManager().finalizeLinkFlowObservations();
 
+    // 公開済みの車線順を利用し、走行判断前に同じ方向の観測窓で集計する。
+    // Sample published lanes before actions. Use the actual directional link window.
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_LANE_QUEUES"))
+    {
+        auto& clock = AppMates::getTimeManager();
+        for (auto* monitor : AppMates::getObjectManager().convoyMonitors())
+        {
+            monitor->sampleQueues(clock.time(), clock.unit());
+            const auto* flow = monitor->section()->linkFlowRecord(monitor->isUp());
+            if (flow->windowStart() == clock.time())
+                ConvoyMonitorWriter().writeQueues(*monitor, true);
+        }
+    }
+
     /*
      * 経路探索用ネットワークのコストの更新
      *   上記リンク旅行時間の更新後でなければならない
@@ -831,6 +847,11 @@ void Simulator::writeResultAtExit() const
     // On controlled interruption, flush the last completed step only.
     writeRunInfo();
     const auto& gv = AppMates::getGVManager();
+    if (_roadMap && _vehicleGenerator && gv.getFlag("FLAG_OUTPUT_LANE_QUEUES"))
+    {
+        for (auto* monitor : AppMates::getObjectManager().convoyMonitors())
+            ConvoyMonitorWriter().writeQueues(*monitor, false);
+    }
     if (_roadMap && _vehicleGenerator && gv.getFlag("FLAG_OUTPUT_EV_LINK_ENERGY"))
     {
         LinkFlowMonitorWriter().writeEnergy(*_roadMap);

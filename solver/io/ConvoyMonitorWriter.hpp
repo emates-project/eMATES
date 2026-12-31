@@ -41,6 +41,8 @@ public:
      */
     void writeRecord(ConvoyMonitor* monitor) const;
 
+    void writeQueues(ConvoyMonitor& monitor, bool closed) const;
+
 private:
     /**
      * @~japanese
