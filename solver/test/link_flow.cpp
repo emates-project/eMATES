@@ -5,6 +5,7 @@
 #include "../RoadMap.hpp"
 #include "../Section.hpp"
 #include <cfenv>
+#include <string>
 
 namespace
 {
@@ -15,6 +16,11 @@ namespace
             setId(id);
             _location.setSectionInflowTime(entry);
             _location.setDistanceFromInflowBorder(0);
+        }
+
+        void progress(double metres)
+        {
+            _location.setDistanceFromInflowBorder(metres);
         }
 
         void advanceMetre()
@@ -198,5 +204,79 @@ int main()
     clock.increment();
     measure();
     check.near(flow.meanVelocityInSection(), .01, "98 m traveled before leaving");
+    // ほぼ停止した車の微小な前進で旅行時間を発散させない。
+    // Approach a standstill continuously without editing the measured speed.
+    for (const double moved : {0., 1.e-9, .001, 1., 50.})
+    {
+        Car slow("000005", clock.time());
+        slow.progress(moved);
+        lane->agents().push_back(&slow);
+        clock.setTime(clock.time() + 120000);
+        measure();
+        check.near(flow.estimatedTravelTimeInSection(), 130000, "queue delay [ms]");
+        check.near(flow.estimatedTravelTime(1), 130000, "unobserved turn [ms]");
+        const auto* sample = energy.windowAt(clock.time());
+        check.expect(sample && sample->travelMs == 130000, "EV forecast window [ms]");
+        check.expect(std::abs(120000 * flow.meanVelocityInSection() - moved) < 1.e-12,
+                     "space mean speed preserves very small movements");
+        check.near(flow.volumeInSection() * 12000000, moved, "measured distance [m]");
+        check.near(flow.densityInSection(), .01, "density unaffected");
+        lane->clearAgents();
+        clock.increment();
+        measure();
+        check.near(flow.estimatedTravelTimeInSection(), 10000, "empty after queue");
+    }
+
+    // 120秒の窓をまたいで実際に180秒要した車。最後の1cmだけで全線を推定しない。
+    // A real 180 s traversal straddles two windows. Only 1 cm is in the last one.
+    Car late("000006", clock.time());
+    late.progress(99.99);
+    lane->agents().push_back(&late);
+    clock.setTime(clock.time() + 120000);
+    measure();
+    check.near(flow.estimatedTravelTimeInSection(), 120000 * 100 / 99.99,
+               "observed slow progress below the bound");
+    clock.setTime(clock.time() + 60000 - clock.unit());
+    flow.recordOutflowFromSection(&late);
+    lane->clearAgents();
+    clock.increment();
+    measure();
+    check.near(flow.estimatedTravelTimeInSection(), 180000, "full completed passage [ms]");
+    check.near(flow.estimatedTravelTime(0), 180000, "before intersection exit [ms]");
+    check.expect(std::abs(flow.meanVelocityInSection() * 60000 - .01) < 1.e-10,
+                 "last centimetre belongs to the new window");
+
+    // 当該窓の流出実績を次の渋滞へ持ち越さない。
+    // Do not carry the last completion bound into a new queue.
+    Car creeping("000007", clock.time());
+    creeping.progress(.001);
+    lane->agents().push_back(&creeping);
+    clock.setTime(clock.time() + 1000);
+    measure();
+    check.near(flow.estimatedTravelTimeInSection(), 11009, "fresh queue [ms]");
+    lane->clearAgents();
+
+    // 短い窓で観測した通常走行を、停止車用の予測で切り詰めない。
+    // One second of motion at 20 km/h implies 18 s, even without a departure.
+    int nextId = 8;
+    auto forecast = [&](double kmh) {
+        Car moving(std::to_string(nextId++).c_str(), clock.time());
+        moving.progress(kmh / 3.6);
+        lane->agents().push_back(&moving);
+        clock.setTime(clock.time() + 1000);
+        measure();
+        lane->clearAgents();
+        return flow.estimatedTravelTimeInSection();
+    };
+    check.near(forecast(20), 18000, "moving traffic retains observed speed");
+    check.near(forecast(10), 36000, "at creep speed");
+    check.near(forecast(9.999), 35997.5, "continuous below creep speed");
+    check.near(forecast(10.001), 360000 / 10.001, "continuous above creep speed");
+    check.near(forecast(0), 11000, "zero speed after a slow window");
+    app.getGVManager().resetNumeric("VELOCITY_CREEP", 5);
+    check.near(forecast(6), 60000, "configured creep speed");
+    app.getGVManager().resetNumeric("VELOCITY_CREEP", 0);
+    check.near(forecast(5), 72000, "no positive creep range");
+    check.near(forecast(0), 11000, "zero speed with no creep range");
     return check.failures == 0 ? 0 : 1;
 }

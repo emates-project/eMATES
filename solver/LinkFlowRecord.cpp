@@ -101,10 +101,11 @@ void LinkFlowRecord::recordOutflowFromSection(const Vehicle* vehicle)
 
     // 計測時間帯における単路部の走行時間
     // Travel time on the section during the observation period
-    ulint duration = AppMates::getTimeManager().time()
-        - max(vehicle->location()->sectionInflowTime(), _startTime)
-        + AppMates::getTimeManager().unit();
-    _sumTimeRecordsInSection += duration;
+    auto& clock = AppMates::getTimeManager();
+    const ulint entry = vehicle->location()->sectionInflowTime();
+    const ulint exit = clock.time() + clock.unit();
+    _sumTimeRecordsInSection += exit - max(entry, _startTime);
+    _longestPassageMs = max(_longestPassageMs, exit - entry);
 }
 
 //==============================================================================
@@ -195,21 +196,32 @@ void LinkFlowRecord::calcMacroQuantities()
     _volumeInSection = area > 0 ? sumDistances / area : 0; //[veh/ms]
     const double freeSpeed = _section->speedLimit(isUp) / 3600.0; //[m/ms]
     _meanVelocityInSection = sumTimes > 0 ? sumDistances / sumTimes : freeSpeed;
-    if (_meanVelocityInSection > 0)
+    // 微速を全区間へ外挿しすぎない。速度・密度・交通量は観測値のまま。
+    // Bound the forecast, not the measurements. A small displacement at
+    // the end of a queue must approach the same estimate as a full stop.
+    // 実際に長時間かかった通過を、短い観測窓で切り詰めない。
+    // Preserve evidence of longer trips completed across window boundaries.
+    const double length = _section->length();
+    const double baseTime = freeSpeed > 0 ? length / freeSpeed : _estimatedTravelTimeInSection;
+    const double bound = max(baseTime + longestStay, double(_longestPassageMs));
+    const double v = _meanVelocityInSection;
+    _estimatedTravelTimeInSection = bound;
+    if (v > 0)
     {
-        _estimatedTravelTimeInSection = _section->length() / _meanVelocityInSection;
+        // 徐行速度以上では短い観測窓でも実測速度を優先する。
+        // A short window must not clip ordinary traffic. Use the original
+        // estimate from the configured creep speed [km/h] upwards.
+        const double creep = AppMates::getGVManager().getNumeric("VELOCITY_CREEP") / 3600.;
+        if (v * bound >= length || v >= creep)
+            _estimatedTravelTimeInSection = length / v;
+        else if (creep * bound < length)
+        {
+            // 停止時の上限が徐行所要時間より短い場合、境界まで線形補間。
+            // Join the standstill bound continuously to the time at creep speed.
+            _estimatedTravelTimeInSection += (v / creep) * (length / creep - bound);
+        }
     }
-    else
-    {
-        // 全車停止時は自由流旅行時間に観測窓内の最長滞在時間を加える。
-        // At standstill add the longest observed stop in this window to free
-        // flow time. Stops overlap, so summing them would count the delay twice.
-        // 制限速度が正でないときは直前の推定値を基準にする。
-        // If the speed limit is nonpositive, retain the last estimate as base.
-        const double baseTime = freeSpeed > 0
-            ? _section->length() / freeSpeed : _estimatedTravelTimeInSection;
-        _estimatedTravelTimeInSection = baseTime + longestStay;
-    }
+
     // 物理推定に使う旅行時間も同じ観測時刻で確定する。
     // Preserve the travel-time input alongside observations at the same cutoff.
     const bool keepTime = _densityInSection > 0
