@@ -1,5 +1,7 @@
 #pragma once
 
+#include "EVChargingCurve.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -42,25 +44,31 @@ namespace charging_quantity
         }
     };
 
-    inline double limitJ(double seconds, double budget, double price, double kW, double efficiency)
+    inline double budgetLimitJ(double budget, double price, double efficiency)
     {
-        const double infinity = std::numeric_limits<double>::infinity();
-        return std::min(seconds > 0 ? seconds * kW * 1000 : infinity,
-                        budget > 0 && price > 0 ? budget / price * kWh * efficiency : infinity);
+        return budget > 0 && price > 0 ? budget / price * kWh * efficiency
+                                       : std::numeric_limits<double>::infinity();
     }
 
     // 最も消費の多い途中地点にも予備量を残す。後続区間の実際の予測は各候補で再検査。
     // Cover the worst prefix even when a later descent recovers energy. Replay every proposal.
     inline std::vector<Plan> proposals(
         const Policy& policy, double capacityJ, double arrivalJ, double reserveJ,
-        double kW, double efficiency, const Demand& onward)
+        double kW, double efficiency, const Demand& onward,
+        const ev_energy::ChargingCurve* curve = nullptr)
     {
         if (!(kW > 0) || !(efficiency > 0 && efficiency <= 1)
             || !(arrivalJ > 0 && arrivalJ < capacityJ && arrivalJ >= reserveJ)) return {};
         const double minimum = onward.peakJ + std::max(0.001, reserveJ);
         const double needed = onward.netJ + capacityJ * policy.finalSOC;
-        const double cap = std::min(capacityJ, arrivalJ + limitJ(
-            policy.maxSeconds, policy.budgetYen, policy.pricePerKWh, kW, efficiency));
+        const auto& acceptance = ev_energy::acceptance(curve);
+        double cap = std::min(capacityJ, arrivalJ + budgetLimitJ(
+            policy.budgetYen, policy.pricePerKWh, efficiency));
+        if (policy.maxSeconds > 0)
+        {
+            const auto charge = acceptance.integrate(capacityJ, arrivalJ, cap, kW, policy.maxSeconds);
+            cap = std::min(cap, arrivalJ + charge.joules);
+        }
         if (cap < minimum) return {};
         std::vector<double> targets {
             minimum, std::min(cap, needed), std::min(cap, capacityJ * policy.targetSOC)};
@@ -78,7 +86,7 @@ namespace charging_quantity
             plan.pricePerKWh = policy.pricePerKWh;
             plan.billedKWh = plan.requestJ / efficiency / kWh;
             plan.paymentYen = plan.pricePerKWh * plan.billedKWh;
-            plan.serviceSeconds = plan.requestJ / (1000 * kW);
+            plan.serviceSeconds = acceptance.integrate(capacityJ, arrivalJ, target, kW).seconds;
             plan.laterJ = std::max(0.0, needed - target);
             plan.laterPaymentYen = policy.laterPricePerKWh * plan.laterJ / kWh;
             plan.maxSeconds = policy.maxSeconds;
@@ -123,16 +131,16 @@ namespace charging_quantity
         const char* reason = "in_progress";
         double paymentYen() const { return billedKWh * plan.pricePerKWh; }
         double shortfallJ() const { return std::max(0.0, confirmedJ - acceptedJ); }
-        double availableJ(double kW, double efficiency) const
+        double remainingSeconds() const
         {
-            if (!(kW > 0)) return 0;
-            const double timeJ = plan.maxSeconds > 0
-                ? std::max(0.0, plan.maxSeconds - seconds) * kW * 1000
-                : std::numeric_limits<double>::infinity();
-            const double budgetJ = plan.budgetYen > 0 && plan.pricePerKWh > 0
-                ? std::max(0.0, plan.budgetYen - paymentYen()) / plan.pricePerKWh * kWh * efficiency
-                : std::numeric_limits<double>::infinity();
-            return std::min(timeJ, budgetJ);
+            return plan.maxSeconds > 0 ? std::max(0.0, plan.maxSeconds - seconds)
+                                        : std::numeric_limits<double>::infinity();
+        }
+        double remainingBudgetJ(double efficiency) const
+        {
+            if (!(plan.budgetYen > 0)) return std::numeric_limits<double>::infinity();
+            const double remaining = plan.budgetYen - paymentYen();
+            return remaining <= 0 ? 0 : budgetLimitJ(remaining, plan.pricePerKWh, efficiency);
         }
     };
 }

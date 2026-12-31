@@ -67,7 +67,7 @@ namespace
             clock.increment();
             act();
             track.renewAgentOrder();
-            check.near(batteryRemain() - initial, station.batteryPowerKW() * ms,
+            check.near(batteryRemain() - initial, spec().chargingPowerKW(initial, station.batteryPowerKW()) * ms,
                        "charging without driving auxiliaries");
 
             // Use the same charging step through the final partial tick. Calling

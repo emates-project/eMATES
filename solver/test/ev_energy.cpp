@@ -42,6 +42,10 @@ namespace
         check.near(plan.costYen, 90, "energy bill without time cost");
         check.near(plan.distanceM, 12000, "external metres only");
         check.near(plan.travelSeconds + plan.serviceSeconds + plan.waitSeconds, 910, "external seconds");
+        ev_energy::ChargingCurve slow;
+        slow.add(0, 15);
+        check.expect(evaluate(p, exit, &slow).status == Status::InsufficientDwell,
+                     "outside station cannot finish at vehicle limit");
         p.before.front().demandJ = 7.5*k;
         check.expect(evaluate(p, exit).feasible(), "exactly at reserve");
         p.before.front().demandJ = 8*k;
@@ -364,6 +368,126 @@ namespace
         clock.setUnit(original);
     }
 
+    void checkAcceptance(Checks& check)
+    {
+        using namespace charging_quantity;
+        struct Customer : EV
+        {
+            void start(CSNodeBase& station, double arrivalKWh,
+                       const std::shared_ptr<ev_energy::ChargingCurve>& curve)
+            {
+                prepare(station, 60, arrivalKWh, 50);
+                static_cast<VehicleEVBodyProperty*>(_body.get())->setChargingCurve(curve);
+            }
+            void request(CSNodeFast& station, const Plan& plan)
+            {
+                setTargetCS(&station);
+                _quantity = plan;
+                station.addEV(this);
+            }
+        };
+        auto curve = std::make_shared<ev_energy::ChargingCurve>();
+        check.expect(curve->add(0, 60) && curve->add(.6, 30), "synthetic acceptance curve");
+        CSNodeFast station("000020", "1111", nullptr);
+        configure(station, 1, 60);
+        auto& clock = AppMates::getTimeManager();
+        const auto original = clock.unit();
+        for (int ms : {100, 7000, 850000})
+        {
+            clock.setUnit(ms);
+            for (int arrival : {10, 30})
+            {
+                Customer car;
+                car.start(station, arrival, curve);
+                station.addEV(&car);
+                const double forecast = station.chargingTimeForRouting(&car);
+                check.near(forecast, arrival == 10 ? 2400 : 1200, "40 or 20 minutes");
+                station.renewEstimatedWaitingTime();
+                check.near(station.estimatedWaitingTime(), forecast, "release time");
+                int elapsed = 0;
+                bool complete = false;
+                while (!complete && elapsed < 2400000)
+                {
+                    complete = station.applyChargingStep(&car);
+                    elapsed += ms;
+                }
+                check.expect(complete && elapsed >= 1000 * forecast
+                             && elapsed < 1000 * forecast + ms, "tick-rounded completion");
+                check.near(car.batteryRemain(), 40 * kWh, "stop at 80% usable");
+                station.removeEV(&car);
+            }
+        }
+        Customer car;
+        car.start(station, 10, curve);
+        const auto& body = *static_cast<const VehicleEVBodyProperty*>(car.body());
+        check.near(body.chargingPowerKW(30 * kWh - 1, 90), 60, "lower band");
+        check.near(body.chargingPowerKW(30 * kWh, 90), 30, "inclusive breakpoint");
+        check.near(body.nextChargingBoundaryJ(0), 30 * kWh, "next breakpoint");
+        check.near(body.nextChargingBoundaryJ(30 * kWh), 50 * kWh, "last band");
+        check.near(body.chargingDurationSeconds(25*kWh, 35*kWh, 60), 900,
+                   "use predicted arrival instead of current energy");
+        car.setChargingInCS(true);
+        station.setOutPower(0);
+        check.expect(std::isinf(station.chargingTimeForRouting(&car)), "zero-power forecast");
+        check.expect(!station.applyChargingStep(&car), "no charge without power");
+        check.near(car.batteryRemain(), 10 * kWh, "zero-power energy");
+        station.setOutPower(60);
+
+        clock.setUnit(1500000);
+        for (double target : {.6, .7})
+        {
+            Policy policy {40, 80, target, target, 0, 0, 0};
+            const auto plans = proposals(policy, 50*kWh, 25*kWh, 0, 60, 1, {}, curve.get());
+            check.expect(plans.size() == 1, "partial quantity");
+            if (plans.empty()) continue;
+            const auto plan = choose(plans, 0, [](const Plan&){ return true; });
+            Customer partial;
+            partial.start(station, 25, curve);
+            partial.request(station, plan);
+            check.near(plan.serviceSeconds, target == .6 ? 300 : 900, "partial duration");
+            check.near(station.chargingTimeForRouting(&partial), plan.serviceSeconds,
+                       "partial release forecast");
+            check.expect(station.applyChargingStep(&partial), "cross boundary and target");
+            check.near(partial.batteryRemain(), target * 50 * kWh, "precise request");
+            const auto& actual = partial.chargingVisits().back().quantity;
+            check.near(actual.seconds, plan.serviceSeconds, "active time within last tick");
+            check.near(actual.billedKWh, plan.requestJ / kWh, "no billing unused power");
+            station.removeEV(&partial);
+        }
+        Policy policy {40, 80, .8, .8, 600, 0, 0};
+        auto choices = proposals(policy, 50*kWh, 25*kWh, 0, 60, 1, {}, curve.get());
+        check.expect(!choices.empty(), "time-limited request");
+        if (!choices.empty())
+        {
+            check.near(choices.back().requestJ / kWh, 7.5, "time cap across breakpoint");
+            auto plan = choose(choices, 0, [](const Plan&){ return true; });
+            Customer delayed;
+            delayed.start(station, 24, curve);
+            delayed.request(station, plan);
+            check.expect(station.applyChargingStep(&delayed), "time limit at actual arrival");
+            const auto& actual = delayed.chargingVisits().back().quantity;
+            check.near(actual.seconds, 600, "actual time cap");
+            check.near(actual.acceptedJ / kWh, 8, "arrival mismatch");
+            check.expect(std::string(actual.reason) == "time_limit", "release reason");
+            station.removeEV(&delayed);
+        }
+        CSNodeNormal normal("000003", "11", nullptr);
+        configure(normal, 1, 80);
+        normal.setChargingConversion(CSNodeBase::PowerBasis::AC, .8);
+        normal.setOutPower(50);
+        Customer ac;
+        ac.start(normal, 25, curve);
+        ac.setChargingInCS(true);
+        clock.setUnit(570000);
+        check.near(normal.chargingTimeForRouting(&ac), 1650, "40 kW then 30 kW");
+        check.expect(!normal.applyChargingStep(&ac), "cross one breakpoint");
+        check.near(ac.batteryRemain(), 31 * kWh, "450 s plus 120 s");
+        check.near(ac.lastChargingEnergy().inputJ, 7.5 * kWh, "AC conversion once");
+        check.near(normal.chargingTimeForRouting(&ac), 1080, "remaining time at 30 kW");
+        clock.setUnit(original);
+    }
+
+
     void checkBounds(Checks& check)
     {
         CSNodeFast station("000019", "1111", nullptr);
@@ -510,8 +634,8 @@ namespace
 
         CSNodeFast a("000001", "11", nullptr);
         configure(a, 1, 60);
-        Intersection b("000002", "11", nullptr);
-        b.setRDTable(nullptr);
+        CSNodeFast b("000002", "11", nullptr);
+        configure(b, 1, 60);
         a.setCenter(Point(0, 0, 0));
         b.setCenter(Point(100, 0, 0));
         a.setNext(&b);
@@ -567,6 +691,21 @@ namespace
             check.expect(route.advance(low, nullptr, &a, &b, failed) == Status::BatteryInfeasible
                          && failed == &road, "insufficient battery still rejected");
         }
+        auto curve = std::make_shared<ev_energy::ChargingCurve>();
+        curve->add(0, 60);
+        curve->add(.6, 30);
+        car.properties().setChargingCurve(curve);
+        const EVRouteForecast approach(car, &b, gates);
+        VehicleEV::ChargingRouteTrial::Visit visit;
+        auto state = approach.initial();
+        const Section* failure = nullptr;
+        check.expect(approach.advance(state, nullptr, &a, &b, failure, &visit) == Status::Valid
+                     && visit.arrivalJ < car.batteryRemain(), "arrival includes link demand");
+        check.near(visit.serviceSeconds, (36 * joulesPerKWh - visit.arrivalJ) / 60000 + 1440,
+                   "terminal service starts at predicted arrival SoC");
+        const auto delivery = car.properties().chargeForSeconds(
+            visit.arrivalJ, visit.departureJ, 60, visit.serviceSeconds);
+        check.near(visit.arrivalJ + delivery.joules, 48 * joulesPerKWh, "restore target");
         lane->clearAgents();
         clock.setTime(start);
         gv.resetFlag("FLAG_USE_EV_LINK_ENERGY", savedEnergy);
@@ -807,6 +946,7 @@ int main()
     checkMergedRoutes(check);
     checkArrivalQueue(check);
     checkBounds(check);
+    checkAcceptance(check);
     checkUsableCapacity(check);
     CSNodeNormal normal("000003", "11", nullptr);
     CSNodeFast fast("000019", "1111", nullptr);

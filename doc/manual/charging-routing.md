@@ -216,6 +216,26 @@ Use one to six digits per ID, separated by commas. The first matching point in t
 
 Verbose `CS decision` lines report request and decision times. `CS plan` records the provisional cost, station and deadline or a commitment or failure. Costs use the units of that decision. Enable `FLAG_OUTPUT_EV_VISITS=true` and inspect `evVisits.csv` for actual entry times.
 
+## SoC別の受電上限 / Charging limits by SoC
+
+任意の `chargingCurve.txt`（`EV_CHARGING_CURVE_FILE`）に、EV車種ID、[利用可能容量](../ev-battery.md)に対するSoCの下限、電池側受電上限 [kW] を指定します。ファイルを省略した場合と記載のない車種は、従来どおり充電口の出力を使います。
+
+The optional `chargingCurve.txt` (`EV_CHARGING_CURVE_FILE`) lists the EV type ID, lower SoC as a fraction of [usable capacity](../ev-battery.md), and battery-side limit in kW. A missing file or an unlisted type keeps the existing port power.
+
+```text
+# type,lower_SOC,battery_kW
+8-1,0,60
+8-1,0.6,30
+```
+
+- 車種ごとに0から始め、1未満で厳密に昇順にします。各行は下限を含み、次の下限の直前まで一定です。上限は正の有限値とします。登録されていないEV車種や不正な行は、行番号を表示して読み込みを中止します。
+- 普通・急速CSでは[電池側に換算した充電口出力](../ev-charging.md)と受電上限の小さい方を使います。実給電と予測はいずれも境界で時間を分け、目標残量で止めます。経路上と領域外の仮想CSでは予測到着時の残量を使います。
+- 上記は合成例です。利用可能容量50 kWh、電池側60 kWの充電口なら20%から80%へは40分、60%から80%へは20分です。50%から70%の部分充電では60%まで5分、その後10分かかります。待ち時間は含みません。
+
+- Begin each registered EV type at 0 and increase strictly below 1. Each positive finite power limit applies from its lower bound up to the next row for that type. Unknown types and invalid rows stop loading with a line number.
+- Normal and fast stations use the lower of the [battery-side port power](../ev-charging.md) and the vehicle limit. Delivery and prediction split time at each breakpoint and stop at the target. Route forecasts and virtual stations beyond the network use the predicted arrival energy.
+- This synthetic example assumes a 50 kWh usable battery and a 60 kW battery-side port. Charging to 80% takes 40 minutes from 20% or 20 minutes from 60%. A partial charge from 50% to 70% takes 5 minutes to reach 60% and another 10 minutes to finish. These times exclude queuing.
+
 ## EVの駆動効率と回生 / EV drivetrain and regeneration
 
 任意の [`evDrivetrain.txt`](../ev-drivetrain.md) で、車速・車輪仕事率・SoCに応じた駆動効率、回生効率、回生電力上限を車種別に設定できます。省略した項目には従来の計算を使います。

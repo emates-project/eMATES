@@ -210,8 +210,8 @@ EVRouteForecast::Status EVRouteForecast::advance(
         {
             const double targetJ = stop && _targetJ >= 0
                 ? _targetJ : _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
-            const double seconds = CSNodeBase::chargingDurationSeconds(
-                capacity, budget.remainingJ, targetJ, _station->batteryPowerKW());
+            const double seconds = _body.chargingDurationSeconds(
+                budget.remainingJ, targetJ, _station->batteryPowerKW());
             // 到着予測時刻に未配信の情報を先読みしない。
             // Query at the decision instant, never at the projected arrival.
             const auto report = _station->waitingInformation(
@@ -258,7 +258,7 @@ EVRouteForecast::Status EVRouteForecast::finish(
     if (!map || map->externalCS().empty())
         return selected ? Status::ContinuationUnavailable : Status::Valid;
     auto options = map->externalCS().forecast(exit->id(), approach->id(),
-                                               state.timeMs, state.budget);
+                                               state.timeMs, state.budget, _body.chargingCurve());
     // 出庫時は選んだ行程を再検査する。別の施設・無充電へ暗黙に切り替えない。
     // Recheck the chosen continuation on departure without silently substituting another.
     const bool accepted = !selected || std::any_of(
@@ -331,7 +331,8 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             gv.getNumeric("CS_QUANTITY_YEN_PER_SECOND")};
         const auto plans = proposals(
             policy, state.budget.capacityJ, trial->visit.arrivalJ, state.budget.reserveJ,
-            fast->batteryPowerKW(), fast->chargingEfficiency(), demand);
+            fast->batteryPowerKW(), fast->chargingEfficiency(), demand,
+            static_cast<const VehicleEVBodyProperty*>(body())->chargingCurve());
         // 固定した物理経路を各希望量で再生する。探索と抽選は行わない。
         // Replay the fixed path for each quantity with no new route search or draw.
         std::vector<ChargingRouteTrial> checked;

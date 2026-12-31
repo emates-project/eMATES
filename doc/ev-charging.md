@@ -12,7 +12,7 @@
 
 - 従来の3・4・6列は `BATTERY,1` 相当。7・8列目を使う場合は両方指定する。普通CSの4〜6列目は `AUTO,0,0`。効率は有限かつ 0 < η ≤ 1 とする。
 - 定格と制御上限は同じ基準を使う。上限適用後の1台あたり電力を P とすると、電池側は `AC` で P × η、`BATTERY` で P。上例の1台あたりの電池側電力は順に54、5 kW。実充電、所要時間、待ち時間、経路予測で共用する。
-- 1刻みの電池増分は、電池側電力 [kW] × 刻み [ms] と、[利用可能容量](ev-battery.md) に対する目標（既定80%）までの不足量 [J] の小さい方。目標以上では0。従来入力でも最終刻みの目標超過を防ぐため、充電後の残量が従来よりわずかに低くなる場合がある。
+- [車種別受電上限](manual/charging-routing.md) がある場合は、電池側電力と車両側の上限の小さい方を使い、区間の境界で刻みを分割する。各区間の電池増分は、電池側電力 [kW] × 刻み [ms] と、[利用可能容量](ev-battery.md) に対する目標（既定80%）までの不足量 [J] の小さい方。目標以上では0。従来入力でも最終刻みの目標超過を防ぐため、充電後の残量が従来よりわずかに低くなる場合がある。
 - 電池が実際に受け入れた増分をηで割って交流入力を求め、差を変換損失とする。未使用分は損失に含めない。充電損失は走行電費に加算しない。
 
 ## English
@@ -21,7 +21,7 @@ Both station types accept optional columns 7–8 in `csList.txt`. Supply both af
 
 The rating and commanded limit use the same basis per vehicle. After applying the cap, multiply AC power by η once. A battery-side rating already specifies delivered power. The examples above deliver 54 and 5 kW per vehicle. Charging, duration estimates, queue forecasts and route predictions use this same power.
 
-Each step offers battery kW × milliseconds in joules. Delivery stops at the chosen target, by default 80% of [usable capacity](ev-battery.md), including a partial final step. This also removes final-step overshoot for legacy inputs. Divide actual accepted energy by η to obtain AC input. Only the difference is a conversion loss. Unused power and driving consumption are accounted for separately.
+If a [vehicle acceptance curve](manual/charging-routing.md) is set, cap battery power at the vehicle limit and split each step at the SoC breakpoints. Each interval offers battery kW × milliseconds in joules. Delivery stops at the chosen target, by default 80% of [usable capacity](ev-battery.md), including a partial final step. This also removes final-step overshoot for legacy inputs. Divide actual accepted energy by η to obtain AC input. Only the difference is a conversion loss. Unused power and driving consumption are accounted for separately.
 
 | 交流10 kW・1秒・η=0.9 / 10 kW AC for 1 s at η=0.9 | 交流入力 / AC [J] | 電池増分 / Battery [J] | 損失 / Loss [J] |
 | --- | ---: | ---: | ---: |

@@ -185,13 +185,15 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
     const auto& body = *static_cast<const VehicleEVBodyProperty*>(vehicle->body());
     auto* session = vehicle->quantitySession(this);
     const double targetJ = session ? session->plan.targetJ : body.energyAtSOC(chargingTargetSOC());
-    const double neededJ = std::max(0.0, targetJ - vehicle->batteryRemain());
+    const double startJ = vehicle->batteryRemain();
     const double powerKW = batteryPowerKW();
-    const double limitJ = session ? session->availableJ(powerKW, _chargingEfficiency)
-                                  : std::numeric_limits<double>::infinity();
-    const double availableJ = std::min(limitJ, powerKW * unitMs); // kW × ms = J
-    const double deliveredJ
-        = vehicle->applyStationEnergy(std::min(neededJ, availableJ), _chargingEfficiency);
+    const double budgetJ = session ? session->remainingBudgetJ(_chargingEfficiency)
+                                   : std::numeric_limits<double>::infinity();
+    const double seconds = session ? std::min(unitMs / 1000.0, session->remainingSeconds())
+                                   : unitMs / 1000.0;
+    const auto step = body.chargeForSeconds(
+        startJ, std::min(targetJ, startJ + budgetJ), powerKW, seconds);
+    const double deliveredJ = vehicle->applyStationEnergy(step.joules, _chargingEfficiency);
     _instantaneousCharge += deliveredJ;
     _occupancy += unitMs;
     if (session)
@@ -201,12 +203,11 @@ bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
         if (session->plan.pricePerKWh > 0 && session->plan.budgetYen > 0)
             session->billedKWh = std::min(session->billedKWh,
                 session->plan.budgetYen / session->plan.pricePerKWh);
-        if (powerKW > 0) session->seconds += deliveredJ / (1000 * powerKW);
+        if (std::isfinite(step.seconds)) session->seconds += step.seconds;
         if (vehicle->batteryRemain() >= targetJ) session->reason = "target";
         else if (!(powerKW > 0)) session->reason = "power_unavailable";
-        else if (limitJ <= powerKW * unitMs + 1e-7)
-            session->reason = session->plan.maxSeconds > 0
-                && session->seconds + 1e-8 >= session->plan.maxSeconds ? "time_limit" : "budget";
+        else if (session->remainingSeconds() <= 1e-8) session->reason = "time_limit";
+        else if (budgetJ <= deliveredJ + 1e-7) session->reason = "budget";
         else return false;
         return true;
     }
@@ -248,39 +249,22 @@ double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
     const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev->body());
     // 待ち行列の解放予測には確定した希望量と残り上限を使う。
     // Queue release follows the confirmed request and unused limits at this port.
-    if (auto* session = ev->quantitySession(this))
-    {
-        const double power = batteryPowerKW();
-        if (!(power > 0)) return std::numeric_limits<double>::infinity();
-        return std::min(session->shortfallJ(), session->availableJ(power, _chargingEfficiency))
-               / (1000 * power);
-    }
-    return chargingDurationSeconds(
-        body.batteryCapacityWs(), ev->batteryRemain(), body.energyAtSOC(chargingTargetSOC()),
-        capacity() > 0 ? batteryPowerKW() : 0.0);
+    const auto* session = ev->quantitySession(this);
+    const double startJ = ev->batteryRemain();
+    const double targetJ = session
+        ? std::min(session->plan.targetJ, startJ + session->remainingBudgetJ(_chargingEfficiency))
+        : body.energyAtSOC(chargingTargetSOC());
+    const double seconds = body.chargingDurationSeconds(
+        startJ, targetJ, capacity() > 0 ? batteryPowerKW() : 0.0);
+    return session && std::isfinite(seconds) ? std::min(seconds, session->remainingSeconds())
+                                             : seconds;
 }
 
 //======================================================================
 double CSNodeBase::chargingDurationSeconds(
     double capacityJ, double startJ, double targetJ, double powerKW)
 {
-    const double unavailable = std::numeric_limits<double>::infinity();
-    if (!std::isfinite(capacityJ) || capacityJ <= 0 || !std::isfinite(startJ)
-        || !std::isfinite(targetJ) || targetJ < 0 || targetJ > capacityJ)
-    {
-        return unavailable;
-    }
-    const double requiredJ = targetJ - std::max(0.0, startJ);
-    if (requiredJ <= 0)
-    {
-        return 0.0;
-    }
-    const double powerW = powerKW * 1000.0;
-    if (!std::isfinite(powerW) || powerW <= 0)
-    {
-        return unavailable;
-    }
-    return requiredJ / powerW;
+    return ev_energy::acceptance(nullptr).integrate(capacityJ, startJ, targetJ, powerKW).seconds;
 }
 
 ////======================================================================

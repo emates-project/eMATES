@@ -9,7 +9,7 @@
 #include <vector>
 
 class RoadMap;
-namespace ev_energy { struct RouteBudget; }
+namespace ev_energy { struct RouteBudget; struct ChargingCurve; }
 
 // 道路網の外の旅程。実際の施設・充電・経由地は変更しない。
 // Beyond-boundary forecasts never alter a real station, battery or waypoint.
@@ -60,14 +60,16 @@ namespace ev_external
         const char* reason() const;
     };
 
-    Plan evaluate(const Profile& profile, ev_energy::RouteBudget budget);
+    Plan evaluate(const Profile& profile, ev_energy::RouteBudget budget,
+                  const ev_energy::ChargingCurve* curve = nullptr);
 
     class Profiles
     {
     public:
         bool load(const RoadMap& road, const std::string& path, const std::string& purpose);
         Options forecast(const std::string& exit, const std::string& approach, double timeMs,
-                         const ev_energy::RouteBudget& budget) const;
+                         const ev_energy::RouteBudget& budget,
+                         const ev_energy::ChargingCurve* curve = nullptr) const;
         bool empty() const { return _profiles.empty(); }
 
     private:

@@ -10,6 +10,7 @@
 #include "../AppMates.hpp"
 #include "../CustomMessage.hpp"
 #include "../EVDrivetrain.hpp"
+#include "../EVChargingCurve.hpp"
 #include "../GVManager.hpp"
 #include "../VehicleTypeManager.hpp"
 #include "../VehicleEVTypeProperty.hpp"
@@ -326,6 +327,22 @@ bool VehicleTypeBuilder::readEVSettings(VehicleTypeManager& types) const
             return false;
         }
     }
+
+    map<string, shared_ptr<ev_energy::ChargingCurve>> curves;
+    const auto acceptance = [&](const string& key, istream& row) -> const char* {
+        if (!evs.count(key)) return "unknown EV type";
+        double soc, power;
+        if (!(row >> soc) || (row >> ws).get() != ',' || !(row >> power) || !(row >> ws).eof())
+            return "expected EV type, lower SoC, battery power [kW]";
+        auto& curve = curves[key];
+        if (!curve) curve = make_shared<ev_energy::ChargingCurve>();
+        if (!curve->add(soc, power))
+            return "expected increasing SoC in [0,1) starting at 0 and positive finite kW";
+        return nullptr;
+    };
+    if (!readEVRows(gv.getString("EV_CHARGING_CURVE_FILE"), acceptance)) return false;
+
+    for (const auto& entry : curves) evs.at(entry.first)->chargingCurve = entry.second;
     for (const auto& entry : models) evs.at(entry.first)->drivetrain = entry.second;
     for (const auto& value : capacities)
     {

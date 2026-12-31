@@ -933,6 +933,7 @@ bool VehicleGenerator::_setVehicleBodyAttributes(
             finalGearRatio);
         bodyEV->setUsableBatteryCapacityWs(vtpEV->usableBatteryCapacityWs);
         bodyEV->setDrivetrain(vtpEV->drivetrain);
+        bodyEV->setChargingCurve(vtpEV->chargingCurve);
 
         ev->setAuxiliaryPower(vtpEV->auxiliaryPower);
         // 初期SOCを設定する
