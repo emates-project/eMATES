@@ -85,7 +85,10 @@ public:
 
     // 同一刻みの対向車も同じ停止判断を参照する。
     // Oncoming traffic reads this same choice after preperception.
-    bool stopsOnYellow(double room, const Signal* signal, int direction) const;
+    // 右折車から見た対向直進車では未確定の停止を当てにしない。
+    // A right turn must not rely on an uncommitted opposing stop.
+    bool stopsOnYellow(double room, const Signal* signal, int direction,
+                       bool opposingThrough = false) const;
 
 protected:
     /**

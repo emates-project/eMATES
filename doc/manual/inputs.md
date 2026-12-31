@@ -122,6 +122,14 @@ When a movement loses its arrow on red without an intervening yellow, the model 
 
 A turning vehicle can prepare to slow while still following its leader. For a right turn, an empty opposing entry lane triggers a check along its straight continuation upstream. A projected conflict within `GAP_ACCEPTANCE_VEHICLE_CROSS` [s] prompts braking after checking the route, restrictions, signals and crossing geometry. A projection alone imposes no hard stop or reservation. The search follows at most 32 lanes within 45 degrees of the entry direction. The bounds limit geometric ambiguity and computation. Sight distance still needs calibration.
 
+信号交差点で旋回速度より速く右折に近づく車は、対向直進車が交差点の20 m手前から制動しても停止線に間に合わないとき、交錯域から後端が抜ける時刻も予測します。入口までは現速、そこからは旋回速度と流入・流出車線の制限速度の最小値で進むと仮定します。対向車が直近の安全確認を始めるまでに後端が抜けない場合は早めに譲ります。通常の時間差判定と実際の進入時の安全確認も維持します。
+
+At signalized junctions, a right-turning vehicle approaching faster than its turn speed checks whether an oncoming through vehicle could still stop when it reaches the 20 m clearance zone. If it could not, the turning driver predicts rear clearance at the crossing, using current speed up to the entrance and the lowest of the turn, entry and exit speeds thereafter. The driver yields early if the rear would still occupy the crossing when the opponent checks for clearance. The usual gap and entry checks still apply.
+
+入口の1車長手前で到着時間の見積もりが切り替わります。前端が停止線までに止まれる場合は、速度を更新してから移動する計算順に合わせ、次の判断までの移動と切替時の停止距離を見込みます。黄信号で減速中の右折車は、現在の減速度が旋回速度に達するまで続くと仮定して、入口での時間差と切替時の速度を再確認します。この予測は早めに譲る判断にだけ使います。停止線を越えた車に新たな停止を要求せず、黄信号の通過判断を再抽選しません。
+
+The arrival estimate changes one vehicle length before entry. While the front can still stop at the line, the preview accounts for motion until the next decision and stopping distance at the switch, using the simulator's speed-before-position update order. A right turn slowing on yellow also checks the entry gap and speed at the switch assuming the observed deceleration continues down to turn speed. This forecast can only add an early yield. It neither orders a new stop past the line nor resamples the yellow decision.
+
 停止線付近で低速から右折を始めるときは、動いている対向直進車と自車の中心が同じ交錯点を通る時刻を比べます。右折車は自由走行の加速を仮定し、旋回速度と流入・流出先の制限速度の最小値を目標にします。対向車は等速とし、設定した時間差を確保できても、対向車が停止線手前20 mの直近判定に入るまでに自車の後端が交錯域を抜けられなければ待ちます。予測は毎ステップ更新します。発進時の実測に合わせた校正は別途必要です。
 
 For a slow right-turn restart near the line, compare vehicle centres at the same conflict point against moving oncoming through traffic. Assume free acceleration toward the lowest of turn speed, entry limit and exit limit, and constant oncoming speed. In addition to the configured time gap, require the rear to clear before the oncoming driver starts checking for occupancy 20 m before the line. Recompute each step. Restart behaviour still needs empirical calibration.
@@ -137,6 +145,10 @@ With `FLAG_YELLOW_LOGIT=true`, when both actions are feasible, the probability o
 `FLAG_YELLOW_CLEARANCE=true` は黄の最終刻みに依存する追従車に、停止できる間に制動する余裕を取ります。黄で既に停止できず通過を選んだ直進車に限り、直後の全赤の最初の刻みで前端が停止線を越える場合があります。進路が空いた単一の交差点内レーンで、最大制動を見込んでもその刻みに前端が越線し、現在の全赤が終わる前に後端が流出できることを条件とします。矢印・歩行者進行中は適用しません。既定は無効です。評価時には前端の赤越線と交錯域の退出を区別してください。
 
 With `FLAG_YELLOW_CLEARANCE=true`, a following vehicle can brake while stopping remains feasible if crossing depends on the final step of yellow. A through vehicle already committed on yellow inside its stopping distance may cross the line on the first all-red step. This requires one clear connector and an empty exit, front entry in that step and rear clearance before the current all-red split ends even under maximum braking. No arrow or pedestrian release is allowed. The option defaults to off. Report red front crossings separately from conflict clearance.
+
+このオプションでは、同一車線の遅い先行車が減速中で、直進する自車がまだ停止できるとき、先行車が現在の減速度で停止まで減速すると仮定し、追従による越線の遅れを見積もります。予測は自車の最大制動による停止時間以内に限ります。黄の残り時間は信号プログラムの有効期間内で連続する黄現示から得ます。この情報を利用できるシミュレーション上の仮定であり、運転者が実際に残り時間を知っているとは限りません。
+
+This option also estimates the delay to a through vehicle behind a slower, braking leader on the same lane. It assumes the leader continues braking at its current rate until stopped. The forecast applies only while a stop remains feasible and within the follower's own braking time. Remaining yellow comes from consecutive yellow splits in the active signal plan. Access to that timing is a simulation assumption. A driver may have no countdown display.
 
 `YELLOW_LOGIT_BETA` は感度 [1/m] です。0なら両方可能な場合は等確率で、大きいほど判断距離付近のばらつきが小さくなります。既定の 0.25 は未校正で、判断距離に対する −5、0、+5 m での通過確率は約78、50、22%です。判断確定時点に対応する速度・距離と停止／通過の観測値で校正してください。
 

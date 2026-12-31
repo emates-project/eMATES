@@ -115,6 +115,19 @@ namespace
                               : "VELOCITY_AT_TURNING_LEFT") / 3600.;
     }
 
+    // 旋回の仮想先行車と同一車線の実車で追従減速を共通に見積もる。
+    // Predict braking behind either a virtual turn leader or a real car.
+    double projectedBraking(const Vehicle* car, double speed, double target,
+                            double gap, double headway)
+    {
+        const auto* body = car->body();
+        const double desired = car->determiner()->calcSafetyDistance(
+            speed, speed - target, headway);
+        const double ratio = desired / gap;
+        return max(body->maxDeceleration(),
+                   min(0., body->maxAcceleration() * (1 - ratio * ratio)));
+    }
+
     bool mustBrake(const Vehicle* car, double room, ulint remaining, RelativeDirection turn)
     {
         double speed = car->velocity(); // m/ms
@@ -135,18 +148,48 @@ namespace
         while (remaining && speed > target && room >= target * remaining)
         {
             const double gap = turnGap(car, room + car->bodyLength() / 2);
-            const double desired = car->determiner()->calcSafetyDistance(
-                speed, speed - target, headway);
-            const double ratio = desired / gap;
-            const double accel = max(body->maxDeceleration(),
-                body->maxAcceleration() * (1 - ratio * ratio));
+            const double accel = projectedBraking(car, speed, target, gap, headway);
             const auto dt = min(clock.unit(), remaining);
-            speed = max(target, speed + min(0., accel) * dt);
+            speed = max(target, speed + accel * dt);
             room -= speed * dt;
             remaining -= dt;
             if (room >= speed * remaining) return true;
         }
         return false;
+    }
+
+    // 減速中の同一車線の先行車に追従したとき、黄の残りで前端が届くか。
+    // Predict the front crossing behind a slowing leader in the same lane.
+    bool cannotFollowThrough(const Vehicle* car, const ObjectInLane* leader,
+                             double room, ulint remaining)
+    {
+        const auto* body = car->body();
+        const double brake = -body->maxDeceleration();
+        double v = car->velocity();
+        // 停止可能な場合に限り、停止までの時間を予測の上限とする。
+        // Only consider a feasible stop and look ahead at most one braking time.
+        if (brake <= 0 || v * v > 2 * brake * room || brake * remaining > v)
+            return false;
+
+        // 保証される制動範囲内で、現在の前車減速と通常車頭時間を用いる。
+        // Use the current leader deceleration and normal following headway.
+        double gap = leader->distance() - car->distance()
+            - (leader->bodyLength() + car->bodyLength()) / 2;
+        double u = leader->velocity();
+        const auto step = AppMates::getTimeManager().unit();
+        const double headway = car->scene()->normalHeadway();
+        while (remaining)
+        {
+            if (gap <= 1.e-12) return true;
+            const auto dt = min(remaining, step);
+            v = max(0., v + projectedBraking(car, v, u, gap, headway) * dt);
+            u = max(0., u + leader->accel() * dt);
+            room -= v * dt;
+            if (room < 0) return false;
+            gap += (u - v) * dt;
+            remaining -= dt;
+        }
+        return true;
     }
 
     bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir,
@@ -161,8 +204,12 @@ namespace
         // 前車がいる場合、今は加速中でも次の刻みで追従減速しうる。
         // A following vehicle can start slowing after its last possible stop.
         const auto step = min(remaining, clock.unit());
-        const bool following = clearance && room >= car->velocity() * (remaining - step)
-            && car->location()->lane()->frontAgent(car);
+        const auto* leader = clearance ? car->location()->lane()->frontAgent(car) : nullptr;
+        const bool following = leader && room >= car->velocity() * (remaining - step);
+        if (leader && !following && car->localRoute()->turning() == RD::STRAIGHT
+            && leader->velocity() < car->velocity() && leader->accel() < 0
+            && cannotFollowThrough(car, leader, room, remaining - step))
+            return true;
         const auto margin = car->accel() < 0 || following ? step : 0;
         return mustBrake(car, room, remaining - margin, car->localRoute()->turning());
     }
@@ -301,10 +348,20 @@ void VehiclePerceiver::_observeYellow()
 }
 
 //==============================================================================
-bool VehiclePerceiver::stopsOnYellow(double room, const Signal* signal, int dir) const
+bool VehiclePerceiver::stopsOnYellow(double room, const Signal* signal, int dir,
+                                     bool opposingThrough) const
 {
     if (pastStopLine(room)) return false;
     if (signal == _yellowSignal) return _yellowStop;
+    // 遠方での停止予測は確定判断ではない。分割された進入路と同様に、
+    // 現速で黄の間に到達できる対向直進車は車間判定の対象に残す。
+    // A stop preview can change before the shared yellow choice. As on a
+    // split approach, keep testing the gap if an opposing through car
+    // can reach the line during yellow at its current speed.
+    if (opposingThrough && _yellowLogit
+        && room < _behavior->velocity()
+            * signal->yellowRemaining(dir, AppMates::getTimeManager().time()))
+        return false;
     return decideYellow(_vehicle, room, signal, dir, false, _yellowClearance);
 }
 
@@ -1145,14 +1202,18 @@ namespace
 // 交差点内の車体が通り過ぎるまで待つ境界 [m]。
 // Distance at which an approaching car requires actual clearance [m].
 constexpr double clearanceRange = 20.;
+// 車体中心が停止線まで1車長を切ったときの従来の到達時間 [ms]。
+// Existing arrival estimate [ms] within one vehicle length of the line.
+constexpr double nearLineArrival = 3000.;
 
-// 低速右折の発進だけ、同じ交錯点に対する中心時差と車体の離隔を調べる。
-// For a slow right-turn start compare both centres at the same conflict
-// point and require rear clearance. Distances [m], times [ms], speed [m/ms].
+// 低速発進と走行中の右折に同じ交錯域を使う。
+// Share the conflict geometry between a restart and an approaching right turn.
+// Distances [m], times [ms], speeds [m/ms].
 struct TurnStart
 {
-    double distance, speed, target, acceleration, gap;
-    bool active() const { return target > 0 && speed <= target && acceleration > 0; }
+    double distance, speed, target, acceleration, gap, yellowDecel;
+    bool active() const { return target > 0 && acceleration > 0; }
+    bool rolling() const { return speed > target; }
 
     // 自由走行加速 a(1-v/V) を積分し、発進からの走行距離を予測する。
     // Integrate the free-flow acceleration a(1-v/V) at the turn speed V.
@@ -1161,6 +1222,56 @@ struct TurnStart
         if (ms <= 0) return 0;
         const double tau = target / acceleration;
         return target * ms + (target - speed) * tau * expm1(-ms / tau);
+    }
+
+    // 入口1車長手前での車間判定の切替を、次の判断までの移動も含めて
+    // 先読みする。停止距離は速度更新後に移動する本体と同じ刻み。
+    // Preview the gap switch one length before entry, including one step
+    // until the next decision. Match discrete motion for stopping distance.
+    bool earlyYield(const Vehicle* car, double entryMs, double crossingMs,
+                    double availableMs, double at, double rear) const
+    {
+        const double length = car->bodyLength();
+        const double decel = -car->body()->maxDeceleration();
+        if (decel <= 0) return false;
+        const double dt = AppMates::getTimeManager().unit();
+        const double stopping = brakingTravel(speed, decel, speed / decel, dt);
+        if (stopping <= 0 || stopping > distance - length / 2) return false;
+
+        const double before = distance - length;
+        const bool nearSwitch = before >= 0 && before <= stopping + speed * dt;
+        bool shortStop = stopping <= length;
+        if (yellowDecel > 0)
+        {
+            // 黄で減速中は現速一定だと到着を早く見積もる。既知の減速
+            // を旋回速度まで延長し、入口での車間と切替時の速度を確認。
+            // On yellow, coasting can overestimate the available gap.
+            // Continue the observed braking down to turn speed to predict
+            // entry time and speed at the one-length switch.
+            const double b = min(yellowDecel, decel);
+            const auto speedAt = [&](double metres) {
+                return sqrt(max(target * target, speed * speed - 2 * b * metres));
+            };
+            const double u = speedAt(distance);
+            const double time = (speed - u) / b;
+            const double arrival = time + (distance - (speed + u) * time / 2) / u;
+            if (entryMs < arrival + gap) return true;
+            if (nearSwitch && !shortStop)
+            {
+                const double w = speedAt(before);
+                shortStop = brakingTravel(w, decel, w / decel, dt) <= length;
+            }
+        }
+        if (!nearSwitch || !shortStop || entryMs >= before / speed + nearLineArrival + gap)
+            return false;
+
+        // 旋回速度まで最大減速しても、車間と後端通過を確保できれば進む。
+        // Retain a usable gap if braking to turn speed still lets the
+        // vehicle reach the crossing in time and clear it with its rear.
+        const auto travel = [&](double ms) {
+            return target * ms + brakingTravel(speed - target, decel, max(0., ms), dt);
+        };
+        return travel(crossingMs - gap) < at || travel(availableMs) < rear;
     }
 };
 
@@ -1188,7 +1299,8 @@ struct Crossing
 
 Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
                       const ObjectInLane* other, bool includeWidth = true,
-                      const TurnStart* start = nullptr, double approach = 0)
+                      const TurnStart* start = nullptr, double approach = 0,
+                      double inside = 0)
 {
     Crossing area;
     double travelled = 0;
@@ -1230,15 +1342,39 @@ Crossing crossingArea(const Vehicle* entering, const Lane* crossing,
             // レーンごとの距離を累積し、どの交錯点でも前後端を重ねない。
             // Accumulate path lengths and test every conflict on both paths.
             const double at = start->distance + offset + own;
-            const double opposite = approach + along;
+            // 直近判定は入口基準。交錯点の位置だけに手前の内部レーン長を足す。
+            // Only the conflict distance includes preceding internal lanes.
+            // The clearance threshold stays relative to the entrance.
+            const double opposite = approach + inside + along;
             const double rear = at + entering->bodyLength() / 2
                 + (other->bodyWidth() * scale + entering->bodyWidth() * dot) / (2 * cross);
             const double front = opposite - other->bodyLength() / 2 - margin;
             const double v = other->velocity();
-            area.projected = true;
             // 対向車の直近判定を発動させる前に後端が交錯域から出ること。
             // Clear before the opponent has to react to an occupied conflict.
             const double available = min(front, approach - clearanceRange);
+            if (start->rolling())
+            {
+                // 直近判定から制動しては停止線に間に合わない対向車を先読み。
+                // 入口までは現速、交錯域の後端通過までは旋回速度を使う。
+                // A fast opponent cannot stop once it enters the clearance zone.
+                // Use approach speed to the entrance and turn speed until the rear
+                // clears. Only add a reason to yield, never waive the usual gap.
+                const auto* car = dynamic_cast<const Vehicle*>(other);
+                const double brake = car ? -car->body()->maxDeceleration() : 0;
+                if (brake <= 0 || v * v <= 2 * brake
+                        * (clearanceRange - other->bodyLength() / 2))
+                    continue;
+                const double clear = start->distance / start->speed
+                    + (rear - start->distance) / start->target;
+                if (clear <= available / v
+                    && !start->earlyYield(entering, approach / v, opposite / v,
+                                          available / v, at, rear))
+                    continue;
+                area.projected = area.blocked = true;
+                break;
+            }
+            area.projected = true;
             if (start->travel(opposite / v - start->gap) < at
                 || start->travel(available / v) < rear)
             {
@@ -1302,7 +1438,7 @@ bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
     const auto* loc = car->location();
     const auto* road = loc->section();
     if (road && road->intersection(road->isUp(loc->lane())) == node)
-        return !car->perceiver()->stopsOnYellow(room, signal, in);
+        return !car->perceiver()->stopsOnYellow(room, signal, in, turn == RD::STRAIGHT);
     const auto now = AppMates::getTimeManager().time();
     return room < car->velocity() * signal->yellowRemaining(in, now);
 }
@@ -1555,18 +1691,27 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
     const double ownRoom = distance - _body->bodyLength() / 2;
     // 交錯点予測を使わないときの従来の進入時間 [ms]。
     // Legacy entry time for movements without a conflict projection [ms].
-    const double thisTti = distance < _body->bodyLength() ? 3000.
+    const double thisTti = distance < _body->bodyLength() ? nearLineArrival
         : _behavior->velocity() > 1.e-6 ? distance / _behavior->velocity() : 100000.;
     const bool launching = !preview && _localRoute->turning() == RD::RIGHT
         && distance < _body->bodyLength() + _body->jamDistance();
-    double restartSpeed = 0;
-    if (launching && _localRoute->lastLane())
+    // 信号交差点の直近判定に備え、先頭車になる前から旋回時間を見込む。
+    // Preview the signalized crossing even before becoming first in the lane.
+    const bool approaching = _localRoute->turning() == RD::RIGHT && nextInter->signal()
+        && ownRoom >= 0 && distance <= turnRange;
+    double crossingSpeed = 0;
+    if ((launching || approaching) && _localRoute->lastLane())
     {
-        restartSpeed = min(turnSpeed(_localRoute->turning()),
+        const double speed = min(turnSpeed(_localRoute->turning()),
             min(_location->lane()->speedLimit(), _localRoute->lastLane()->speedLimit()) / 3600.);
+        if (_behavior->velocity() > speed ? approaching : launching)
+            crossingSpeed = speed;
     }
-    const TurnStart start{distance, _behavior->velocity(), restartSpeed,
-                          _body->maxAcceleration(), gap};
+    const TurnStart start{distance, _behavior->velocity(), crossingSpeed,
+                          _body->maxAcceleration(), gap,
+                          approaching && nextInter->signal()->mainColor(thisDir)
+                                  == SignalColor::MainState::YELLOW
+                              ? max(0., -_vehicle->accel()) : 0.};
     const bool clearing = nextInter->signal() && pastStopLine(ownRoom)
         && nextInter->permission(thisDir, _localRoute->turning(), nullptr)
             == Signal::Permission::PROHIBITION;
@@ -1611,7 +1756,7 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             if (target > _behavior->velocity() && accel > 0)
             {
                 const double restart = distance / target + target / (2 * accel);
-                arrival = min(arrival, max(3000., restart));
+                arrival = min(arrival, max(nearLineArrival, restart));
             }
             const auto* other = upstreamOpponent(
                 _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap, start);
@@ -1656,9 +1801,13 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
             // Account for a committed front until the center enters.
             const double room = nextInter->nextSection(thatDir)->distanceToNext(
                 clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;
+            const bool opposingThrough = _localRoute->turning() == RD::RIGHT
+                && headVehicle->localRoute()->turning() == RD::STRAIGHT
+                && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT;
             if (thatPermission == Signal::Permission::PROHIBITION
                     ? !pastStopLine(room)
-                    : headVehicle->perceiver()->stopsOnYellow(room, signal, thatDir))
+                    : headVehicle->perceiver()->stopsOnYellow(
+                          room, signal, thatDir, opposingThrough))
             {
                 continue;
             }
@@ -1772,15 +1921,16 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 && headVehicle->localRoute()->turning() == RD::STRAIGHT
                 && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT)
             {
-                double approach = collisionSection->distanceToNext(
+                const double approach = collisionSection->distanceToNext(
                     clSection[i], headVehicle->distance());
+                double inside = 0;
                 for (const auto* lane : headVehicle->localRoute()->lanesInIntersection())
                 {
                     const auto area = crossingArea(
-                        _vehicle, lane, headVehicle, true, &start, approach);
+                        _vehicle, lane, headVehicle, true, &start, approach, inside);
                     if (area.projected) mustYield = area.blocked;
                     if (area.blocked) break;
-                    approach += lane->length();
+                    inside += lane->length();
                 }
             }
             if (mustYield)
