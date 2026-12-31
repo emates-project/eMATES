@@ -86,9 +86,21 @@ def main():
         if baseline["wrong_exits"] or baseline["unfinished"] or baseline["completion_rate"] != 1:
             raise AssertionError(baseline)
         output.append(explicit)
-        for key, val in (("LMRS_TIME_S", 15), ("LMRS_DISTANCE_M", 150)):
-            trial = dict(defaults, **{key: val})
-            output.append(run(args.exe, seed, trial)[0])
+        positions = {}
+        for time_s, distance_m in ((15, 300), (67, 150), (15, 150)):
+            trial = dict(defaults, LMRS_TIME_S=time_s, LMRS_DISTANCE_M=distance_m)
+            result = run(args.exe, seed, trial)[0]
+            if (result["wrong_exits"] or result["unfinished"]
+                    or result["completion_rate"] != 1
+                    or len(result["starts_m"]) != len(baseline["starts_m"])):
+                raise AssertionError(result)
+            positions[time_s, distance_m] = statistics.median(result["starts_m"])
+            output.append(result)
+        # The longer horizon dominates. Test distance with short lookahead,
+        # since the 67 s default alone can trigger an immediate lane change.
+        if not (statistics.median(baseline["starts_m"]) < positions[15, 300]
+                < positions[15, 150]):
+            raise AssertionError(("preparation did not move downstream", seed, positions))
     report(output, args.output)
 
 
