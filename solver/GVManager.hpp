@@ -10,6 +10,7 @@
 #include "Config.hpp"
 #include "ManagerBase.hpp"
 #include <cassert>
+#include <algorithm>
 #include <iostream>
 #include <map>
 #include <string>
@@ -28,6 +29,24 @@ class GVManager : public ManagerBase
 public:
     enum class Type { Unknown, Flag, Numeric, String };
 
+    // 設定読込時に更新し、各車・各刻みでの文字列検索を避ける。
+    // Store the effective values per run. No string lookups on the hot path.
+    struct LaneChangeSettings
+    {
+        double distanceM, timeS, minHeadwayS, normalHeadwayS, relaxationS;
+        double sync, coop;
+
+        double urgency(double remainingM, double speedMps, unsigned changes) const
+        {
+            if (!changes) return 0.;
+            const double distance = 1. - remainingM / (changes * distanceM);
+            const double time = speedMps > 0.
+                ? 1. - remainingM / speedMps / (changes * timeS) : 0.;
+            return std::min(1., std::max(0., std::max(distance, time)));
+        }
+    };
+    const LaneChangeSettings& laneChange() const { return _laneChange; }
+
     // 観測ファイルを開く前に他の入出力先との衝突を検出する。
     // Reject collisions with registered input/output paths before opening a log.
     void requireDistinctFile(const std::string& key) const;
@@ -43,6 +62,8 @@ public:
     }
 
 private:
+    LaneChangeSettings _laneChange {};
+    void _updateLaneChange(const std::string& key, double value);
     GVManager();
     ~GVManager() {};
 

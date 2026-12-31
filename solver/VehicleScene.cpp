@@ -29,7 +29,7 @@ VehicleScene::VehicleScene()
     _adjFollower          = nullptr;
     _interruptingLeader   = nullptr;
     _interruptingFollower = nullptr;
-    _normalHeadway        = MAX_DESIRED_HEADWAY * 1000;
+    _normalHeadway        = 1400.; // [ms] until initDriver()
     _desiredHeadway       = _normalHeadway;
 }
 
@@ -45,9 +45,11 @@ void VehicleScene::initDriver(unsigned int seed)
     };
     const auto& gv = AppMates::getGVManager();
     const double width = gv.getNumeric("DRIVER_HEADWAY_SPREAD_S");
+    _normalHeadway = gv.laneChange().normalHeadwayS * 1000;
+    _desiredHeadway = _normalHeadway;
     if (width > 0)
     {
-        _normalHeadway = (MAX_DESIRED_HEADWAY + (2 * draw(0x48454144u) - 1) * width) * 1000;
+        _normalHeadway = (gv.laneChange().normalHeadwayS + (2 * draw(0x48454144u) - 1) * width) * 1000;
         _desiredHeadway = _normalHeadway;
     }
 

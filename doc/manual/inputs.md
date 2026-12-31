@@ -150,6 +150,29 @@ A prohibiting indication does not stop a vehicle whose front has already crossed
 
 At signals, a vehicle whose front crossed before the phase change can still occupy a conflicting path. Entry can resume once its rear clears the conflict area computed from both widths and the crossing angle. Tracking extends into the first successor lane actually taken by its centre. Shared merge and divergence endpoints are excluded from this extra check.
 
+## 車線変更の感度分析 / LMRS sensitivity
+
+車線変更の既定値を明示する場合は以下を `init.txt` に設定します。 / To reproduce the defaults, add the following lines to `init.txt`.
+
+<!-- lmrs-example -->
+~~~ini
+LMRS_DISTANCE_M=300
+LMRS_TIME_S=67
+LMRS_MIN_HEADWAY_S=0.7
+LMRS_MAX_HEADWAY_S=1.4
+LMRS_RELAXATION_S=20
+LMRS_SYNC=0.5
+LMRS_COOP=0.75
+~~~
+
+距離 [m]、時間・車頭時間・緩和時定数 [s] は有限の正値とします。通常車頭時間から個人差の半幅を引いた値が最小車頭時間以上で、同期・協調の閾値は 0 ≤ 同期 ≤ 協調 ≤ 1 とします。1刻みより短い緩和時間では次の刻みで通常値へ戻します。既存の車線先読み設定や任意車線変更の有無は変更しません。
+
+Use finite positive distance [m], time, headways and relaxation time [s]. Nominal headway minus the driver half-width must be at least the minimum. Require 0 ≤ synchronization ≤ cooperation ≤ 1. Relaxation shorter than a tick returns to nominal in one step. Lane lookahead options and discretionary changes remain independent.
+
+ビルド先で `ctest -R '^lmrs-benchmark$' --output-on-failure` を実行します。2シードで省略と既定値の明示を照合し、距離と時間を個別に変更します。`solver/lmrs-benchmark.json` に入力、車線別流量・速度、変更開始位置（単路の上流端からの距離）、完了率、誤退出、発地待ちを記録します。同じ発生要求で比較し、校正用と検証用で別の時間帯または地点を使ってください。ここでの合成例は感度分析です。
+
+In the build directory run `ctest -R '^lmrs-benchmark$' --output-on-failure`. Two seeds compare omitted and explicit defaults, then vary distance and time separately. Inspect `solver/lmrs-benchmark.json` for settings, lane flow and speed, start positions measured from the section entrance, completion rate, wrong exits and entry wait. Match demand between runs and reserve separate times or sites for validation when calibrating. This synthetic example measures sensitivity.
+
 ## 車両ごとの追従と発進 / Driver headway and start delay
 
 `init.txt` で個別に有効化できます。ともに既定値は0です。各特性は車両生成時に別々の乱数列で一度だけ決まり、既存の車両乱数列は進みません。同じシードと生成順で再現できます。以下の値は感度分析用です。
