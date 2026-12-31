@@ -457,6 +457,10 @@ With `CS_SITE_POWER_FILE=site.txt` in `init.txt`, specify one `station ID,total 
 
 A capped site freezes connections before each action phase. It splits battery-side power equally up to each port rating, command and vehicle acceptance limit, redistributing at changes of acceptance or completion. A newly promoted vehicle starts in the next step. Two 60 kW battery-side ports under a 90 kW site cap each deliver 45 kW. If one vehicle accepts only 20 kW, the allocations become 20 and 60 kW.
 
+充電量の選択で給電時間を制限するときは、施設内の配分を反映して時間内に受け取れる量を候補の上限とします。60 kW の施設を 2 台が 60 秒間等分する場合、各車の上限は電池側で 0.5 kWh です。待ち時間はこの 60 秒に含めません。
+
+When a charging request has a time limit, the candidate quantities are capped by the energy deliverable under site sharing. Two EVs sharing a battery-side 60 kW site equally for 60 seconds can each request up to 0.5 kWh. Waiting does not count against those 60 seconds.
+
 予測は接続車と待機列の複製を使い、確定した希望量、残り時間・予算と受電上限の変化を実充電と同じ規則で扱います。現在の出力指令が続くと仮定し、予測時点より後の新規到着は考慮しません。待ちは口の引継ぎまで、給電時間は対象車自身の分です。待ち情報の遅延配信時は未配信の利用状況を使わず、新規候補の給電時間は単独利用で見積もります。
 
 The forecast copies connected and queued requests, honoring confirmed targets, remaining time and budget, and changes in acceptance with the same allocation as delivery. It holds current commands fixed and assumes no further arrivals. Waiting ends at port handoff. Service time counts only the requester's charge. In delayed-information mode, new candidates use single-user service estimates to avoid disclosing unpublished occupancy.

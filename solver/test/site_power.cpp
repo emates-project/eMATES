@@ -3,6 +3,7 @@
  * All Rights Reserved
  * ****************************************************************** */
 #include "../SitePower.hpp"
+#include "../ChargingQuantity.hpp"
 #include "charging_fixture.hpp"
 #include "../CSNodeNormal.hpp"
 #include "../LaneInIntersection.hpp"
@@ -177,11 +178,11 @@ namespace
         f.waiter.prepare(cs, 50, 39);
         check.near(cs.chargingTimeForRouting(&f.waiter), 80, "candidate service excludes wait");
         const auto& body = *static_cast<const VehicleEVBodyProperty*>(f.waiter.body());
-        check.near(cs.arrivalServiceSeconds(body, 39 * joulesPerKWh, 40 * joulesPerKWh),
+        check.near(cs.arrivalCharge(body, 39 * joulesPerKWh, 40 * joulesPerKWh).seconds,
                    80, "candidate at arrival SOC");
         auto& gv = AppMates::getGVManager();
         gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", true);
-        check.near(cs.arrivalServiceSeconds(body, 39 * joulesPerKWh, 40 * joulesPerKWh),
+        check.near(cs.arrivalCharge(body, 39 * joulesPerKWh, 40 * joulesPerKWh).seconds,
                    60, "no hidden occupancy in delayed candidate estimate");
         gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
         check.near(f.first.batteryRemain(), 39 * joulesPerKWh, "forecast keeps battery");
@@ -199,6 +200,54 @@ namespace
             check.expect(cs.instantaneousCharge() <= 9000.000001, "no site cap overshoot");
         }
         check.expect(first == 800 && second == 2600, "80 s and 260 s at 100 ms");
+    }
+
+    void sharedTimeLimit(Checks& check)
+    {
+        using namespace charging_quantity;
+        FastPorts f;
+        auto& cs = f.station;
+        f.second.prepare(cs, 50, 10);
+        const auto& body = *static_cast<const VehicleEVBodyProperty*>(f.second.body());
+        Policy policy {40, 20, .8, .56, 60, 0, 0};
+        Demand leg;
+        leg.consume(6 * kWh);
+        auto candidates = [&] {
+            const double arrival = f.second.batteryRemain();
+            const auto gain = cs.arrivalCharge(body, arrival, 50 * kWh, policy.maxSeconds);
+            return proposals(policy, 50 * kWh, arrival, 3 * kWh, cs.batteryPowerKW(),
+                             1, leg, body.chargingCurve(), arrival + gain.joules);
+        };
+        auto request = [&] {
+            const auto plans = candidates();
+            return plans.size() == 1 ? plans.front().requestJ / kWh : -1.;
+        };
+        check.near(request(), 1, "60 kW for 60 seconds without a site cap");
+        cs.setSitePowerKW(60);
+        check.near(request(), 1, "single arrival at capped station");
+        f.enqueue(f.first, 4);
+        // 1 kWh would take 120 s. Preserve the feasible partial request instead.
+        check.near(request(), .5, "30 kW shared for 60 seconds");
+        check.near(cs.arrivalCharge(body, 10 * kWh, 10.5 * kWh).seconds,
+                   60, "bounded target survives route replay");
+        auto& gv = AppMates::getGVManager();
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", true);
+        check.near(request(), 1, "delayed estimates ignore unpublished peers");
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
+        policy.budgetYen = 10;
+        check.near(request(), .25, "budget can be tighter than shared power");
+        policy.budgetYen = 0;
+        leg.consume(1.6 * kWh);
+        check.expect(candidates().empty(), "time limit cannot violate onward reserve");
+        const double before = f.second.batteryRemain();
+        cs.addEV(&f.second);
+        for (int i = 0; i < 600; ++i)
+        {
+            cs.initCharge();
+            cs.applyChargingStep(&f.first);
+            cs.applyChargingStep(&f.second);
+        }
+        check.near(f.second.batteryRemain() - before, .5 * kWh, "actual shared delivery in 60 s");
     }
 
     void withinTick(Checks& check)
@@ -282,6 +331,7 @@ int main()
     forecast(check);
     curveBoundary(check);
     withinTick(check);
+    sharedTimeLimit(check);
     partialRequests(check);
     using site_power::allocate;
     const std::vector<double> pair{60, 60};

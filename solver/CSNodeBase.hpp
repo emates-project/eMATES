@@ -7,6 +7,7 @@
 
 #include "Charger.hpp"
 #include "CSWaitInformation.hpp"
+#include "EVChargingCurve.hpp"
 #include "ODNode.hpp"
 #include <cstddef>
 #include <limits>
@@ -17,6 +18,7 @@
 class RoadMap;
 class VehicleEV;
 class VehicleEVBodyProperty;
+namespace site_power { struct Load; }
 
 /// CSノードの基底クラス [EV]
 /*
@@ -137,10 +139,11 @@ public:
     // 自車の充電時間 [s]。待ち時間は含めない。
     virtual double chargingTimeForRouting(VehicleEV* ev) const;
 
-    // 到着時残量を仮定した候補の給電秒数。待ちは含めない。
-    // Service only for a trial arrival. Do not change a confirmed target.
-    double arrivalServiceSeconds(const VehicleEVBodyProperty& body,
-                                 double startJ, double targetJ) const;
+    // 到着時残量を仮定した候補の受入量と給電時間。待ちは制限時間に含めない。
+    // Battery gain and service time for a trial arrival. Waiting does not spend the limit.
+    ev_energy::Charge arrivalCharge(
+        const VehicleEVBodyProperty& body, double startJ, double targetJ,
+        double seconds = std::numeric_limits<double>::infinity()) const;
 
     // 定出力で指定した目標まで充電する秒数。達成済みは0、給電不能は正の無限大。
     // Single port, powerKW measured at the battery, including alternative targets.
@@ -215,8 +218,7 @@ protected:
     double serviceTimeUnlocked(VehicleEV* ev) const;
     // 入力なしなら次車の待ち、指定時は対象車の給電時間を返す。
     // No requester means wait for a free port, otherwise return service time.
-    double siteTimeUnlocked(VehicleEV* ev = nullptr, const VehicleEVBodyProperty* body = nullptr,
-                            double startJ = 0, double targetJ = 0) const;
+    double siteTimeUnlocked(VehicleEV* ev = nullptr, site_power::Load* trial = nullptr) const;
 
     double _sitePowerKW {std::numeric_limits<double>::infinity()};
     struct Allocation

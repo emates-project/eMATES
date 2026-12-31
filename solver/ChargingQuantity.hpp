@@ -55,15 +55,16 @@ namespace charging_quantity
     inline std::vector<Plan> proposals(
         const Policy& policy, double capacityJ, double arrivalJ, double reserveJ,
         double kW, double efficiency, const Demand& onward,
-        const ev_energy::ChargingCurve* curve = nullptr)
+        const ev_energy::ChargingCurve* curve = nullptr,
+        double maxTargetJ = std::numeric_limits<double>::infinity())
     {
         if (!(kW > 0) || !(efficiency > 0 && efficiency <= 1)
             || !(arrivalJ > 0 && arrivalJ < capacityJ && arrivalJ >= reserveJ)) return {};
         const double minimum = onward.peakJ + std::max(0.001, reserveJ);
         const double needed = onward.netJ + capacityJ * policy.finalSOC;
         const auto& acceptance = ev_energy::acceptance(curve);
-        double cap = std::min(capacityJ, arrivalJ + budgetLimitJ(
-            policy.budgetYen, policy.pricePerKWh, efficiency));
+        double cap = std::min({capacityJ, maxTargetJ, arrivalJ + budgetLimitJ(
+            policy.budgetYen, policy.pricePerKWh, efficiency)});
         if (policy.maxSeconds > 0)
         {
             const auto charge = acceptance.integrate(capacityJ, arrivalJ, cap, kW, policy.maxSeconds);

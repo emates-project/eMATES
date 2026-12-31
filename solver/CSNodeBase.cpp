@@ -318,20 +318,22 @@ double CSNodeBase::chargingTimeForRouting(VehicleEV* ev) const
     return serviceTimeUnlocked(ev);
 }
 
-double CSNodeBase::arrivalServiceSeconds(
-    const VehicleEVBodyProperty& body, double startJ, double targetJ) const
+ev_energy::Charge CSNodeBase::arrivalCharge(
+    const VehicleEVBodyProperty& body, double startJ, double targetJ, double seconds) const
 {
     // 配信が遅れる場合に、未公開の接続状況を給電時間から漏らさない。
     // Do not leak live occupancy through service times in delayed-information mode.
     if (!std::isfinite(_sitePowerKW) || AppMates::getGVManager().getFlag("FLAG_DELAYED_CS_WAIT_INFO"))
-        return body.chargingDurationSeconds(startJ, targetJ, batteryPowerKW());
-    if (targetJ <= startJ) return 0;
+        return body.chargeForSeconds(startJ, targetJ, batteryPowerKW(), seconds);
+    if (targetJ <= startJ || seconds == 0) return {0, 0};
+    site_power::Load trial {ev_energy::acceptance(body.chargingCurve()), body.batteryCapacityWs(),
+                            startJ, targetJ, batteryPowerKW(), seconds, startJ, 0};
     std::lock_guard<std::mutex> lock(_stationMutex);
-    return siteTimeUnlocked(nullptr, &body, startJ, targetJ);
+    const double elapsed = siteTimeUnlocked(nullptr, &trial);
+    return {trial.energyJ - startJ, elapsed};
 }
 
-double CSNodeBase::siteTimeUnlocked(
-    VehicleEV* ev, const VehicleEVBodyProperty* body, double startJ, double targetJ) const
+double CSNodeBase::siteTimeUnlocked(VehicleEV* ev, site_power::Load* trial) const
 {
     std::vector<site_power::Load> jobs;
     std::size_t index = _waitingLine.size();
@@ -340,14 +342,14 @@ double CSNodeBase::siteTimeUnlocked(
         if (current == ev) index = jobs.size();
         jobs.push_back(chargingLoad(current, this, batteryPowerForUnlocked(current)));
     }
-    if (body)
-        jobs.push_back({ev_energy::acceptance(body->chargingCurve()), body->batteryCapacityWs(),
-                        startJ, targetJ, batteryPowerKW(), std::numeric_limits<double>::infinity(),
-                        startJ, 0});
+    if (trial)
+        jobs.push_back(*trial);
     else if (ev && index == jobs.size())
         jobs.push_back(chargingLoad(ev, this, batteryPowerForUnlocked(ev)));
-    return site_power::predict(jobs, index, _capacity, batterySitePowerKW(),
-                               AppMates::getTimeManager().unit() / 1000.);
+    const double elapsed = site_power::predict(jobs, index, _capacity, batterySitePowerKW(),
+                                              AppMates::getTimeManager().unit() / 1000.);
+    if (trial) trial->energyJ = jobs[index].energyJ;
+    return elapsed;
 }
 
 double CSNodeBase::serviceTimeUnlocked(VehicleEV* ev) const
