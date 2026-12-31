@@ -1,11 +1,41 @@
 #include "../AppCalc.hpp"
+#include "../GVManager.hpp"
 #include "../LaneInIntersection.hpp"
+#include "../LinkFlowMonitor.hpp"
+#include "../ObjectManager.hpp"
+#include "../Simulator.hpp"
 #include "../TimeManager.hpp"
 #include "../TrafficCounterComponent.hpp"
 #include "charging_fixture.hpp"
 
 namespace
 {
+    // Run-time switching uses the same flags as the visualizer.
+    struct MonitorSwitch : AppCalc
+    {
+        int run(bool detail)
+        {
+            auto& monitors = getObjectManager().linkFlowMonitors();
+            if (monitors.size() != 1) return 1;
+            auto* monitor = monitors.front();
+            while (getTimeManager().time() < getGVManager().getMaxTime())
+            {
+                const auto now = getTimeManager().time();
+                if (detail && now == 60000)
+                    getGVManager().resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_D", true);
+                if (!detail && now == 200000)
+                    getGVManager().resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_S", true);
+                if (!_simulator->incrementStep() || !monitor->passRecords().empty()
+                    || monitor->outputsInCurrentStep())
+                {
+                    std::cerr << "Link output did not finish at " << getTimeManager().time() << '\n';
+                    return 1;
+                }
+            }
+            return 0;
+        }
+    };
+
     struct TestEV : charging_test::EV
     {
         void start(Lane& from, Lane& to)
@@ -201,6 +231,14 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string(argv[1]) == "--check-crossings")
     {
         return checkCrossings();
+    }
+    const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--switch-link-detail" || mode == "--switch-link-summary")
+    {
+        MonitorSwitch app;
+        app.initialize(argc - 1, argv + 1, 1);
+        app.getReadySimulator();
+        return app.run(mode == "--switch-link-detail");
     }
     AppCalc app;
     app.initialize(argc, argv, 1);

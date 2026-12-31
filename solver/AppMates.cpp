@@ -279,6 +279,19 @@ void AppMates::_parseArgument(int argc, char** argv)
     amu::msg::status(cout, "parse arguments ...");
 
     GVManager& gv = getGVManager();
+    // 後の指定が対象の設定だけを上書きする。 / Last matching option wins per group.
+    const auto monitorDetails = [&gv](bool enabled)
+    {
+        gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", enabled);
+        gv.resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_D", enabled);
+        gv.resetFlag("FLAG_OUTPUT_INFLOW_MONITOR", enabled);
+    };
+    const auto monitorSummaries = [&gv](bool enabled)
+    {
+        gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", enabled);
+        gv.resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_S", enabled);
+        gv.resetFlag("FLAG_OUTPUT_CONVOY_MONITOR", enabled);
+    };
 #ifdef _OPENMP
     int cliThreads = 0;
 #endif
@@ -410,34 +423,9 @@ void AppMates::_parseArgument(int argc, char** argv)
             gv.resetFlag("FLAG_OUTPUT_TRIP_INFO", false);
             break;
         case 'M':
-            /*
-             * 検知器で観測されたデータの出力を有効化
-             *   (advmates-calcのデフォルト設定)
-             *
-             * Enable data output observed by monitors
-             *   (default setting for Hadvmates-calc)
-             */
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", true);
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", true);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_D", true);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", true);
-            gv.setNewFlag("FLAG_OUTPUT_INFLOW_MONITOR", true);
-            gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", true);
-            break;
         case 'm':
-            /*
-             * 検知器で観測されたデータの出力を無効化
-             *   (advmates-simのデフォルト設定)
-             *
-             * Disable data output observed by monitors
-             *   (default setting for advmates-sim)
-             */
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", false);
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", false);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_D", false);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", false);
-            gv.setNewFlag("FLAG_OUTPUT_INFLOW_MONITOR", false);
-            gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", false);
+            monitorDetails(opt == 'M');
+            monitorSummaries(opt == 'M');
             break;
 #ifndef USE_MINGW
         case 200:
@@ -495,32 +483,12 @@ void AppMates::_parseArgument(int argc, char** argv)
             gv.resetFlag("FLAG_OUTPUT_TIMELINE_SIGNAL_D", false);
             break;
         case 210:
-            // 検知器で観測されたデータのうち詳細データの出力を有効化
-            // Enable detailed output observed by monitors
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", true);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_D", true);
-            gv.setNewFlag("FLAG_OUTPUT_INFLOW_MONITOR", true);
-            break;
         case 211:
-            // 検知器で観測されたデータのうち詳細データの出力を無効化
-            // Disable detailed output observed by monitors
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", false);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_D", false);
-            gv.setNewFlag("FLAG_OUTPUT_INFLOW_MONITOR", false);
+            monitorDetails(opt == 210);
             break;
         case 212:
-            // 検知器で観測されたデータのうち統計データの出力を有効化
-            // Enable statistical output observed by monitors
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", true);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", true);
-            gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", true);
-            break;
         case 213:
-            // 検知器で観測されたデータのうち統計データの出力を無効化
-            // Disable statistical output observed by monitors
-            gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", false);
-            gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", false);
-            gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", false);
+            monitorSummaries(opt == 212);
             break;
         case 215:
         case 216:
@@ -738,15 +706,14 @@ void AppMates::_printUsage()
            "(default: variable number on account of present time)\n"
            " -s                 : "
            "do not output timeline data\n"
-           " -m                 : "
-           "do not output monitoring data\n"
+           " -M / -m            : enable / disable counter, link, inflow and convoy data\n"
 #ifndef USE_MINGW
-           " --no-output-monitor-d\n"
-           "                    : "
-           "do not output monitoring data(detail)\n"
-           " --no-output-monitor-s\n"
-           "                    : "
-           "do not output monitoring data(statistic)\n"
+           " --output-monitor / --no-output-monitor (same as -M / -m)\n"
+           " --output-monitor-d / --no-output-monitor-d\n"
+           "                    : counter and link details, inflow\n"
+           " --output-monitor-s / --no-output-monitor-s\n"
+           "                    : counter and link statistics, convoys\n"
+           "                      last matching option overrides init.txt\n"
            " --output-cs-interval / --no-output-cs-interval\n"
            "                    : one row per station per step (ms, battery kW and kWh)\n"
            "                      off by default, independent of -s and -m, last CS option wins\n"
@@ -1033,6 +1000,12 @@ void AppMates::printGlobalSetting(bool isFlagOutput)
             << (gv.getFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D") ? "true" : "false")
             << "\noutput monitoring statistic data          : "
             << (gv.getFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S") ? "true" : "false")
+            << "\noutput link flow detail data              : "
+            << (gv.getFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_D") ? "true" : "false")
+            << "\noutput link flow statistic data           : "
+            << (gv.getFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_S") ? "true" : "false")
+            << "\noutput convoy monitor data                : "
+            << (gv.getFlag("FLAG_OUTPUT_CONVOY_MONITOR") ? "true" : "false")
             << "\noutput inflow monitor data                : "
             << (gv.getFlag("FLAG_OUTPUT_INFLOW_MONITOR") ? "true" : "false")
             << "\noutput trip distance and trip time        : "

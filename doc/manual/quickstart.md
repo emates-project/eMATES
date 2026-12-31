@@ -49,8 +49,8 @@ Use these two runs to [summarize arrivals and service times](outputs.md).
 
 [コマンドライン / CLI](cli.md) · [設定と既定値 / Settings and defaults](settings.md) · [入力ファイル / Input formats](inputs.md)
 
-- `-d` は末尾に `/` を付けた入力ディレクトリ、`-r 16` は乱数シード、`-t` は終了時刻 [ms]。`-s` で時系列、`-m` で交通量感知器の出力を抑え、`-L` でトリップを記録します。`--gen-ev` はCSも有効にするため `csList.txt` が必要です。最後の3オプションでランダム発生と経路キャッシュの読み書きを止めます。
-- Pass a directory ending in `/` to `-d`. Use `-r 16` for the seed and `-t` for the end time [ms]. Use `-s` to suppress time series, `-m` to disable traffic counters and `-L` to record trips. `--gen-ev` also enables stations and requires `csList.txt`. The final three options disable random generation and route cache I/O.
+- `-d` は末尾に `/` を付けた入力ディレクトリ、`-r 16` は乱数シード、`-t` は終了時刻 [ms]。`-s` で時系列、`-m` で感知器・リンク・流入・車列の出力を抑え、`-L` でトリップを記録します。`--gen-ev` はCSも有効にするため `csList.txt` が必要です。最後の3オプションでランダム発生と経路キャッシュの読み書きを止めます。
+- Pass a directory ending in `/` to `-d`. Use `-r 16` for the seed and `-t` for the end time [ms]. Use `-s` to suppress time series, `-m` to disable counter, link, inflow and convoy output and `-L` to record trips. `--gen-ev` also enables stations and requires `csList.txt`. The final three options disable random generation and route cache I/O.
 - `fixedGenerateTable.txt` は時刻1,000 msに車種 `8-1` を起点0から終点10へ1台指定します。経由地は0個です。`init.txt` で1スレッドと経路・補機の観測を指定します。
 - `fixedGenerateTable.txt` schedules one type `8-1` trip at 1,000 ms from node 0 to 10 with no mandatory waypoint. `init.txt` selects one thread and enables route and auxiliary observations.
 - [公称容量と利用可能容量](../ev-battery.md)は0.45 kWhと0.40 kWhです。短い経路で充電を観測するための仮想車両です。[補機](../ev-auxiliary.md)は基礎200 Wと空調1,800 W、[充電](../ev-charging.md)は1口あたり交流60 kW・効率0.9、電池側54 kWです。[駆動・回生特性](../ev-drivetrain.md)は省略時の計算です。

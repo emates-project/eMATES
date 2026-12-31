@@ -30,8 +30,8 @@ Follow the [build instructions](../README.md) and check from the build directory
 
 - `charging-estimates` で普通充電の1台当たり電力と経路のコピー代入、`astar-queue` で費用改善後の順序、`station-passage` で急速CSの通過を検査します。充電試験の `Checks::near` は絶対誤差 1e-6 以内の有限値に限ります。整数で表せる経路費用、台数、ID、ミリ秒は完全一致で比較します。
 - `charging-estimates` covers normal charging power per EV and route assignment, `astar-queue` checks queue order after cost decreases, and `station-passage` covers driving through fast stations. Charging checks using `Checks::near` require finite values within 1e-6 absolute error. The integer-valued route assignment cost, counts, IDs and millisecond boundaries use exact comparisons.
-- `traffic-counter` では1台の通過を含む複数ケースで、明細を切り替えても集計値が不変であることを検証します。`input-validation` はシード131、30秒の Data1 を基準に、発生と通行の結果、終了コード、診断、進行時刻とトリップの有無を照合します。
-- `traffic-counter` verifies that aggregates stay unchanged when toggling detailed output, including a single-car case. `input-validation` uses a 30 s Data1 control with seed 131 and checks trips, exit codes, diagnostics and how far simulation progressed.
+- `traffic-counter` では1台の通過を含む複数ケースで、明細を切り替えても集計値が不変であること、感知器・リンク・流入・車列に引数が優先されること、リンクの出力再開時に過去の行を再出力しないことを検証します。`input-validation` はシード131、30秒の Data1 を基準に、発生と通行の結果、終了コード、診断、進行時刻とトリップの有無を照合します。
+- `traffic-counter` verifies that aggregates stay unchanged when toggling detailed output, including a single-car case. It checks CLI precedence across counters, links, inflow and convoys and verifies that re-enabling link output does not replay past rows. `input-validation` uses a 30 s Data1 control with seed 131 and checks trips, exit codes, diagnostics and how far simulation progressed.
 
 - `input-validation` では未知・重複CSや未対応の接続形状を計算前に拒否することを検査します。`station-access` は通過型急速CS、`station-policy` は道路端に隣接する急速CSを扱います。
 - `input-validation` checks that unknown and duplicate stations and unsupported station topologies fail during setup. `station-access` covers through stations and `station-policy` checks a station next to an endpoint.

@@ -312,9 +312,9 @@ The ID concatenates destination then source. The example identifies the signal f
 
 ## 6. 観測器 / Instruments
 
-[Data4](../../examples/Data4/) と [Data5](../../examples/Data5/) に車両用4種類の設置例がある。ファイル名は `inst/` の下に「接頭辞 + 観測器ID + `.txt`」。`#` で始まる設置情報や列名は読み飛ばす。観測器が登録されると、出力を無効にしてもヘッダーだけのファイルができることがある。`-m` と `-M` は現在、単路・流入・車列の各フラグを確実には変更しない。個別制御には上表の設定キーを使う。
+[Data4](../../examples/Data4/) と [Data5](../../examples/Data5/) に車両用4種類の設置例がある。ファイル名は `inst/` の下に「接頭辞 + 観測器ID + `.txt`」。`#` で始まる設置情報や列名は読み飛ばす。観測器が登録されると、出力を無効にしてもヘッダーだけのファイルができることがある。`-m` は感知器・リンク・流入・車列のデータ行を一括で無効化する。リンク出力を計算途中で再開しても、停止中の通過記録や過去の集計時刻の行を遡って出力しない。
 
-Data4 and Data5 show all four vehicle instrument types. Each file under `inst/` uses the prefix, instrument ID and `.txt`. Skip metadata and column comments starting with `#`. Registered instruments can produce header-only files when disabled. Use the individual flags in the inventory for precise control. Currently `-m` and `-M` do not reliably switch link, inflow and convoy output.
+Data4 and Data5 show all four vehicle instrument types. Each file under `inst/` uses the prefix, instrument ID and `.txt`. Skip metadata and column comments starting with `#`. Registered instruments can produce header-only files when disabled. `-m` suppresses data rows for counters, links, inflow and convoys. Re-enabling link output partway through a run does not replay passages or publication times from the disabled period.
 
 ### 交通量 / Traffic counters
 

@@ -21,7 +21,8 @@ NO_DETAIL = "--no-output-monitor-d"
 NO_SUMMARY = "--no-output-monitor-s"
 
 
-def simulate(case, vehicles, counters, *options, exe=None, duration=100000, settings=""):
+def simulate(case, vehicles, counters, *options, exe=None, duration=100000, settings="",
+             driver_args=()):
     for name in ("network.txt", "mapPosition.txt"):
         shutil.copy(DATA / name, case)
     shutil.copytree(DATA / "signals", case / "signals")
@@ -29,7 +30,7 @@ def simulate(case, vehicles, counters, *options, exe=None, duration=100000, sett
     (case / "fixedGenerateTable.txt").write_text(vehicles)
     (case / "trafficCounter.txt").write_text(counters)
     return subprocess.run(
-        [exe or EXE, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-L",
+        [exe or EXE, *driver_args, "-d", str(case) + "/", "-r", "1", "-t", str(duration), "-s", "-L",
          "--no-generate-random-vehicle", *options],
         env=dict(os.environ, OMP_NUM_THREADS="1"), cwd=case,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60,
@@ -56,6 +57,64 @@ def rows(text):
 
 
 class TrafficCounterTest(unittest.TestCase):
+    def test_monitor_options(self):
+        groups = (("trcd", "lnfd", "iflw"), ("trcs", "lnfs", "cnvy"))
+        flags = ("TRAFFIC_COUNTER_D", "TRAFFIC_COUNTER_S", "LINK_FLOW_MONITOR_D",
+                 "LINK_FLOW_MONITOR_S", "INFLOW_MONITOR", "CONVOY_MONITOR")
+        disabled = "".join(f"FLAG_OUTPUT_{key}=false\n" for key in flags)
+        baseline = {}
+        for settings, options, details, summaries in (
+                ("", (), True, True),
+                ("", ("-m",), False, False),
+                ("", (NO_DETAIL,), False, True),
+                ("", (NO_SUMMARY,), True, False),
+                (disabled, (), False, False),
+                (disabled, ("-M",), True, True),
+                (disabled, ("--output-monitor", NO_SUMMARY), True, False),
+                ("", ("--no-output-monitor", "--output-monitor-s"), False, True),
+                ("", ("-m", "--output-monitor-d"), True, False)):
+            with self.subTest(options=options, settings=settings), tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                (case / "linkFlowMonitor.txt").write_text("1,1,0\n")
+                (case / "inflowMonitor.txt").write_text("1,1\n")
+                (case / "convoyMonitor.txt").write_text("1,1,0\n")
+                proc = simulate(case, "1000,1,3,20,0\n", "1,1,0,50,30000\n", *options,
+                                settings=settings + "FLAG_OUTPUT_RUN_INFO=false\n", duration=300000)
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+                result = case / "result"
+                trip = (result / "vehicleTrip.txt").read_bytes()
+                self.assertEqual(trip, baseline.setdefault("trip", trip))
+                for group, enabled, counts in zip(groups, (details, summaries), ((1, 1, 1), (10, 2, 10))):
+                    for key, expected in zip(group, counts):
+                        records = rows((result / "inst" / f"{key}000001.txt").read_text())
+                        self.assertEqual(len(records), expected if enabled else 0, key)
+                        if enabled:
+                            self.assertEqual(records, baseline.setdefault(key, records), key)
+
+    def test_link_output_switch(self):
+        if HALF_STEP is None:
+            self.skipTest("requires counter-step-driver")
+        # Re-enable detail after two passages and summaries after one full interval.
+        vehicles = "".join(f"{ms},1,3,20,0\n" for ms in (1000, 20000, 70000))
+        runs = []
+        for switch in ("", "--switch-link-detail", "--switch-link-summary"):
+            with tempfile.TemporaryDirectory() as tmp:
+                case = Path(tmp)
+                (case / "linkFlowMonitor.txt").write_text("1,1,0\n")
+                proc = simulate(case, vehicles, "", "-m" if switch else "-M",
+                                exe=HALF_STEP if switch else EXE, duration=300000,
+                                driver_args=(switch,) if switch else (),
+                                settings="FLAG_INPUT_SIGNAL=false\nFLAG_OUTPUT_RUN_INFO=false\n")
+                self.assertEqual(proc.returncode, 0, proc.stdout[-1000:])
+                out = case / "result/inst"
+                runs.append([rows((out / f"lnf{suffix}000001.txt").read_text())
+                             for suffix in ("d", "s")])
+        detail, summary = runs[0]
+        self.assertEqual([int(r[0]) for r in detail], [13900, 32900, 82900])
+        self.assertEqual([int(r[0]) for r in summary], [120000, 240000])
+        self.assertEqual(runs[1], [detail[2:], []])
+        self.assertEqual(runs[2], [[], summary[1:]])
+
     def test_cross_lane_end(self):
         # The last three positions lie in the last movement step on 1 -> 0.
         # The reverse direction is never traversed.

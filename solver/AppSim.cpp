@@ -36,10 +36,10 @@ void AppSim::initialize(int argc, char** argv, unsigned loopNum)
     gv.resetFlag("FLAG_OUTPUT_TIMELINE_SIGNAL_D", false);
     gv.resetFlag("FLAG_OUTPUT_TIMELINE_S", false);
     gv.resetFlag("FLAG_OUTPUT_TRIP_INFO", false);
-    gv.resetFlag("FLAG_OUTOUT_TRAFFIC_COUNTER_D", false);
-    gv.resetFlag("FLAG_OUTOUT_TRAFFIC_COUNTER_S", false);
-    gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_D", false);
-    gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", false);
+    gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_D", false);
+    gv.resetFlag("FLAG_OUTPUT_TRAFFIC_COUNTER_S", false);
+    gv.resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_D", false);
+    gv.resetFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_S", false);
     gv.resetFlag("FLAG_OUTPUT_INFLOW_MONITOR", false);
     gv.resetFlag("FLAG_OUTPUT_CONVOY_MONITOR", false);
 
