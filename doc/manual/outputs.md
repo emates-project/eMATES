@@ -69,6 +69,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | `routeObservations.csv` | `FLAG_OUTPUT_ROUTE_OBSERVATIONS=false` |
 | `RESULT_ROUTE_EVENTS_FILE` | `routeEvents.csv` | 同上 / Same flag |
 | `RESULT_EV_AUXILIARY_FILE` | `evAuxiliary.csv` | `FLAG_OUTPUT_EV_AUXILIARY=false` |
+| `RESULT_CS_INTERVAL_FILE` | `csInterval.csv` | `FLAG_OUTPUT_CS_INTERVAL=false` |
 | `RESULT_EV_VISITS_FILE` | `evVisits.csv` | `FLAG_OUTPUT_EV_VISITS=false` |
 | `RESULT_EV_LINK_ENERGY_FILE` | `evLinkEnergy.csv` | `FLAG_OUTPUT_EV_LINK_ENERGY=false` |
 | `RESULT_EV_EXTERNAL_CS_FILE` | `evExternalCS.csv` | `FLAG_USE_EV_EXTERNAL_CS=false` |
@@ -143,6 +144,28 @@ With external profiles enabled, evaluate continuations at the actual exit time a
 ```csv
 vehicle_id,exit_id,approach_id,actual_exit_ms,actual_exit_soc,actual_exit_j,options_reason,station_id,plan_reason,forecast_arrival_j,forecast_final_j,forecast_charge_j,forecast_distance_m,forecast_travel_s,forecast_wait_s,forecast_service_s,forecast_cost_yen,terminal_target_j,forecast_shortfall_j
 ```
+
+### csInterval.csv
+
+```csv
+end_ms,interval_ms,cs_id,charging,waiting,on_site,battery_power_kw,battery_energy_kwh,estimated_wait_s,report_status,reported_wait_s,observation_ms,delivery_ms
+```
+
+`--output-cs-interval` または `FLAG_OUTPUT_CS_INTERVAL=true` で有効にする。正常に完了した刻みごとに、利用車のいない施設も含めて各 CS を1行記録する。長時間実行時の行数は施設数と刻み数の積になる。`runInfo.txt` の更新間隔とは独立している。
+
+Enable with `--output-cs-interval` or `FLAG_OUTPUT_CS_INTERVAL=true`. Each completed step produces one row per station, including idle stations. File size grows with station count and step count. The `runInfo.txt` update cadence is independent.
+
+| 列 / Columns | 日本語 | English |
+|---|---|---|
+| `end_ms`, `interval_ms`, `cs_id` | 刻み終了時刻と刻み幅 [ms]、施設ID | Step end time and duration [ms], station ID |
+| `charging`, `waiting`, `on_site` | 刻み末の接続台数（休止中も含む）、構内で空き口を待つ台数、両者の合計。路上の車両を除く | Occupied ports including paused sessions, EVs waiting for a port and their sum at step end. Excludes vehicles on the road |
+| `battery_power_kw`, `battery_energy_kwh` | この刻みで電池が実際に受け入れた電力量 [J] を刻み幅 [ms] で割った平均電力 [kW]、同じ受入量を kWh に換算した値。途中で終了した車両も含む | Mean battery power [kW] equals accepted joules divided by step milliseconds. Energy [kWh] is the same gain divided by 3,600,000. Includes sessions ending in this step |
+| `estimated_wait_s` | 急速 CS でこの刻みの車両行動前に算出した予測待ち [s]。普通 CS・予測不能は空欄。0 は即時接続可能 | Fast station wait [s] estimated before vehicle actions in this step. Blank for normal stations and unavailable estimates. Zero means immediate access |
+| `report_status`, `reported_wait_s`, `observation_ms`, `delivery_ms` | 情報を受信できる車両向けの配信状態。`delivered` の場合のみ配信値 [s]、その観測・配信時刻 [ms] を記録。遅延配信無効時は急速 CS で `live`、普通 CS では常に `not_applicable` | Feed status for an eligible receiver. Only `delivered` carries a report [s] and its observation and delivery times [ms]. Fast stations use `live` with the delay model off. Normal stations use `not_applicable` |
+
+入庫から充電開始までの実待ち時間は下記 `evVisits.csv` の `wait_ms` で確認する。予測値と比較する場合は充電開始済みの訪問を使い、ms を秒に換算する。
+
+For realized waits from admission until service, use `wait_ms` in `evVisits.csv` below. Compare visits that have started charging and convert milliseconds to seconds.
 
 ### evVisits.csv
 

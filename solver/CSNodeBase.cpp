@@ -229,6 +229,13 @@ std::vector<VehicleEV*> CSNodeBase::waitingVehicles() const
 }
 
 //======================================================================
+std::size_t CSNodeBase::onSiteCount() const
+{
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    return _waitingLine.size();
+}
+
+//======================================================================
 bool CSNodeBase::applyChargingStep(VehicleEV* vehicle)
 {
     std::lock_guard<std::mutex> lock(_stationMutex);

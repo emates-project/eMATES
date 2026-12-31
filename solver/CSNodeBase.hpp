@@ -106,6 +106,9 @@ public:
     // Copy membership including charging vehicles, without extending their lifetime.
     std::vector<VehicleEV*> waitingVehicles() const;
 
+    // 接続車と構内待機車の合計 / All EVs on site, including those on ports.
+    std::size_t onSiteCount() const;
+
     // 1刻み分を電池とCSの両方に反映し、目標に達したかを返す。
     // Apply a charging step to both the battery and station, returning target status.
     bool applyChargingStep(VehicleEV* vehicle);

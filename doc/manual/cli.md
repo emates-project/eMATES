@@ -94,6 +94,12 @@ The example is a quick check. Omit `--copies 1 --repeat 1` to run the [benchmark
 | `--no-output-timeline-signal-d` | — | calc | 信号詳細を無効化 | Disable signal details |
 | `-L`, `--output-tripinfo` | — | calc | トリップ出力を有効化 | Enable trip output |
 | `-l`, `--no-output-tripinfo` | — | calc | トリップ出力を無効化 | Disable trip output |
+| `--output-cs-interval` | — | calc | CS 別の時系列を有効化 | Write one row per station per step |
+| `--no-output-cs-interval` | — | calc | CS 別の時系列を無効化 | Disable station time series |
+
+[CS 別の時系列](outputs.md#csintervalcsv) は `FLAG_OUTPUT_CS_INTERVAL=false` が既定です。`init.txt` より最後の CS 出力オプションが優先し、`-s` と `-m` の影響を受けません。
+
+[Station time series](outputs.md#csintervalcsv) default to off. The last CS output switch overrides `init.txt`, independently of `-s` and `-m`.
 
 経路観測、EV 補機消費内訳、CS 訪問記録は、`init.txt` で `FLAG_OUTPUT_ROUTE_OBSERVATIONS`、`FLAG_OUTPUT_EV_AUXILIARY`、`FLAG_OUTPUT_EV_VISITS` を個別に指定します。`-l` でもこれらの設定は変わりません。
 
@@ -137,8 +143,6 @@ The following spellings are registered. The action described for `-g` in help ha
 | オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
 |---|---|---|---|---|
 | `-g`, `-G` | — | unused | 発生台数の出力は切り替わらない | No change to generation counter output |
-| `--output-cs-interval` | — | unused | 充電施設の区間出力を有効化する処理なし | No handler to enable station interval output |
-| `--no-output-cs-interval` | — | unused | 充電施設の区間出力を無効化する処理なし | No handler to disable station interval output |
 | `--view-size` | `size` | sim | 表示の大きさ | View size |
 | `--view-center` | `position` | sim | 表示の中心 | View center |
 | `--view-direction` | `vector` | sim | 視線の方向 | View direction |

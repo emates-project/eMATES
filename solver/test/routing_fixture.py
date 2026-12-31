@@ -70,6 +70,7 @@ class Simulation(NamedTuple):
     events: Optional[list]
     cache: Optional[bytes]
     auxiliary: Optional[list]
+    cs_intervals: Optional[list]
 
 
 def run_case(exe, **options):
@@ -197,7 +198,7 @@ def simulate(exe, *, probabilities=(), sections=(), turns=(),
                           read_csv("routeObservations.csv"), read_csv("routeEvents.csv"),
                           cache_path.read_bytes() if write_cache and
                           (not expected_exit or cache_path.exists()) else None,
-                          read_csv("evAuxiliary.csv"))
+                          read_csv("evAuxiliary.csv"), read_csv("csInterval.csv"))
 
 
 class RoutingTestCase(unittest.TestCase):

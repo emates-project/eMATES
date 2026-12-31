@@ -19,7 +19,7 @@ ANALYZER = ROOT / "doc" / "manual" / "analyze_trips.py"
 
 
 def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, alias=False,
-             energy=False, target=None):
+             energy=False, target=None, intervals=False, options=()):
     """Keep the short, deliberately tiny battery fixtures independent of route choice."""
     case.mkdir()
 
@@ -30,8 +30,11 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
                 "CS_SEARCH_STRATEGY_ORDINAL=COST", "FLAG_OUTPUT_RUN_INFO=false"]
     if trips:
         settings.append("FLAG_OUTPUT_ROUTE_OBSERVATIONS=true")
+    if intervals:
+        settings.append("FLAG_OUTPUT_CS_INTERVAL=true")
     if alias:
-        aliased_key = "RESULT_EV_LINK_ENERGY_FILE" if energy else "RESULT_EV_VISITS_FILE"
+        aliased_key = ("RESULT_CS_INTERVAL_FILE" if intervals else
+                       "RESULT_EV_LINK_ENERGY_FILE" if energy else "RESULT_EV_VISITS_FILE")
         settings.append(f"{aliased_key}=./network.txt")
     if record:
         settings.append("FLAG_OUTPUT_EV_VISITS=true")
@@ -85,7 +88,7 @@ def simulate(case, scenario, *, power=10, end=None, record=True, trips=True, ali
     run = subprocess.run(
         [EXE, "-d", str(case) + "/", "-r", str(seed), "-t", str(end or duration),
          "-s", "-m", "-L" if trips else "-l", "--gen-ev", "--no-generate-random-vehicle",
-         "--no-cache-routing-read", "--no-cache-routing-write"],
+         "--no-cache-routing-read", "--no-cache-routing-write", *options],
         cwd=case, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=150,
         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if alias:
@@ -343,6 +346,32 @@ class VisitTest(unittest.TestCase):
         self.assertEqual(trip[8], trip[4])
         self.assertEqual(visits, [])
         self.analyze(folder, 0, 0)
+
+    def test_station_intervals(self):
+        on, off = "--output-cs-interval", "--no-output-cs-interval"
+        baseline = simulate(self.root / "default", "normal")
+        disabled = simulate(self.root / "disabled", "normal", intervals=True, options=(on, off))
+        enabled = simulate(self.root / "enabled", "normal", options=(off, on, "-s", "-m"))
+        for folder in (baseline, disabled):
+            self.assertFalse((folder / "csInterval.csv").exists())
+            for name in ("vehicleTrip.txt", "evVisits.csv", "routeObservations.csv"):
+                self.assertEqual((folder / name).read_bytes(), (enabled / name).read_bytes())
+        with (enabled / "csInterval.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertTrue(all(None not in r and None not in r.values() for r in rows))
+        self.assertEqual({r["cs_id"] for r in rows}, {"000003"})
+        self.assertEqual({r["report_status"] for r in rows}, {"not_applicable"})
+        self.assertEqual({r["estimated_wait_s"] for r in rows}, {""})
+        self.assertEqual([int(r["end_ms"]) for r in rows if r["charging"] == "1"],
+                         list(range(23900, 240800, 100)))
+        self.assertEqual(rows[2407]["charging"], "0")
+        self.assertGreater(float(rows[2407]["battery_energy_kwh"]), 0)
+        self.assertEqual(float(rows[2408]["battery_energy_kwh"]), 0)
+        with (enabled / "evVisits.csv").open() as stream:
+            visit, = csv.DictReader(stream)
+        self.assertAlmostEqual(sum(float(r["battery_energy_kwh"]) for r in rows),
+                               50 * (float(visit["charge_end_soc"]) - float(visit["entry_soc"])))
+        simulate(self.root / "alias", "normal", intervals=True, alias=True)
 
     def test_output_switches(self):
         collision = self.root / "collision"
