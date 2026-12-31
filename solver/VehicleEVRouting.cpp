@@ -210,8 +210,8 @@ EVRouteForecast::Status EVRouteForecast::advance(
         {
             const double targetJ = stop && _targetJ >= 0
                 ? _targetJ : _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
-            const double seconds = _body.chargingDurationSeconds(
-                budget.remainingJ, targetJ, _station->batteryPowerKW());
+            const double seconds = _station->arrivalCharge(
+                _body, budget.remainingJ, targetJ).seconds;
             // 到着予測時刻に未配信の情報を先読みしない。
             // Query at the decision instant, never at the projected arrival.
             const auto report = _station->waitingInformation(
@@ -329,10 +329,18 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             gv.getNumeric("CS_QUANTITY_TARGET_SOC"), gv.getNumeric("CS_QUANTITY_FINAL_SOC"),
             gv.getNumeric("CS_QUANTITY_LIMIT_SECONDS"), gv.getNumeric("CS_QUANTITY_BUDGET_YEN"),
             gv.getNumeric("CS_QUANTITY_YEN_PER_SECOND")};
+        const auto& evBody = *static_cast<const VehicleEVBodyProperty*>(body());
+        const double arrivalJ = trial->visit.arrivalJ;
+        // 共有時に時間内で達成できる量を先に求め、満たせない候補だけで終わらせない。
+        // Bound proposals by shared delivery before rejecting overlong requests.
+        double maxTargetJ = state.budget.capacityJ;
+        if (policy.maxSeconds > 0 && std::isfinite(fast->sitePowerKW()))
+            maxTargetJ = arrivalJ + fast->arrivalCharge(
+                evBody, arrivalJ, maxTargetJ, policy.maxSeconds).joules;
         const auto plans = proposals(
-            policy, state.budget.capacityJ, trial->visit.arrivalJ, state.budget.reserveJ,
+            policy, state.budget.capacityJ, arrivalJ, state.budget.reserveJ,
             fast->batteryPowerKW(), fast->chargingEfficiency(), demand,
-            static_cast<const VehicleEVBodyProperty*>(body())->chargingCurve());
+            evBody.chargingCurve(), maxTargetJ);
         // 固定した物理経路を各希望量で再生する。探索と抽選は行わない。
         // Replay the fixed path for each quantity with no new route search or draw.
         std::vector<ChargingRouteTrial> checked;
@@ -352,6 +360,12 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             if (_checkRouteEnergy(route, first, target, gates, failed, &test, plan.targetJ)
                 != ChargingRouteTrial::Status::Valid)
                 return unavailable;
+            if (std::isfinite(fast->sitePowerKW()))
+            {
+                plan.serviceSeconds = test.visit.serviceSeconds;
+                if (plan.maxSeconds > 0 && plan.serviceSeconds > plan.maxSeconds + 1e-8)
+                    return unavailable;
+            }
             plan.laterJ = std::max(0.0, state.budget.capacityJ * policy.finalSOC - test.terminalEnergyJ);
             plan.laterPaymentYen = plan.laterJ / kWh * policy.laterPricePerKWh;
             const double elapsed = (test.terminalTimeMs - AppMates::getTimeManager().time()) / 1000.;

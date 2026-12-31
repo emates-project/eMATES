@@ -149,6 +149,12 @@ void CSNodeFast::renewEstimatedWaitingTime()
         return;
     }
 
+    if (std::isfinite(sitePowerKW()))
+    {
+        _publishWait(siteTimeUnlocked());
+        return;
+    }
+
     // 充電中の各口が今から何秒後に空くかを求める。実際の割当は変更しない。
     // Predict seconds until each port is free without modifying assignments.
     vector<double> release;
@@ -156,7 +162,7 @@ void CSNodeFast::renewEstimatedWaitingTime()
     for (auto* port : _chargers)
     {
         auto* ev = port->vehicle();
-        release.push_back(ev ? chargingTimeForRouting(ev) : 0.0);
+        release.push_back(ev ? serviceTimeUnlocked(ev) : 0.0);
     }
 
     // 列の先頭から口数分は接続済み。残りの待機車を先着順に割り当てる。
@@ -166,7 +172,7 @@ void CSNodeFast::renewEstimatedWaitingTime()
     for (auto i = ports; i < _waitingLine.size(); ++i)
     {
         std::pop_heap(release.begin(), release.end(), earliest);
-        release.back() += chargingTimeForRouting(_waitingLine[i]);
+        release.back() += serviceTimeUnlocked(_waitingLine[i]);
         std::push_heap(release.begin(), release.end(), earliest);
     }
     _publishWait(release.front());
