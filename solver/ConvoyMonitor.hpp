@@ -8,6 +8,7 @@
 #ifndef __CONVOY_MONITOR_HPP__
 #define __CONVOY_MONITOR_HPP__
 #include "ObserverBase.hpp"
+#include "LaneQueue.hpp"
 #include <map>
 #include <string>
 #include <vector>
@@ -83,6 +84,8 @@ public:
             _distance = distance;
         }
 
+        LaneQueue queue;
+
         ///@}
     };
 
@@ -115,6 +118,11 @@ public:
      */
     void monitorLanes();
 
+    void sampleQueues(ulint now, ulint dt);
+    ulint queueEndMs() const { return _queueEndMs; }
+    void resetQueues();
+    ulint queueMs() const { return _queueMs; }
+
     /**
      * @~japanese の属性を @p out に出力する
      * @~english  Output attributes to @p out
@@ -139,6 +147,7 @@ private:
      * @~english  Lanes to be measured
      */
     std::vector<Lane*> _lanes;
+    ulint _queueMs = 0, _queueEndMs = 0;
 
     /**
      * @~japanese

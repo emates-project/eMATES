@@ -196,6 +196,7 @@ set(MATES_COMMON_SRCS
   LaneBundle.cpp
   LaneInIntersection.cpp
   LaneInSection.cpp
+  LaneQueue.cpp
   LinkFlowRecord.cpp
   LinkFlowMonitor.cpp
   LocalLaneRouter.cpp
@@ -848,6 +849,14 @@ if(BUILD_MATES_CALC)
     UseModules_target_link_libraries_for_zlib(link-flow-test)
     add_test(NAME link-flow COMMAND link-flow-test)
     set_tests_properties(link-flow PROPERTIES LABELS "short;routing" TIMEOUT 60)
+
+    add_executable(lane-queue-test test/lane_queue.cpp)
+    target_link_libraries(lane-queue-test ${LIBMATES})
+    UseModules_target_link_libraries_for_matesutil(lane-queue-test)
+    UseModules_target_link_libraries_for_xsadd(lane-queue-test)
+    UseModules_target_link_libraries_for_zlib(lane-queue-test)
+    add_test(NAME lane-queue COMMAND lane-queue-test)
+    set_tests_properties(lane-queue PROPERTIES LABELS "short;traffic;measurement" TIMEOUT 60)
   endif()
 endif()
 

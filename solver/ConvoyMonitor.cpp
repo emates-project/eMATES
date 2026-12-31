@@ -69,6 +69,23 @@ void ConvoyMonitor::monitorLanes()
 }
 
 //==============================================================================
+void ConvoyMonitor::sampleQueues(ulint now, ulint dt)
+{
+    for (auto* lane : _lanes)
+        _records.at(lane->id())->queue.sample(*lane, dt);
+    _queueMs += dt;
+    _queueEndMs = now;
+}
+
+//==============================================================================
+void ConvoyMonitor::resetQueues()
+{
+    for (const auto& entry : _records)
+        entry.second->queue.resetWindow();
+    _queueMs = 0;
+}
+
+//==============================================================================
 void ConvoyMonitor::print(ostream& out) const
 {
     ostringstream oss;

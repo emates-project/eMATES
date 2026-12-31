@@ -336,6 +336,23 @@ cnvy   time,lane0,distance0,lane1,distance1,...
 - `iflw` の先頭4列は流入時刻、流入間隔、生成時刻、生成間隔（ms）。先行車がいない初回は時刻0との差。生成から道路への配置までの遅れは1列目−3列目で求める。`piflw` は歩行者向けの対応形式。 / The first four vehicle fields give insertion, headway, generation and generation interval (ms). The first intervals use zero as the preceding time. Field 1 minus field 3 measures delay before insertion. The pedestrian file uses the corresponding fields.
 - `cnvy` は時刻の後に車線IDと最後尾停止車から下流交差点までの距離（m）を車線ごとに繰り返す。速度 0.001 m/s 未満を停止とみなし、該当なしなら0。`INTERVAL_CONVOY_MONITOR` は秒（既定30、整数部を使用）。 / Convoys have 1 + 2N fields for N lanes. Each pair gives lane ID and distance in m from the rearmost stopped vehicle to the downstream intersection. Speeds below 0.001 m/s qualify. Zero denotes no such vehicle. The interval uses whole seconds (default 30).
 
+#### 車線別の停止列 / Lane queues
+
+`FLAG_OUTPUT_LANE_QUEUES=false` が既定。`init.txt` で `FLAG_OUTPUT_LANE_QUEUES=true` とし、`convoyMonitor.txt` に `2,2,0` を指定すると、2→0 の各レーンを `result/inst/queue000002.csv` に記録する。既存の `cnvy` 出力とは独立。走行判断前の観測値を直前の1刻み分として加算し、下流交差点の方向別リンク観測窓で分割する。最後の未完了窓だけ `closed=0`。
+
+Set `FLAG_OUTPUT_LANE_QUEUES=true` in `init.txt` and add `2,2,0` to `convoyMonitor.txt` to record each lane from 2 to 0 in `result/inst/queue000002.csv` independently of `cnvy`. Each pre-action sample represents the tick ending at that timestamp. Reporting follows the downstream junction's directional link windows. Only a final partial window has `closed=0`.
+
+```
+start_ms,end_ms,closed,from,to,lane,count,head_m,tail_m,length_m,max_count,max_length_m,queued_ms,blocked_ms,valid,excluded_steps,excluded_ms,boundary_excluded_ms
+```
+
+- 停止判定は速度0.1 m/s以下が連続1秒以上。車間5 m以内で連なる最長の停止列を採用し、同長なら下流側を選ぶ。車線変更中・横ずれ中の車、構内待機・充電中のEVを除く。窓末の台数、レーン始点からの先頭車前端・最後尾後端、両者の差を記録する。長さ4 mの3台と車間2 mが2つなら16 m。解消後は0。
+- A stop requires consecutive samples at or below 0.1 m/s for at least 1 s. Use the longest stopped group with bumper gaps up to 5 m, preferring the downstream group on ties. Exclude lateral moves, lateral offsets and EVs waiting or charging on site. The final sample gives count, front and rear bumper coordinates from lane start and their difference. Three 4 m vehicles with two 2 m gaps span 16 m. Cleared queues report zero.
+- `max_count`, `max_length_m` は窓内の最大値。`queued_ms` は停止列があった時間で、判定成立前には遡らない。`blocked_ms` は最後尾後端が直上流の交差点内に残るか、同じ流出先に向かう交差点内の停止車まで車間5 m以内で列が続く時間。発地待ちは含まない。局所的な閉塞指標であり、交差点全体の通行不能やCS利用が原因だとは断定できない。
+- Maxima cover each window. `queued_ms` sums ticks with a queue from the first qualifying sample. `blocked_ms` measures a stopped tail protruding into the immediately upstream junction or a continuous queue within 5 m of a stopped vehicle there heading into this lane. Origin waiting is excluded. This local indicator establishes neither complete gridlock nor attribution to charging.
+- 縦方向の車間が−0.10 m未満、またはレーンに収まる車体の合計長がレーン長を超える刻みは除外する。`valid` は窓末の有効性。除外刻み数・時間と、そのうち境界を含む重なりの時間を分けて示す。
+- Exclude samples with longitudinal gaps below −0.10 m or total body length of wholly contained vehicles exceeding lane length. `valid` marks the final sample. Report excluded ticks, their duration and the subset involving overlaps at a boundary.
+
 ## 7. 診断と再実行 / Diagnostics and reruns
 
 `log/` と `cache/` は反復番号を持たない。`ENABLE_LOGGER` でロガーを使う場合、`log/<name>.log` の形式は `At time: <ms>| <key>, <message>`。実行時の標準出力・標準エラーも別途保存すると、途中終了や入力エラーを追跡できる。
