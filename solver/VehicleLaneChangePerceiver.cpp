@@ -288,9 +288,9 @@ void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
 {
     const double normal = _scene->normalHeadway();
     double headway = _scene->desiredHeadway();
-    headway += (normal - headway)
-        * static_cast<double>(AppMates::getTimeManager().unit())
-        / (DESIRED_HEADWAY_RELAXATION * 1000);
+    const double dt = AppMates::getTimeManager().unit();
+    const double tau = AppMates::getGVManager().laneChange().relaxationS * 1000;
+    headway += (normal - headway) * dt / max(dt, tau);
 
     // 割り込みされる車両の処理
     // Processing for interrupted car
@@ -300,7 +300,7 @@ void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
             = _scene->interruptingLeader()->localRoute()->targetUtility();
         headway = min(
             headway,
-            util * (MIN_DESIRED_HEADWAY * 1000)
+            util * (AppMates::getGVManager().laneChange().minHeadwayS * 1000)
                 + (1 - util) * normal);
     }
 
@@ -311,7 +311,7 @@ void VehicleLaneChangePerceiver::_renewDesiredHeadwayForLaneChange()
         double util = _vehicle->localRoute()->targetUtility();
         headway     = min(
             headway,
-            util * (MIN_DESIRED_HEADWAY * 1000)
+            util * (AppMates::getGVManager().laneChange().minHeadwayS * 1000)
                 + (1 - util) * normal);
     }
 
@@ -339,7 +339,7 @@ void VehicleLaneChangePerceiver::_setVirtualLeadersForLaneChange()
     // synchronization
     else if (
         _decision->isLaneChangeRequired()
-        && _localRoute->targetUtility() > DESIRE_THRESHOLD_SYNCHRONIZATION)
+        && _localRoute->targetUtility() > AppMates::getGVManager().laneChange().sync)
     {
         if (adjLeader)
         {
@@ -404,7 +404,7 @@ void VehicleLaneChangePerceiver::_setVirtualLeadersForLaneChange()
     // gap generation (cooperation)
     else if (
         interruptingLeader->localRoute()->targetUtility()
-        > DESIRE_THRESHOLD_COOPERATION)
+        > AppMates::getGVManager().laneChange().coop)
     {
         const VirtualLeader* leader = new VirtualLeader(
             interruptingLeaderDiff, interruptingLeader->velocity(),

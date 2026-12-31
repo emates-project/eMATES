@@ -178,6 +178,18 @@ int main()
     AppMates app(3600000);
     charging_test::initialize(app);
     charging_test::Checks check;
+    auto& gv = app.getGVManager();
+    const auto& lc = gv.laneChange();
+    check.near(lc.urgency(300, 10, 1), 1 - 30. / 67, "default route incentive");
+    gv.resetNumeric("LMRS_TIME_S", 43.);
+    check.near(lc.urgency(300, 10, 1), 1 - 30. / 43, "custom time [s]");
+    check.near(lc.urgency(150, 0, 1), .5, "stationary vehicle uses distance");
+    check.near(lc.urgency(150, 0, 2), .75, "two required changes");
+    check.near(lc.urgency(150, 0, 0), 0., "no required change");
+    gv.resetNumeric("LMRS_TIME_S", 67.);
+    gv.resetNumeric("LMRS_DISTANCE_M", 150.);
+    check.near(lc.urgency(150, 0, 1), 0., "custom distance [m]");
+    gv.resetNumeric("LMRS_DISTANCE_M", 300.);
     using namespace amu::geometry;
     Intersection a("000001", "11", nullptr), b("000002", "11", nullptr);
     a.setRDTable(nullptr);

@@ -154,68 +154,7 @@ protected:
     ///@}
 };
 
-//######################################################################
-/**
- * @~japanese
- * @name
- * LMRS (Lane-change Model with Relaxation and Synchronization) 用
- * パラメータ
- *
- * @~english
- * @name
- * Parameters for LMRS (Lane-change Model with Relaxation and
- * Synchronization)
- */
-///@{
-
-/**
- * @~japanese 車線変更の閾値となる推定距離 [m]
- * @~english  Estimated distance to threshold for lane change [m]
- */
-constexpr double ANTICIPATION_DISTANCE = 300;
-
-/**
- * @~japanese 車線変更の閾値となる推定時間 [s]
- * @~english  Estimated time to threshold for lane change [s]
- */
-constexpr double ANTICIPATION_TIME = 67;
-
-/**
- * @~japanese 速度インセンティブの正規化係数 [m/s]
- * @~english  Normalization factor for speed incentive [m/s]
- */
+// 速度効用の正規化係数 / Normalization for speed incentive [m/s]
 constexpr double VELOCITY_GAIN = 19.444444;
-
-/**
- * @~japanese 通常時の希望ヘッドウェイの基準値 [s]
- * @~english  Nominal desired headway [s]
- */
-constexpr double MAX_DESIRED_HEADWAY = 1.4;
-
-/**
- * @~japanese 希望ヘッドウェイの最小値 [s]
- * @~english  Minimum desired headway [s]
- */
-constexpr double MIN_DESIRED_HEADWAY = 0.7;
-
-/**
- * @~japanese 希望ヘッドウェイの緩和時間 [s]
- * @~english  Relaxation time of desired headway [s]
- */
-constexpr double DESIRED_HEADWAY_RELAXATION = 20;
-
-/**
- * @~japanese 同期型車線変更の閾値
- * @~english  Desire threshold for synchronized lane change
- */
-constexpr double DESIRE_THRESHOLD_SYNCHRONIZATION = 0.5;
-
-/**
- * @~japanese 協調型車線変更の閾値
- * @~english Desire threshold for cooperative lane change
- */
-constexpr double DESIRE_THRESHOLD_COOPERATION = 0.75;
-
-///@}
 
 #endif //__VEHICLE_LANE_CHANGE_PERCEIVER_HPP__

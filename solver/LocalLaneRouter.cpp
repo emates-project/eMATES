@@ -994,20 +994,8 @@ void LocalLaneRouter::_calcRouteIncentives(
         }
         else
         {
-            double timeToNext
-                = distanceToNext / (_vehicle->velocity() * 1000); // [m/s]
-
-            dr[i] = max(
-                1
-                    - (distanceToNext
-                       / (_numLaneChangeRequired[i] * ANTICIPATION_DISTANCE)),
-                1
-                    - (timeToNext
-                       / (_numLaneChangeRequired[i] * ANTICIPATION_TIME)));
-            if (dr[i] < 0)
-            {
-                dr[i] = 0;
-            }
+            dr[i] = AppMates::getGVManager().laneChange().urgency(
+                distanceToNext, _vehicle->velocity() * 1000., _numLaneChangeRequired[i]);
         }
     }
 
@@ -1065,7 +1053,7 @@ void LocalLaneRouter::_calcSpeedIncentives(
         const ObjectInLane* agent;
         double              gap;
         _targetLanes[i]->getFrontAgentFar(
-            distance + 1.0e-3, ANTICIPATION_DISTANCE, &agent, &gap);
+            distance + 1.0e-3, AppMates::getGVManager().laneChange().distanceM, &agent, &gap);
         const Vehicle* front
             = dynamic_cast<Vehicle*>(const_cast<ObjectInLane*>(agent));
 
@@ -1106,9 +1094,9 @@ void LocalLaneRouter::_calcSpeedIncentives(
         }
         else
         {
-            vAnt[i] = ((1 - gap / ANTICIPATION_DISTANCE) * front->velocity()
+            vAnt[i] = ((1 - gap / AppMates::getGVManager().laneChange().distanceM) * front->velocity()
                        * 1000) // [m/msec]->[m/sec]
-                + (gap / ANTICIPATION_DISTANCE * vDes);
+                + (gap / AppMates::getGVManager().laneChange().distanceM * vDes);
         }
     }
 
@@ -1519,11 +1507,11 @@ void LocalLaneRouter::print(std::ostream& out) const
             }
         }
     }
-    if (maxUtil > DESIRE_THRESHOLD_COOPERATION)
+    if (maxUtil > AppMates::getGVManager().laneChange().coop)
     {
         oss << "\tCOOPERATIVE LANE CHANGE MODE" << endl;
     }
-    else if (maxUtil > DESIRE_THRESHOLD_SYNCHRONIZATION)
+    else if (maxUtil > AppMates::getGVManager().laneChange().sync)
     {
         oss << "\tSYNCHRONIZED LANE CHANGE MODE" << endl;
     }

@@ -101,6 +101,9 @@ class BatchInputTest(unittest.TestCase):
                     "YELLOW_LOGIT_BETA=-0.1", "FLAG_YELLOW_LOGIT=maybe",
                     "YELLOW_REACTION_TIME=-1", "YELLOW_NORMAL_DECELERATION=0",
                     "YELLOW_NORMAL_DECELERATION=-2",
+                    "LMRS_DISTANCE_M=0", "LMRS_TIME_S=-1", "LMRS_TIME_S=nan",
+                    "LMRS_SYNC=-0.001", "LMRS_COOP=1.01", "LMRS_RELAXATION_S=0",
+                    "LMRS_MAX_HEADWAY_S=inf", "LMRS_MIN_HEADWAY_S=0",
                     "DRIVER_HEADWAY_SPREAD_S=-0.1", "DRIVER_HEADWAY_SPREAD_S=0.7001",
                     "DRIVER_START_DELAY_MAX_S=-0.01", "DRIVER_START_DELAY_MAX_S=1e9",
                     "VIS_VIEW_SIZE=large", "NUM_THREAD=1.5", "MAX_TIME=-1", "MAX_TIME=1s",
@@ -108,6 +111,14 @@ class BatchInputTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 log = self.simulate(init=header + bad, code=1, progress=0)
                 self.assertIn(f"init.txt:4: {bad}", log)
+        for bad, key in (("LMRS_MIN_HEADWAY_S=1.6", "LMRS_MAX_HEADWAY_S"),
+                         ("LMRS_COOP=0.4", "LMRS_SYNC"),
+                         ("DRIVER_HEADWAY_SPREAD_S=0.3\nLMRS_MIN_HEADWAY_S=1.3",
+                          "DRIVER_HEADWAY_SPREAD_S")):
+            with self.subTest(bad=bad):
+                log = self.simulate(init=header + bad, code=1, progress=0)
+                self.assertIn(key, log)
+        self.simulate(init=header + "LMRS_SYNC=0.9\nLMRS_COOP=1\nLMRS_MIN_HEADWAY_S=1.5\nLMRS_MAX_HEADWAY_S=1.7")
         for typo in ("SPEED_LIMIT_SECTOIN=30", "FLAG_STRICT_ROUTNG=true", "VIS_VIEW_SZE=1"):
             self.simulate(init=header + typo, expected_warnings=[f"init.txt:4: {typo} - unknown key"])
         self.simulate(init=header + "DATA_DIRECTORY=elsewhere",

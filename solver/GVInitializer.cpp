@@ -360,6 +360,13 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // 自動車転回時の対向車とのギャップアクセプタンス [s]
     // Vehicles gap acceptance with oncoming vehicle at turning [s]
     gv.setNewNumeric("GAP_ACCEPTANCE_VEHICLE_CROSS", 3.0);
+    gv.setNewNumeric("LMRS_DISTANCE_M", 300.0);
+    gv.setNewNumeric("LMRS_TIME_S", 67.0);
+    gv.setNewNumeric("LMRS_MIN_HEADWAY_S", 0.7);
+    gv.setNewNumeric("LMRS_MAX_HEADWAY_S", 1.4);
+    gv.setNewNumeric("LMRS_RELAXATION_S", 20.0);
+    gv.setNewNumeric("LMRS_SYNC", 0.5);
+    gv.setNewNumeric("LMRS_COOP", 0.75);
     gv.setNewNumeric("DRIVER_HEADWAY_SPREAD_S", 0.0);
     gv.setNewNumeric("DRIVER_START_DELAY_MAX_S", 0.0);
     gv.setNewFlag("FLAG_YELLOW_LOGIT", false);

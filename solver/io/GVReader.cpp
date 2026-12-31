@@ -9,7 +9,7 @@
 #include "../CustomMessage.hpp"
 #include "../GVManager.hpp"
 #include "../VehicleEVActor.hpp"
-#include "../VehicleLaneChangePerceiver.hpp"
+
 #include <AmuConverter.hpp>
 #include <AmuStringOperator.hpp>
 #include <algorithm>
@@ -38,6 +38,7 @@ bool GVReader::readGV(GVManager* gv)
     VehicleEVActor::configureStrategy(false, gv->getString(ordinary), ordinary);
     VehicleEVActor::configureStrategy(true, gv->getString(receiver), receiver);
 
+    string headwaySource;
     ostringstream ss;
     ss << "read init file (" << gv->stripDataDir(fname) << ") ... ";
 
@@ -209,9 +210,15 @@ bool GVReader::readGV(GVManager* gv)
             exit(EXIT_FAILURE);
         }
         if (!valid) invalid("a finite number without a unit suffix");
-        if (key == "DRIVER_HEADWAY_SPREAD_S"
-            && (number < 0 || number > MAX_DESIRED_HEADWAY - MIN_DESIRED_HEADWAY))
-            invalid("a headway half-width in [0,0.7] seconds");
+        if (key == "DRIVER_HEADWAY_SPREAD_S" && number < 0)
+            invalid("a nonnegative headway half-width [s]");
+        if (key == "LMRS_SYNC" || key == "LMRS_COOP")
+        {
+            if (number < 0 || number > 1) invalid("a threshold in [0,1]");
+        }
+        else if (key.find("LMRS_") == 0
+                 && (number <= 0 || number > numeric_limits<double>::max() / 2000.))
+            invalid("a positive, representable distance or time");
         if (key == "DRIVER_START_DELAY_MAX_S"
             && (number < 0 || number > numeric_limits<ulint>::max() / 1000.))
             invalid("a nonnegative start delay in seconds representable in milliseconds");
@@ -254,9 +261,20 @@ bool GVReader::readGV(GVManager* gv)
         if (key == "NUM_THREAD" && (number < 0 || number > numeric_limits<int>::max()
                                    || trunc(number) != number))
             invalid("a nonnegative integer thread count");
+        if (key == "DRIVER_HEADWAY_SPREAD_S") headwaySource = source;
         gv->resetNumeric(key, number);
     }
     fin.close();
+    // 項目順に依存しない相互検査 / Check relationships after all assignments.
+    const auto& lc = gv->laneChange();
+    if (lc.sync > lc.coop || lc.minHeadwayS > lc.normalHeadwayS
+        || gv->getNumeric("DRIVER_HEADWAY_SPREAD_S") > lc.normalHeadwayS - lc.minHeadwayS + 1e-12)
+    {
+        cerr << "ERROR: " << fname
+             << " requires LMRS_SYNC <= LMRS_COOP and LMRS_MIN_HEADWAY_S + "
+             << "DRIVER_HEADWAY_SPREAD_S <= LMRS_MAX_HEADWAY_S " << headwaySource << endl;
+        exit(EXIT_FAILURE);
+    }
     if (gv->getFlag("FLAG_COMPARE_CHARGING_ACTIONS")
         && !gv->getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
     {

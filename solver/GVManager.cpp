@@ -101,6 +101,17 @@ bool GVManager::setNewString(const std::string& key, const std::string& value)
 }
 
 //==============================================================================
+void GVManager::_updateLaneChange(const std::string& key, double value)
+{
+    if (key == "LMRS_DISTANCE_M") _laneChange.distanceM = value;
+    else if (key == "LMRS_TIME_S") _laneChange.timeS = value;
+    else if (key == "LMRS_MIN_HEADWAY_S") _laneChange.minHeadwayS = value;
+    else if (key == "LMRS_MAX_HEADWAY_S") _laneChange.normalHeadwayS = value;
+    else if (key == "LMRS_RELAXATION_S") _laneChange.relaxationS = value;
+    else if (key == "LMRS_SYNC") _laneChange.sync = value;
+    else if (key == "LMRS_COOP") _laneChange.coop = value;
+}
+
 bool GVManager::setNewNumeric(const std::string& key, const double value)
 {
     // キーを探し，重複がなければ設定
@@ -108,6 +119,7 @@ bool GVManager::setNewNumeric(const std::string& key, const double value)
     if (!_isNumericKeyFound(key))
     {
         _numerics.emplace(key, value);
+        _updateLaneChange(key, value);
         return true;
     }
     else
@@ -149,6 +161,7 @@ bool GVManager::resetString(const std::string& key, const std::string& value)
 bool GVManager::resetNumeric(const std::string& key, const double value)
 {
     _numerics[key] = value;
+    _updateLaneChange(key, value);
     return true;
 }
 
