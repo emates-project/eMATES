@@ -229,6 +229,8 @@ Provide definitions for each monitor. The current `-m` / `-M` switches toggle tr
 | `FLAG_OUTPUT_TRIP_INFO` | Flag | `true / false` | トリップの距離・時間を出力 | Write trip distance and time |
 | `FLAG_OUTPUT_RUN_INFO` | Flag | `true` | 完了ステップと刻み幅を進捗ファイルに出力 | Write the completed step and step duration to the progress file |
 | `RUN_INFO_INTERVAL_MS` | Numeric | `0` | 進捗の更新間隔 [ms]。0は毎ステップ。0～4294967295の整数 | Progress interval in simulation ms. Integer from 0 to 4294967295. Zero updates every step |
+| `FLAG_OUTPUT_MOTION_DIAGNOSTICS` | Flag | `false` | 移動制限と制動超過の診断 | Record movement limits and excess braking |
+| `MOTION_TRACE_VEHICLE` | String | `-` | 診断時に全走行刻みも出す車両ID。全車は `all` | Also trace all driving ticks of this exact padded ID or `all` cars when diagnostics are enabled |
 | `FLAG_OUTPUT_ROUTE_OBSERVATIONS` | Flag | `false` | 要求経路・実走行・イベントの記録。トリップ出力から独立 | Record requested and actual routes and events independently of trip output |
 | `FLAG_OUTPUT_EV_AUXILIARY` | Flag | `false` | EV ごとの補機消費内訳を独立に出力 | Write an independent auxiliary energy breakdown per EV |
 | `FLAG_OUTPUT_EV_VISITS` | Flag | `false` | EV の CS 訪問記録を独立に出力 | Write EV station visits independently of trip output |
@@ -293,6 +295,7 @@ Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See 
 | `RESULT_SIGNAL_COUNT_FILE` | String | `R/signalCount.txt` | 信号交差点数と信号機数 | Counts of signalized intersections and signal heads |
 | `RESULT_VEHICLE_ATTRIBUTE_FILE` | String | `R/vehicleAttribute.txt` | 車両属性 | Vehicle attributes |
 | `RESULT_VEHICLE_TRIP_FILE` | String | `R/vehicleTrip.txt` | 車両別トリップ | Vehicle trips |
+| `RESULT_MOTION_DIAGNOSTICS_FILE` | String | `R/motionDiagnostics.csv` | 移動制限と制動超過 | Motion diagnostics |
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | String | `R/routeObservations.csv` | 経路観測記録 | Route observations |
 | `RESULT_ROUTE_EVENTS_FILE` | String | `R/routeEvents.csv` | 経路イベント | Route events |
 | `RESULT_EV_AUXILIARY_FILE` | String | `R/evAuxiliary.csv` | EV 補機消費内訳 | EV auxiliary energy details |

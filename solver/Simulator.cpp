@@ -289,6 +289,8 @@ bool Simulator::getReadyVehicles()
     {
         VehicleTripWriter::prepareEVAuxiliary();
     }
+    if (gv.getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
+        VehicleTripWriter::prepareMotionDiagnostics();
     if (gv.getFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS"))
     {
         VehicleTripWriter::prepareRouteObservations();
@@ -611,6 +613,9 @@ bool Simulator::incrementStep()
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 車線の並列走査が終わるまで失敗車両を生存させる。
     // All lane traversals must finish before removing failed EVs.
+    // 次の知覚と退出処理より前に読む。 / Read before retirement or the next perception.
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
+        VehicleTripWriter::writeMotionDiagnostics();
     _roadMap->retireInfeasibleTrips();
     _roadMap->deleteStrandedAgents();
 

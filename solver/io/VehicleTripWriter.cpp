@@ -10,6 +10,10 @@
 #include "../FileManager.hpp"
 #include "../GVManager.hpp"
 #include "../Intersection.hpp"
+#include "../Lane.hpp"
+#include "../Section.hpp"
+#include "../Signal.hpp"
+#include "../VehicleScene.hpp"
 #include "../LaneTraversalTrace.hpp"
 #include "../ObjectManager.hpp"
 #include "../RoadMap.hpp"
@@ -44,6 +48,73 @@ namespace
 }
 
 //======================================================================
+void VehicleTripWriter::prepareMotionDiagnostics()
+{
+    AppMates::getGVManager().requireDistinctFile("RESULT_MOTION_DIAGNOSTICS_FILE");
+    observationFile("RESULT_MOTION_DIAGNOSTICS_FILE")
+        << setprecision(numeric_limits<double>::max_digits10)
+        << "time_ms,step_ms,vehicle_id,road_id,lane_id,node_id,position_m,stop_room_m,"
+           "main,sub,before_mps,requested_mps2,after_mps,actual_mps2,brake_max_mps2,"
+           "decision,decision_gap_m,decision_speed_mps,bound,bound_source,room_m,"
+           "clearance_limited,boundary_limited,excess,turn\n";
+}
+
+//==============================================================================
+void VehicleTripWriter::writeMotionDiagnostics()
+{
+    // 車両なしのビルドでは出力先の初期化自体がない。
+    // No output was prepared in a build without vehicles.
+    const auto& vehicles = AppMates::getObjectManager().vehicles();
+    if (vehicles.empty()) return;
+    auto& clock = AppMates::getTimeManager();
+    const double dt = clock.unit();
+    const auto& trace = AppMates::getGVManager().getString("MOTION_TRACE_VEHICLE");
+    auto& out = observationFile("RESULT_MOTION_DIAGNOSTICS_FILE");
+    for (const auto* car : vehicles)
+    {
+        const auto* scene = car->scene();
+        const auto* m = scene->motion();
+        if (!m || !m->lane) continue;
+        const double actual = (m->applied - m->speed) / dt * 1.e6;
+        const double brake = -car->body()->maxDeceleration() * 1.e6;
+        const bool excess = actual < -brake - 1.e-6;
+        if (!excess && !m->limited && !m->boundary && trace != "all" && trace != car->id())
+            continue;
+
+        // 行動後は別のレーンにいることがある。信号は行動前の単路から辿る。
+        // The vehicle may have moved to a different lane during this step.
+        const auto* lane = m->lane;
+        const auto* section = dynamic_cast<const Section*>(lane->parent());
+        out << clock.time() << ',' << clock.unit() << ',' << car->id() << ','
+            << lane->parent()->id() << ',' << lane->id() << ',';
+        if (section)
+        {
+            const bool up = section->isUp(lane);
+            const auto* node = section->intersection(up);
+            const auto* signal = node->signal();
+            const int dir = node->direction(section->intersection(!up));
+            out << node->id() << ',' << m->position << ','
+                << section->distanceToNext(lane, m->position) - car->bodyLength() / 2 << ',';
+            if (signal && dir >= 0)
+                out << static_cast<int>(signal->mainColor(dir)) << ','
+                    << static_cast<int>(signal->subColor(dir));
+            else out << ',';
+        }
+        else out << ',' << m->position << ",,,";
+        out << ',' << m->speed * 1000 << ',' << m->requested * 1.e6 << ','
+            << m->applied * 1000 << ',' << actual << ',' << brake << ',';
+        if (m->leader)
+            out << m->leader->vlTypeString() << ',' << m->leader->distance() << ','
+                << m->leader->velocity() * 1000;
+        else out << m->decision << ",,";
+        out << ',' << m->boundName() << ',' << m->source << ',';
+        if (m->bound != MotionObservation::Bound::None)
+            out << scene->frontClearance();
+        out << ',' << m->limited << ',' << m->boundary << ',' << excess << ',' << m->turn << '\n';
+    }
+}
+
+//==============================================================================
 void VehicleTripWriter::prepareEVExternalCS()
 {
     AppMates::getGVManager().requireDistinctFile("RESULT_EV_EXTERNAL_CS_FILE");

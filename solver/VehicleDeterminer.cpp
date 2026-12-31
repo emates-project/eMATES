@@ -88,7 +88,15 @@ void VehicleDeterminer::_determineAcceleration()
     // 最も遅い候補を選ぶ
     // Pick the lowest candidate
     assert(!accelCandidates.empty());
-    double accel = *min_element(accelCandidates.begin(), accelCandidates.end());
+    const auto minimum = min_element(accelCandidates.begin(), accelCandidates.end());
+    double accel = *minimum;
+    if (auto* m = _scene->motion())
+    {
+        if (minimum == accelCandidates.begin())
+            m->decision = _scene->holdsStart() ? "start_hold" : "free";
+        else
+            m->leader = leaders[minimum - accelCandidates.begin() - 1];
+    }
 
     // 必須変更を残す入口まで、選択済みの交差点内レーンも距離に含める。
     // Brake toward a mandatory shift, including the selected connector lengths.
@@ -105,7 +113,13 @@ void VehicleDeterminer::_determineAcceleration()
             const double dt = AppMates::getTimeManager().unit();
             const double limit = LaneShiftWindow::approachSpeed(
                 target, max(0., distance), -_body->maxDeceleration(), dt);
-            accel = min(accel, (limit - _behavior->velocity()) / dt);
+            const double targetAccel = (limit - _behavior->velocity()) / dt;
+            if (targetAccel < accel && _scene->motion())
+            {
+                _scene->motion()->leader = nullptr;
+                _scene->motion()->decision = "entry_speed";
+            }
+            accel = min(accel, targetAccel);
         }
     }
 

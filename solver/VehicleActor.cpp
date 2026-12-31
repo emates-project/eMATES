@@ -375,6 +375,7 @@ void VehicleActor::_renewVelocity()
 {
     double velocity = _behavior->velocity()
         + _behavior->accel() * AppMates::getTimeManager().unit();
+    auto* motion = _scene->motion();
     // 変更開始時の認知は元の車線で行われた。新しい進路を認知する前に
     // 境界を越えない。通常車とEVで同じ速度を距離・電力量に使う。
     // A change starts after perception. Do not cross the boundary before
@@ -383,6 +384,7 @@ void VehicleActor::_renewVelocity()
         && _location->distance() + velocity * AppMates::getTimeManager().unit()
                >= _location->lane()->length())
     {
+        if (motion) motion->boundary = true;
         velocity = 0.0;
     }
     // 通常の制動で移動余地を超える場合、履歴・距離・仕事の計上前に制限。
@@ -417,6 +419,16 @@ void VehicleActor::_renewVelocity()
     if (limited)
     {
         _behavior->setAccel((velocity - _behavior->velocity()) / dt);
+    }
+    if (motion)
+    {
+        motion->lane = _location->lane();
+        motion->turn = _localRoute->turning().value();
+        motion->position = _location->distance();
+        motion->speed = _behavior->velocity();
+        motion->requested = _decision->decidedAccel();
+        motion->applied = velocity;
+        motion->limited = limited;
     }
     _behavior->setVelocity(velocity);
 

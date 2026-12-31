@@ -331,12 +331,27 @@ class TrafficIntegrity(unittest.TestCase):
                         "--no-cache-routing-write"]
                 if family == "8-1":
                     args.append("--gen-ev")
+                with (p / "init.txt").open("a") as f:
+                    f.write("\nFLAG_OUTPUT_MOTION_DIAGNOSTICS=true\n")
                 for mode in ("stationary", "moving", "reverse", "boundary"):
                     with self.subTest(family=family, mode=mode):
                         run = subprocess.run(args, cwd=p, timeout=30, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             env=dict(os.environ, OMP_NUM_THREADS="1", EMATES_TEST_BRAKE=mode))
                         self.assertEqual(run.returncode, 0, run.stdout[-500:])
+                        if mode == "stationary":
+                            with (p / "result/motionDiagnostics.csv").open() as f:
+                                events = list(csv.DictReader(f))
+                            self.assertEqual(len(events), 2)
+                            for event in events:
+                                self.assertEqual(event["bound"], "front")
+                                self.assertEqual(event["clearance_limited"], "1")
+                                self.assertEqual(event["excess"], "1")
+                                for key, value in (("room_m", .5), ("before_mps", 10),
+                                                   ("after_mps", 5), ("requested_mps2", -5),
+                                                   ("actual_mps2", -50)):
+                                    self.assertAlmostEqual(float(event[key]), value)
+
 
 
 if __name__ == "__main__":

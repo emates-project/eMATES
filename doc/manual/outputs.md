@@ -64,6 +64,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_RUN_INFO_FILE` | `runInfo.txt` | `FLAG_OUTPUT_RUN_INFO=true` |
 | `RESULT_VEHICLE_ATTRIBUTE_FILE` | `vehicleAttribute.txt` | 車両配置時 / On insertion |
 | `RESULT_VEHICLE_TRIP_FILE` | `vehicleTrip.txt` | `FLAG_OUTPUT_TRIP_INFO=true` |
+| `RESULT_MOTION_DIAGNOSTICS_FILE` | `motionDiagnostics.csv` | `FLAG_OUTPUT_MOTION_DIAGNOSTICS=false` |
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | `routeObservations.csv` | `FLAG_OUTPUT_ROUTE_OBSERVATIONS=false` |
 | `RESULT_ROUTE_EVENTS_FILE` | `routeEvents.csv` | 同上 / Same flag |
 | `RESULT_EV_AUXILIARY_FILE` | `evAuxiliary.csv` | `FLAG_OUTPUT_EV_AUXILIARY=false` |
@@ -354,6 +355,20 @@ start_ms,end_ms,closed,from,to,lane,count,head_m,tail_m,length_m,max_count,max_l
 - Exclude samples with longitudinal gaps below −0.10 m or total body length of wholly contained vehicles exceeding lane length. `valid` marks the final sample. Report excluded ticks, their duration and the subset involving overlaps at a boundary.
 
 ## 7. 診断と再実行 / Diagnostics and reruns
+
+### 急減速の要因 / Diagnosing hard braking
+
+`FLAG_OUTPUT_MOTION_DIAGNOSTICS=true` で移動余地または車線境界で速度を制限した刻みと、車両の最大減速度を 0.000001 m/s² 超の差で超過した刻みを全車について記録する。`MOTION_TRACE_VEHICLE=000001` で指定車の走行全刻みを追加する。`-` は追加なし、`all` は全車で出力量が大きい。構内待機と充電は含まない。
+
+Enable the flag to record travel or lane boundary limits and braking beyond the vehicle limit by more than 0.000001 m/s². Use the exact padded ID for extra driving ticks, `-` for events alone or `all` for large full traces. On-site waiting and charging are excluded.
+
+- `time_ms` は刻みの終了時刻。道路、車線、局所方向 `turn`（右2・直4・左8）、車両中心の位置、直近の下流交差点、車頭余地、主・補助現示は移動前。交差点内では下流・現示欄は空。/ Time marks the end of the tick. Road, lane, local turn (right 2, through 4, left 8), center position, downstream node, front room and signal codes describe the starting lane. Node and signals are blank within a junction.
+- `decision` は通常判断、`requested_mps2` は車両限界適用後の指令。`actual_mps2` は速度差を刻み秒数で割り、下限を設けない。/ Decision identifies the ordinary constraint. Requested acceleration includes vehicle limits. Actual acceleration is the uncapped speed change per second.
+- `bound` は最小の移動余地を与えた制約（同値は先着）。`bound_source` はその車両または信号交差点。実際の制限は `clearance_limited` と `boundary_limited` で確認する。/ The tightest bound and its vehicle or signal source can be present without intervening. First bound wins ties. Check the two limit flags for actual intervention.
+
+`python3 doc/manual/motion_events.py result/motionDiagnostics.csv > events.csv` で車両ごとに連続した `excess=1` を1件とし、最大減速度とその時点の状況を出力する。開始・終了は最初と最後の標本時刻。/ The command groups consecutive excess ticks per vehicle even through phase changes. First and last are sample times. Other fields describe the earliest peak.
+
+### 実行ログ / Run logs
 
 `log/` と `cache/` は反復番号を持たない。`ENABLE_LOGGER` でロガーを使う場合、`log/<name>.log` の形式は `At time: <ms>| <key>, <message>`。実行時の標準出力・標準エラーも別途保存すると、途中終了や入力エラーを追跡できる。
 

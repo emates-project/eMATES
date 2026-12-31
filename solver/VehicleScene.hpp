@@ -9,6 +9,8 @@
 #define __VEHICLE_SCENE_HPP__
 #include "Config.hpp"
 #include "VirtualLeader.hpp"
+#include "MotionObservation.hpp"
+#include <memory>
 #include <iostream>
 #include <limits>
 #include <vector>
@@ -66,15 +68,33 @@ public:
             && leader->distance() < _frontClearance)
         {
             _frontClearance = leader->distance();
+            if (_motion)
+            {
+                _motion->bound = leader->vlType() == VirtualLeader::VEHICLE_FRONT
+                    ? MotionObservation::Bound::Front : MotionObservation::Bound::Adjacent;
+                _motion->source = leader->annotation();
+            }
         }
     }
 
     // 合流・停止線までの移動余地 [m] と追従車間の最小値を使う。
     // Bound travel [m] by the nearest merge, stop line or physical leader.
-    void limitMotion(double room)
+    // 等距離なら先に登録した制約を残す。 / Keep the first bound on ties.
+    void limitMotion(double room, MotionObservation::Bound kind, const std::string& id)
     {
-        if (room < _frontClearance) _frontClearance = room;
+        if (room < _frontClearance)
+        {
+            _frontClearance = room;
+            if (_motion)
+            {
+                _motion->bound = kind;
+                _motion->source = id;
+            }
+        }
     }
+
+    MotionObservation* motion() { return _motion.get(); }
+    const MotionObservation* motion() const { return _motion.get(); }
 
     double frontClearance() const
     {
@@ -129,6 +149,7 @@ private:
      * @~english  Virtual leaders
      */
     std::vector<const VirtualLeader*> _leaders;
+    std::unique_ptr<MotionObservation> _motion;
     double _frontClearance = std::numeric_limits<double>::max(); // [m]
 
     /**
