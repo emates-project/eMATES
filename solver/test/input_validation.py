@@ -390,6 +390,49 @@ class BatchInputTest(unittest.TestCase):
                 self.simulate(ev=True, csList="", expected_type=kind, fallback=fallback,
                               fixedGenerateTable=f"1000,1,3,{kind},0")
 
+    def test_generation_fields_before_first_step(self):
+        # Check all four layouts in one batch, including multiple errors per row.
+        log = self.simulate(
+            code=1, progress=0,
+            generateTable="# rows\n\n0,30s,1,3,1200veh,20,0\n"
+                          "30000,0,1,3,-1200,2-1,0\n"
+                          "1 0,30000,1,3,abc,2-,0\n"
+                          "0,30000,1,3,1e400,2-4294967296,0",
+            defaultGenerateTable="0,4294967296,1,3,inf,2-1x,0\n"
+                                 "0,30000,1,3,1 200,2 0,0",
+            fixedGenerateTable="1e3,1,3,car,0\n-1000,1,3,99-0,0\n"
+                               "4294968296,1,3,2x,0\n4294967296,1,3,2-0,0",
+            groupedGenerateTable="0,30000,N,1,N,3,nan,20,0\n"
+                                 "1s,30000,N,99,N,3,,20,1,90")
+        for table, line, fields in (
+                ("generateTable", 3, ("end_ms=30s", "volume=1200veh")),
+                ("generateTable", 4, ("end_ms=0", "volume=-1200")),
+                ("generateTable", 5, ("begin_ms=1 0", "volume=abc", "vehicleType=2-")),
+                ("generateTable", 6, ("volume=1e400", "vehicleType=2-4294967296")),
+                ("defaultGenerateTable", 1, ("end_ms=4294967296", "volume=inf", "vehicleType=2-1x")),
+                ("defaultGenerateTable", 2, ("volume=1 200", "vehicleType=2 0")),
+                ("fixedGenerateTable", 1, ("time_ms=1e3", "vehicleType=car")),
+                ("fixedGenerateTable", 2, ("time_ms=-1000", "vehicleType=99-0")),
+                ("fixedGenerateTable", 3, ("time_ms=4294968296", "vehicleType=2x")),
+                ("fixedGenerateTable", 4, ("time_ms=4294967296",)),
+                ("groupedGenerateTable", 1, ("volume=nan",)),
+                ("groupedGenerateTable", 2, ("begin_ms=1s", "volume=", "origin=99", "waypoint[1]=90"))):
+            for field in fields:
+                self.assertIn(f"{table}.txt:{line}: {field}:", log)
+
+    def test_generation_scaling_and_time_bounds(self):
+        # Reject a negative input even if scaling by zero would mask it.
+        for factor, rate in (("0", "-1"), ("-1", "1200"), ("2", "1e308")):
+            with self.subTest(factor=factor, rate=rate):
+                log = self.simulate(code=1, progress=0, init=f"NUM_THREAD=1\nTABLED_OD_FACTOR={factor}",
+                                    generateTable=f"0,30000,1,3,{rate},20,0")
+                self.assertIn(f"generateTable.txt:1: volume={rate}:", log)
+        # The upper bound is valid. Neither a zero rate nor an event beyond
+        # the horizon should add any vehicles to the control trip.
+        self.simulate(fixedGenerateTable=CAR + "\n4294967295,1,3,20,0",
+                      generateTable="0,4294967295,1,3,0,2-1,0\n"
+                                    "4294967295,4294967295,1,3,100,2-1,0")
+
     def test_generation_references_before_first_step(self):
         # #99. Check the original four failures independently, including rows
         # that would only be reached at the end of the run.

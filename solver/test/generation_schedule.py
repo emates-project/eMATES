@@ -11,14 +11,17 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data1"
 
 
-def observe(table, end, fixed=""):
+def observe(table, end, fixed="", *, source="generateTable", factor=1):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         for name in ("network.txt", "mapPosition.txt"):
             shutil.copyfile(DATA / name, case / name)
         shutil.copytree(DATA / "signals", case / "signals")
-        (case / "init.txt").write_text("NUM_THREAD=1\nFLAG_GEN_VEHICLE_EQUAL_INTERVAL=true\n")
-        (case / "generateTable.txt").write_text(table)
+        (case / "init.txt").write_text("NUM_THREAD=1\nFLAG_GEN_VEHICLE_EQUAL_INTERVAL=true\n"
+                                       f"TABLED_OD_FACTOR={factor}\n")
+        (case / (source + ".txt")).write_text(table)
+        if source == "groupedGenerateTable":
+            (case / "odGroup.txt").write_text("OD,7,1\n1,3\n")
         (case / "fixedGenerateTable.txt").write_text(fixed)
         (case / "inflowMonitor.txt").write_text("1,1\n")
         proc = subprocess.run(
@@ -49,6 +52,19 @@ class GenerationTest(unittest.TestCase):
                     self.assertLess(error, 100 * rate)
                     self.assertEqual(generated % 100, 0)
                     self.assertGreaterEqual(entered, generated)
+
+    def test_all_table_formats(self):
+        # 1800 veh/h scaled by 0.5 gives a 4 s interval. The fixed event
+        # keeps its exact generation time and does not depend on the rate.
+        for source, od in (("generateTable", "1,3"),
+                           ("defaultGenerateTable", "1,3"),
+                           ("groupedGenerateTable", "P,7,P,7")):
+            for vehicle in ("20", "2-0"):
+                with self.subTest(source=source, vehicle=vehicle):
+                    row = f" 0, 12000,{od}, 1.8e3 ,{vehicle},0 # comment\n"
+                    events = observe(row, 18000, fixed=f"14000,1,3,{vehicle},0\n",
+                                     source=source, factor=0.5)
+                    self.assertEqual([g for g, _ in events], [2000, 6000, 10000, 14000])
 
     def test_decimal_rate_at_inclusive_end(self):
         # At 316.8 veh/h, the sixth arrival lands exactly on 62,500 ms.
