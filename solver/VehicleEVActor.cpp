@@ -124,12 +124,9 @@ bool VehicleEVActor::_runSection2Intersection()
     {
         ev->recordFastStationArrival(frontIntersection);
     }
-    if (enterCS)
-    {
-        _runSection2CS();
-        return true;
-    }
-    return VehicleActor::_runSection2Intersection();
+    // 充電の候補なら移動を保留。到着残量を確定した後に空き枠を取得する。
+    // Delay the station transition until arrival energy and admission are known.
+    return enterCS || VehicleActor::_runSection2Intersection();
 }
 
 //======================================================================
@@ -141,7 +138,11 @@ bool VehicleEVActor::_updateLane()
     const auto* junction = _location->intersection();
     const auto* previous = _location->prevIntersection();
     const bool first = !_crossedLane;
-    const bool enterCS = VehicleActor::_updateLane();
+    bool enterCS = VehicleActor::_updateLane();
+    const auto* cs = enterCS ? static_cast<const CSNodeBase*>(
+        section->nextIntersection(_location->lane())) : nullptr;
+    const auto* arrivalLane = !cs ? _location->lane()
+        : cs->deadend() ? cs->lanesTo(section)[0] : _location->nextLane();
 
     // 境界数によらず走行電力量は一度だけ計算し、開始時の区間へ割り当てる。
     // Apply driving work once using the first transition's grade, as for
@@ -150,7 +151,7 @@ bool VehicleEVActor::_updateLane()
     {
         const double workJ = ev_energy::wheelWork(
             *body, _behavior->velocity(), _behavior->accel(),
-            _location->lane()->gradient(), AppMates::getTimeManager().unit()).totalJ();
+            arrivalLane->gradient(), AppMates::getTimeManager().unit()).totalJ();
         ev->applyDrivingEnergy(workJ);
         if (_recordsEnergy)
         {
@@ -163,6 +164,37 @@ bool VehicleEVActor::_updateLane()
             _leg.netJ += step.netRoadJ();
         }
     }
+    if (cs)
+    {
+        using Admission = CSNodeBase::Admission;
+        const auto result = const_cast<CSNodeBase*>(cs)->addEV(ev);
+        if (result == Admission::Invalid)
+        {
+            ev->stopRouting(previous, cs, nullptr, "invalid_cs_admission");
+            return false;
+        }
+        if (result == Admission::Full)
+        {
+            // 拒否車は道路上に残す。行止まりでは進入元への折返しだけを使う。
+            // Keep the EV on road. At a dead end use only the return lane.
+            enterCS = false;
+            ev->setTargetCS(nullptr);
+            if (cs == _globalRoute->goal() || cs->allowsPassage())
+                VehicleActor::_runSection2Intersection();
+            else if (cs->deadend())
+            {
+                _runSection2CS(arrivalLane);
+                _location->setNextLane(arrivalLane->nextStraightLane());
+            }
+            else
+                ev->stopRouting(previous, cs, nullptr, "cs_full_no_alternative");
+        }
+        else
+        {
+            _runSection2CS(arrivalLane);
+        }
+    }
+
     // 同じステップ内で通り抜けた区間は未観測。実測の正味 0 J とは区別する。
     // A leg entered and exited in this tick has no sample, unlike measured 0 J.
     if (_hasLegSample)
@@ -186,8 +218,8 @@ bool VehicleEVActor::_updateLane()
         }
     }
 
-    // 到着時の電池残量と上流単路の実績を確定してから、入庫と即時出発を判定する。
-    // Commit arrival energy and the approach leg before admission or immediate departure.
+    // 上流単路の実績を確定してから即時出発を判定する。
+    // Complete the approach leg before considering an immediate departure.
     if (enterCS)
     {
         _finishCSArrival(ev);
@@ -426,7 +458,7 @@ void VehicleEVActor::_runIntersection2Section()
 }
 
 //======================================================================
-void VehicleEVActor::_runSection2CS()
+void VehicleEVActor::_runSection2CS(const Lane* arrivalLane)
 {
     const CSNodeBase* cs = static_cast<const CSNodeBase*>(
             _location->section()->nextIntersection(_location->lane())
@@ -500,19 +532,7 @@ void VehicleEVActor::_runSection2CS()
         _decision->resetLaneChangeFlags();
     }
 
-    // 通り抜け型でないCSでは、CS内で方向転換する（Laneを変える）
-    if (cs->deadend())
-    {
-        // 同じ進行方向でCSの次の交差点がODノードの場合
-        _location->setLane(
-                cs->lanesTo(_location->section())[0]
-                );
-    }
-    else
-    {
-        // それ以外はそのままCS内のレーンをセット
-        _location->setLane(_location->nextLane());
-    }
+    _location->setLane(arrivalLane);
     _location->setPrevLane(_location->lane()->previousLane(0));
     _location->setSection(nullptr);
     _requiresLocalReroute = true;
@@ -523,8 +543,6 @@ void VehicleEVActor::_finishCSArrival(VehicleEV* ev)
 {
     const auto* cs = static_cast<const CSNodeBase*>(_location->intersection());
 
-    // 充電EVの登録
-    const_cast<CSNodeBase*>(cs)->addEV(ev);
     const bool skipped = ev->chargingQuantity().enabled && !ev->isWaiting();
     ev->setTargetCS(nullptr);
     if (skipped)

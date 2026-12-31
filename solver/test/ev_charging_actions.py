@@ -17,7 +17,8 @@ LOG = re.compile(
 
 def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         time_value=1, penalty=0, terminal=0, overlap=0, duration=360000, extra=(),
-        failure=None, destination_power=500, external_power=60, first_leg=1):
+        failure=None, destination_power=500, external_power=60, first_leg=1,
+        compete=False):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
 
@@ -31,16 +32,22 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         write("mapPosition", *(f"{node},{i * 200},0,0" for i, node in enumerate(nodes)))
         write("unsignalizedIntersection", *map(str, nodes[1:-1]))
         write("vehicleFamily", "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8")
-        write("fixedGenerateTable", "1000,0,3,8-1,0")
+        vehicles = ["1000,0,3,8-1,0"]
+        if compete:
+            vehicles.append("6000,0,3,8-1,0")
+        write("fixedGenerateTable", *vehicles)
         write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
         stations = []
         if fast:
             stations.append("2,2,500,ALLOW,0,0")
         if destination:
-            stations.append(f"3,1,{destination_power}")
+            stations.append(f"3,1,{destination_power}" + (",AUTO,0,0,BATTERY,1,0" if compete else ""))
         write("csList", *stations)
         settings = ["NUM_THREAD=1", "RECEIVE_WAITING_INFO_RATE=0",
                     "FLAG_OUTPUT_EV_VISITS=true", f"RESULT_RUN_INFO_FILE={os.devnull}"]
+        if compete:
+            settings += ["EV_CHARGING_TRIGGER_SOC=0.8", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true",
+                         "CS_SEARCH_STRATEGY_ORDINAL=COST"]
         if mode is not None:
             settings += [f"FLAG_COMPARE_CHARGING_ACTIONS={str(mode).lower()}",
                          f"EV_ACTION_YEN_PER_SECOND={time_value}",
@@ -75,13 +82,26 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
             with (root / "result" / name).open(newline="") as stream:
                 return list(reader(stream))
 
-        trip, = read("vehicleTrip.txt", csv.reader)
+        trips = read("vehicleTrip.txt", csv.reader)
         visits = read("evVisits.csv", csv.DictReader)
         forecast = read("evExternalCS.csv", csv.DictReader) if tariff is not None else []
+        if compete:
+            return trips, visits, read("routeEvents.csv", csv.reader), proc.stdout
+        trip, = trips
         return trip, visits, forecast, proc.stdout
 
 
 class ChargingActionsTest(unittest.TestCase):
+    def test_full_normal_destination(self):
+        trips, visits, _, log = run(EXE, destination=True, seed=134, terminal=0.8,
+                                    penalty=1000, compete=True)
+        # Both EVs commit before either arrives. Only one can charge.
+        self.assertEqual([row[1] for row in LOG.findall(log) if row[0] == "committed"
+                          and row[3:5] == ("destination", "000003")], ["000000", "000001"])
+        self.assertEqual({trip[0] for trip in trips}, {"000000", "000001"})
+        self.assertEqual(sorted((v["vehicle_id"], v["cs_id"], v["state"]) for v in visits),
+                         [("000000", "000003", "removed"), ("000001", "", "unvisited")])
+
     def test_default(self):
         for seed in (134, 1):
             with self.subTest(seed=seed):

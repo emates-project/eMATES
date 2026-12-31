@@ -250,6 +250,12 @@ For both station types, optional columns 7 and 8 of `csList.txt` specify power b
 
 Zero ports or zero rated power in `csList.txt` mark a station as unavailable. Startup reports its line, ID, port count and power. All strategies exclude it from charging visits. A normal station can still be reached as a destination without charging. A fast station retains its through policy. A temporary zero power limit keeps connected vehicles in place so charging can resume when the limit is lifted.
 
+### 構内への入庫 / On-site admission
+
+csList.txt の追加待機枠を指定すると、普通・急速 CS とも充電中と構内待機中の合計が口数と待機枠の和に達した時点で入庫を拒否します。未指定なら待機台数は無制限です。空き情報の取得や目標の選択では枠を確保しません。到着時に施設ごとに受入を確定し、その時点の SoC を訪問記録に残します。同時到着時の受入順は保証しません。満車で拒否された車と通過車は訪問にも充電実績にも加えません。
+
+For normal and fast stations the optional waiting spaces in csList.txt limit on-site occupancy to ports plus waiting spaces. Omit the field for unlimited waiting. Information and route choices do not reserve places. Each station admits vehicles atomically on arrival and records their arrival SoC. Simultaneous arrivals have no guaranteed order. Neither refused vehicles nor through traffic count as visits or charging sessions.
+
 ## 急速充電施設の通過設定 / Fast-station passage
 
 `csList.txt` の施設IDには、道路網に存在する交差点を1回だけ指定します。`19` と `000019` は同じIDです。普通CSは1方向の道路端、急速CSは異なる2方向に接続した地点に配置します。隣接関係は双方に記載します。3方向以上の交差点には配置できません。未登録ID、重複、接続形状の不備は計算開始前にエラーとなります。
