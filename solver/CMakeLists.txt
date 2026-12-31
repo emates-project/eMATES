@@ -296,6 +296,7 @@ set(MATES_COMMON_SRCS
   io/TrafficCounterWriter.cpp
   io/VehicleTimeSeriesWriter.cpp
   io/VehicleGeneratorBuilder.cpp
+  io/StopCauseWriter.cpp
   io/VehicleTripWriter.cpp
   io/VehicleTypeBuilder.cpp
   io/VehicleTypeWriter.cpp

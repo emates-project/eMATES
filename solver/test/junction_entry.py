@@ -21,7 +21,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
              feeder=False, sleeping=None, blocked=False, skew=False, narrow=False,
-             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None):
+             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None, stops=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -132,6 +132,12 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             raise AssertionError(result.stdout[-1500:])
         with (p / "motion.csv").open() as f:
             rows = list(csv.DictReader(f))
+        stop_file = p / "result/stopCauses.csv"
+        if stops is not None:
+            with stop_file.open() as f:
+                stops.extend(csv.DictReader(f))
+        elif stop_file.exists():
+            raise AssertionError("stop records must be opt-in")
         diagnostic_file = p / "result/motionDiagnostics.csv"
         if diagnostics is not None:
             with diagnostic_file.open() as f:
@@ -260,6 +266,27 @@ class JunctionEntry(unittest.TestCase):
         self.assertEqual((peak["vehicle_id"], peak["peak_ms"], peak["main"]), ("A", "200", "3"))
         self.assertEqual(float(peak["peak_mps2"]), 12)
 
+
+    def test_road_stop_causes(self):
+        phases = [(0, RED, RED)]
+        paths = simulate(phases, turn=False)
+        stops = []
+        observed = simulate(phases, turn=False, stops=stops,
+                            settings=("FLAG_OUTPUT_STOP_CAUSES=true",))
+        self.assertEqual(paths, observed)
+        self.assertTrue(any(s["cause"] == "signal" for s in stops))
+        self.assertFalse(any(s["cause"] == "admission" for s in stops))
+        self.assertEqual(stops[-1]["end_ms"], "70000")
+        # Count the last continuous stop independently from the speed trace.
+        end = 70000
+        for sample in reversed(paths[STRAIGHT_IN]):
+            if float(sample["speed"]) > .1:
+                break
+            end = int(sample["ms"]) - 100
+        self.assertEqual(int(stops[0]["start_ms"]), end)
+        self.assertEqual(sum(int(s["duration_ms"]) for s in stops), 70000 - end)
+        for a, b in zip(stops, stops[1:]):
+            self.assertEqual(a["end_ms"], b["start_ms"])
 
     def test_phase_clearance(self):
         # At 4 km/h the cab is across the stop line but the centre remains

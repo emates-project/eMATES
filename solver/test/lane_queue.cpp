@@ -2,6 +2,9 @@
 #include "../LaneInIntersection.hpp"
 #include "../LaneInSection.hpp"
 #include "../LaneQueue.hpp"
+#include "../io/StopCauseWriter.hpp"
+#include "../MotionObservation.hpp"
+#include <sstream>
 #include "../Section.hpp"
 
 namespace
@@ -108,5 +111,56 @@ int main()
     upstream.move(18);
     queue.sample(lane, 100);
     check.expect(!w.valid && w.boundaryExcludedMs == 200, "overlap across two lanes");
+    // 主理由の切替えで停止の継続時間をリセットしない。
+    // A change of cause does not restart the one-second dwell test.
+    std::ostringstream csv;
+    StopCauseWriter writer(csv);
+    MotionObservation m;
+    m.lane = &lane;
+    VirtualLeader red(0, 0, VirtualLeader::SIGNAL_RED);
+    VirtualLeader front(0, 0, VirtualLeader::VEHICLE_FRONT);
+    m.leader = &red;
+    ulint now = 0;
+    auto advance = [&](ulint interval) {
+        for (ulint ms = 0; ms < interval; ms += 100)
+        {
+            now += 100;
+            writer.sample("A", m, now, 100);
+            writer.endStep(now);
+        }
+    };
+    advance(10000);
+    m.admissionRefused = true; // red and a stationary refusal overlap
+    advance(5000);
+    m.admissionRefused = false;
+    m.leader = &front;
+    advance(3000);
+    m.lane = nullptr; // waiting or charging on site
+    advance(2000);
+    m.lane = &side;
+    m.leader = nullptr;
+    m.applied = LaneQueue::stopSpeed;
+    advance(400);
+    m.decision = "start_hold";
+    advance(100);
+    m.decision = "entry_speed";
+    advance(100);
+    m.limited = true;
+    m.bound = MotionObservation::Bound::Merge;
+    advance(400);
+    m.applied = .001;
+    advance(100);
+    m.applied = 0;
+    advance(900); // does not qualify
+    writer.finish();
+    writer.finish(); // no duplicate at shutdown
+    check.expect(csv.str() ==
+        "vehicle_id,road_id,lane_id,start_ms,end_ms,duration_ms,cause\n"
+        "A,000001000002,00000101,0,10000,10000,signal\n"
+        "A,000001000002,00000101,10000,15000,5000,admission\n"
+        "A,000001000002,00000101,15000,18000,3000,following\n"
+        "A,000001000002,00000202,20000,20400,400,unknown\n"
+        "A,000001000002,00000202,20400,21000,600,other\n",
+        "exclusive road stop intervals, overlap, site, threshold and gaps");
     return check.failures != 0;
 }

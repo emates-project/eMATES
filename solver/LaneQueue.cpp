@@ -12,8 +12,6 @@
 
 namespace
 {
-    constexpr double stopSpeed = 0.1 / 1000.; // [m/ms]
-    constexpr ulint dwell = 1000;              // [ms]
     constexpr double maxGap = 5.;              // [m]
     constexpr double overlapTolerance = .1;   // [m], as in traffic-integrity
 

@@ -15,6 +15,9 @@ class Lane;
 class LaneQueue
 {
 public:
+    static constexpr double stopSpeed = 0.1 / 1000.; // [m/ms]
+    static constexpr ulint dwell = 1000;              // [ms]
+
     struct Window
     {
         unsigned count = 0, maxCount = 0, excludedSteps = 0;

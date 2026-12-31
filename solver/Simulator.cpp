@@ -46,6 +46,9 @@
 #include "io/TrafficCounterWriter.hpp"
 #include "io/VehicleGeneratorBuilder.hpp"
 #include "io/VehicleTimeSeriesWriter.hpp"
+#include "io/StopCauseWriter.hpp"
+#include "FileManager.hpp"
+#include "VehicleScene.hpp"
 #include "io/VehicleTripWriter.hpp"
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/InflowPedestrianMonitor.hpp"
@@ -288,6 +291,12 @@ bool Simulator::getReadyVehicles()
     if (gv.getFlag("FLAG_OUTPUT_EV_AUXILIARY"))
     {
         VehicleTripWriter::prepareEVAuxiliary();
+    }
+    if (gv.getFlag("FLAG_OUTPUT_STOP_CAUSES"))
+    {
+        gv.requireDistinctFile("RESULT_STOP_CAUSES_FILE");
+        _stopCauses.reset(new StopCauseWriter(*AppMates::getFileManager().getOFStream(
+            gv.getString("RESULT_STOP_CAUSES_FILE"))));
     }
     if (gv.getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
         VehicleTripWriter::prepareMotionDiagnostics();
@@ -616,6 +625,16 @@ bool Simulator::incrementStep()
     // 次の知覚と退出処理より前に読む。 / Read before retirement or the next perception.
     if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
         VehicleTripWriter::writeMotionDiagnostics();
+    if (_stopCauses && !AppMates::getRouterManager().routingFailed())
+    {
+        auto& time = AppMates::getTimeManager();
+        for (const auto* car : AppMates::getObjectManager().vehicles())
+        {
+            if (const auto* m = car->scene()->motion())
+                _stopCauses->sample(car->id(), *m, time.time(), time.unit());
+        }
+        _stopCauses->endStep(time.time());
+    }
     _roadMap->retireInfeasibleTrips();
     _roadMap->deleteStrandedAgents();
 
@@ -848,6 +867,7 @@ void Simulator::writeStepResult() const
 //==============================================================================
 void Simulator::writeResultAtExit() const
 {
+    if (_stopCauses) _stopCauses->finish();
     // 異常終了時も未完了ステップの時刻を使わない。
     // On controlled interruption, flush the last completed step only.
     writeRunInfo();

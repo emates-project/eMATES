@@ -64,6 +64,7 @@ The table gives the defaults for `advmates-calc` before run-specific overrides. 
 | `RESULT_RUN_INFO_FILE` | `runInfo.txt` | `FLAG_OUTPUT_RUN_INFO=true` |
 | `RESULT_VEHICLE_ATTRIBUTE_FILE` | `vehicleAttribute.txt` | 車両配置時 / On insertion |
 | `RESULT_VEHICLE_TRIP_FILE` | `vehicleTrip.txt` | `FLAG_OUTPUT_TRIP_INFO=true` |
+| `RESULT_STOP_CAUSES_FILE` | `stopCauses.csv` | `FLAG_OUTPUT_STOP_CAUSES=false` |
 | `RESULT_MOTION_DIAGNOSTICS_FILE` | `motionDiagnostics.csv` | `FLAG_OUTPUT_MOTION_DIAGNOSTICS=false` |
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | `routeObservations.csv` | `FLAG_OUTPUT_ROUTE_OBSERVATIONS=false` |
 | `RESULT_ROUTE_EVENTS_FILE` | `routeEvents.csv` | 同上 / Same flag |
@@ -353,6 +354,16 @@ start_ms,end_ms,closed,from,to,lane,count,head_m,tail_m,length_m,max_count,max_l
 - Maxima cover each window. `queued_ms` sums ticks with a queue from the first qualifying sample. `blocked_ms` measures a stopped tail protruding into the immediately upstream junction or a continuous queue within 5 m of a stopped vehicle there heading into this lane. Origin waiting is excluded. This local indicator establishes neither complete gridlock nor attribution to charging.
 - 縦方向の車間が−0.10 m未満、またはレーンに収まる車体の合計長がレーン長を超える刻みは除外する。`valid` は窓末の有効性。除外刻み数・時間と、そのうち境界を含む重なりの時間を分けて示す。
 - Exclude samples with longitudinal gaps below −0.10 m or total body length of wholly contained vehicles exceeding lane length. `valid` marks the final sample. Report excluded ticks, their duration and the subset involving overlaps at a boundary.
+
+### 路上停止の主理由 / Primary cause of a road stop
+
+`FLAG_OUTPUT_STOP_CAUSES=true` で観測器や走行診断とは独立に記録する。実際の走行速度が0.1 m/s以下で1秒以上続くと、最初の刻みから停止として扱う。車列の長さとは別に、交差点内も含め車両ごとに1回だけ数える。構内の待機・充電は含めない。
+
+Enable the flag independently of monitors and motion traces. Apply the lane queue speed and dwell thresholds (at most 0.1 m/s for at least 1 s) to the applied speed of each driving tick. Count the complete stop from its first tick, including junction stops. Exclude on-site waiting and charging. A stop need not form a queue.
+
+- `vehicle_id,road_id,lane_id,start_ms,end_ms,duration_ms,cause` の順。移動前の道路・車線と主理由が変わるたびに分割する。半開区間 `[start_ms,end_ms)` を使い、終了時には認定済みの停止を出力する。/ Split on changes of starting road, lane or primary cause. Intervals are half-open and qualified stops still active at shutdown are flushed.
+- 入庫拒否で静止した刻み（`admission`）、実際に作動した移動制限、通常の加速度を決めた要因の順で一つを選ぶ。信号は `signal`、前車と車線変更先の前車は `following`、交錯などは `other`、判断材料のない刻みは `unknown`。/ A stationary refusal takes precedence, then an applied travel cap, then the winning acceleration constraint. Map signals to `signal`, physical or adjacent leaders to `following`, other identified constraints to `other` and insufficient evidence to `unknown`.
+- 満車だけでは入庫待ちとしない。現行の即時転換では通常 `admission` は0秒。拒否・転換は経路イベント、構内滞在は訪問記録で照合する。施策による増分は対照条件と比較する。/ A full target alone contributes no admission time. Immediate diversion normally yields zero. Check refusals and diversions in route events and on-site stays in visits. Use a control run to estimate incremental policy delay.
 
 ## 7. 診断と再実行 / Diagnostics and reruns
 

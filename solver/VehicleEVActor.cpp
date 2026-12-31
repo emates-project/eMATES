@@ -175,6 +175,7 @@ bool VehicleEVActor::_updateLane()
         }
         if (result == Admission::Full)
         {
+            if (auto* m = _scene->motion()) m->admissionRefused = true;
             // 拒否車は道路上に残す。行止まりでは進入元への折返しだけを使う。
             // Keep the EV on road. At a dead end use only the return lane.
             enterCS = false;

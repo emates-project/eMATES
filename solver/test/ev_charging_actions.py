@@ -18,7 +18,7 @@ LOG = re.compile(
 def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         time_value=1, penalty=0, terminal=0, overlap=0, duration=360000, extra=(),
         failure=None, destination_power=500, external_power=60, first_leg=1,
-        arrivals=1, backup=False, passage="ALLOW", strict=False):
+        arrivals=1, backup=False, passage="ALLOW", strict=False, stops=None):
     compete = arrivals > 1
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -89,6 +89,8 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
             write("evExternalCS",
                   prefix + f"A,OPEN,{external_power},{tariff},0,3600,15,1000:60:{first_leg},1000:60:1",
                   prefix + f"NONE,OPEN,0,0,0,0,15,2000:120:{first_leg+1},0:0:0")
+        if stops is not None:
+            settings.append("FLAG_OUTPUT_STOP_CAUSES=true")
         write("init", *settings, *extra)
         proc = subprocess.run(
             [str(exe), "-d", directory + "/", "-r", str(seed), "-t", str(duration),
@@ -105,6 +107,8 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
             with (root / "result" / name).open(newline="") as stream:
                 return list(reader(stream))
 
+        if stops is not None:
+            stops.extend(read("stopCauses.csv", csv.DictReader))
         trips = read("vehicleTrip.txt", csv.reader)
         visits = read("evVisits.csv", csv.DictReader)
         forecast = read("evExternalCS.csv", csv.DictReader) if tariff is not None else []
@@ -128,8 +132,15 @@ class ChargingActionsTest(unittest.TestCase):
                          [("000000", "000003", "removed"), ("000001", "", "unvisited")])
 
     def test_two_ports_three_spaces(self):
+        stops = []
         trips, visits, events, _ = run(EXE, arrivals=6, fast=True, mode=False,
-                                       seed=131, duration=180000)
+                                       seed=131, duration=180000, stops=stops)
+        # The sixth car diverts immediately. The other five are already on site.
+        self.assertFalse(any(s["cause"] == "admission" for s in stops))
+        for v in visits:
+            if v["cs_id"] == "000002":
+                self.assertTrue(all(int(s["end_ms"]) <= int(v["entry_ms"])
+                                    for s in stops if s["vehicle_id"] == v["vehicle_id"]))
         self.assertEqual(sorted(t[0] for t in trips), [f"{i:06d}" for i in range(6)])
         self.assertEqual(sorted((v["vehicle_id"], v["cs_id"], v["state"]) for v in visits),
                          [(f"{i:06d}", "000002", "charging" if i < 2 else "waiting")
