@@ -13,7 +13,7 @@ from pathlib import Path
 DATA = Path(__file__).resolve().parents[2] / "examples" / "Data3"
 
 
-def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="COST"):
+def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="COST", site=None):
     """Insert a vacant two-port station between 16 and 10 on Data3."""
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
@@ -34,6 +34,10 @@ def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="CO
             "FLAG_OUTPUT_RUN_INFO=false\n"
         )
         (case / "csList.txt").write_text(f"# station\n19,{ports},{power_kw}{settings}\n")
+        if site is not None:
+            with (case / "init.txt").open("a") as f:
+                f.write("CS_SITE_POWER_FILE=site.txt\n")
+            (case / "site.txt").write_text(site)
         (case / "vehicleFamily.txt").write_text(
             "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n"
         )
@@ -57,6 +61,16 @@ def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="CO
 
 
 class FastChargingTest(unittest.TestCase):
+    def test_site_limit(self):
+        log = first_choice(1, site="# aggregate kW\n19, 30\n")
+        charge = re.search(r"search CS .* CS 000019 .* ChgTime (\S+)", log)
+        self.assertIsNotNone(charge, log)
+        self.assertAlmostEqual(float(charge[1]), 3600, delta=25)
+        self.assertIn("CS 000019 reason=unavailable", first_choice(0, site="19,0"))
+        for row in ("19,-1", "19,NaN", "19,5kw", "19,5,", "19,5\n000019,4", "90,5"):
+            with self.subTest(row=row), self.assertRaisesRegex(RuntimeError, "site.txt line"):
+                first_choice(0, site=row)
+
     def test_empty_station(self):
         # Seed 107 starts at 20%. Adding 30 kWh at 60 kW takes 1,800 s,
         # plus a small amount for energy consumed before the first decision.

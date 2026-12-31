@@ -462,3 +462,13 @@ Normal mode also ends just the affected EV trip with `battery_infeasible` in thr
 厳格モードでは同じ条件で計算全体が停止します（終了コード1）。利用できる案がなく、通行禁止、予測欠損、経路異常などが関係する場合は、通常モードでも停止します。標準エラーには車両ID、`time_ms`、`reason`、判断時残量 `remaining_j` [J]、予備量 `reserve_j` [J]、最初の不足区間 `section` を記録します。[出力の読み方](outputs.md)も参照してください。
 
 Strict mode stops the run with exit code 1 for the same shortfall. If no usable plan remains and a restriction, missing forecast or invalid route is involved, even normal mode stops. Check stderr for the vehicle ID, `time_ms`, `reason`, battery energy at the decision (`remaining_j` in J), required reserve (`reserve_j` in J) and the first deficient section (`section`). See [output interpretation](outputs.md).
+
+## 施設電力上限 / Site power limit
+
+`init.txt` の `CS_SITE_POWER_FILE=site.txt` で施設ごとの上限を指定できます。相対パスは実行時の作業ディレクトリから解決します。ファイルの各行は `CSのID,合計kW` で、例は `19,90` です。急速・普通のいずれにも使えます。単位の基準点は `csList.txt` の定格と共通です。未設定の施設は従来動作を維持し、明示した 0 は接続を保ったまま給電を休止します。未知・重複 ID、負値、非有限値はエラーです。
+
+With `CS_SITE_POWER_FILE=site.txt` in `init.txt`, specify one `station ID,total kW` per line, for example `19,90`. Relative paths start in the working directory. Both fast and normal sites use the same power basis as their rating in `csList.txt`. Omitted stations retain their original behavior. Zero pauses delivery without disconnecting. Unknown or duplicate IDs and negative or nonfinite values are errors.
+
+上限を設けると、各刻みの行動前に接続済みの車両を確定し、口の定格、出力指令、車両の受電上限に達するまで電力を均等に配ります。受電上限の変化と給電完了の時点で余剰を再配分します。途中で空いた口に入る次車は次の刻みから給電します。電池側 60 kW の 2 口、施設上限 90 kW なら通常は各 45 kW、片方が 20 kW までなら 20 kW と 60 kW です。
+
+A capped site freezes connections before each action phase. It splits battery-side power equally up to each port rating, command and vehicle acceptance limit, redistributing at changes of acceptance or completion. A newly promoted vehicle starts in the next step. Two 60 kW battery-side ports under a 90 kW site cap each deliver 45 kW. If one vehicle accepts only 20 kW, the allocations become 20 and 60 kW.

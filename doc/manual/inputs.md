@@ -228,6 +228,7 @@ On loading each table, the solver checks that origins have an outgoing lane and 
 | `VEHICLE_FAMILY_FILE` | `vehicleFamily.txt` | 車種定義 / Vehicle definitions · `type,length,width,height[,articulation],mass,accel,decel,r,g,b`。EVはさらに6列。 / Append six fields for EVs. |
 | `EV_BATTERY_FILE` | `evBattery.txt` | [利用可能容量 / Usable capacity](../ev-battery.md) · `type,usable_kWh` |
 | `EV_AUXILIARY_FILE` | `evAuxiliary.txt` | [補機電力 / Auxiliary load](../ev-auxiliary.md) · `key,total_W` または / or `key,base_W,hvac_W` |
+| `CS_SITE_POWER_FILE` | `""` | [施設上限 / Site limit](charging-routing.md) · `station ID,total kW` · 未指定は上限なし。相対パスは作業ディレクトリ基準 / Unset means uncapped. Relative to the working directory |
 | `EV_CHARGING_CURVE_FILE` | `chargingCurve.txt` | [車種別受電上限 / Acceptance by type](charging-routing.md) · `type,lower_SOC,battery_kW` |
 | `EV_DRIVETRAIN_FILE` | `evDrivetrain.txt` | [駆動・回生 / Drivetrain](../ev-drivetrain.md) · `type,quantity,speed_kmh,absWheel_kW,SoC,value,source` |
 | `CS_LIST_FILE` | `csList.txt` | **条件付き / Conditional** · [充電施設 / Charging stations](../ev-charging.md) · `node,ports,kW[,policy[,metres,seconds[,basis,efficiency[,waiting_spaces]]]]` |

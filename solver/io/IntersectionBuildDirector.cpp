@@ -29,6 +29,7 @@
 #include <AmuPoint.hpp>
 #include <AmuStringOperator.hpp>
 #include <AmuVector.hpp>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
@@ -440,6 +441,48 @@ bool IntersectionBuildDirector::_generateIntersections(SourceLines& lines)
         if (!_roadMap->intersection(station.first))
         {
             invalidCS(station.second.lineNumber, station.first, "unknown station ID in " + fname);
+        }
+    }
+
+    // 指定時だけ施設合計の上限を読み込む。0 と未指定を区別する。
+    // A missing setting is unlimited. An explicit zero pauses the whole site.
+    const auto& gv = AppMates::getGVManager();
+    const auto& path = gv.getString("CS_SITE_POWER_FILE");
+    if (gv.getFlag("FLAG_GEN_CS") && !path.empty())
+    {
+        ifstream input(path);
+        if (!input)
+        {
+            cerr << "ERROR: cannot open CS_SITE_POWER_FILE " << path << endl;
+            return false;
+        }
+        map<string, size_t> seen;
+        string row;
+        size_t number = 0;
+        while (getline(input, row))
+        {
+            ++number;
+            getSubstantialString(&row, '#');
+            if (row.find_first_not_of(" \t\r") == string::npos) continue;
+            vector<string> values;
+            getTokens(&values, row, ',');
+            for (auto& value : values)
+            {
+                value.erase(0, value.find_first_not_of(" \t\r"));
+                value.erase(value.find_last_not_of(" \t\r") + 1);
+            }
+            double kw;
+            if (values.size() == 2 && count(row.begin(), row.end(), ',') == 1
+                && RoadMapBuilder::validIntersectionId(values[0])
+                && coordinate(values[1], kw))
+            {
+                const auto key = formatId(values[0], NUM_FIGURE_FOR_INTERSECTION);
+                auto* cs = dynamic_cast<CSNodeBase*>(_roadMap->intersection(key));
+                if (cs && seen.emplace(key, number).second && cs->setSitePowerKW(kw)) continue;
+            }
+            cerr << "ERROR: " << path << " line " << number
+                 << ": expected a unique known CS ID and nonnegative site kW" << endl;
+            return false;
         }
     }
 
