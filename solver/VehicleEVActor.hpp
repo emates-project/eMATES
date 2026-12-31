@@ -38,7 +38,7 @@ public:
     void _runIntersection2Section() override;
 
     /// 単路からCSに移る
-    void _runSection2CS();
+    void _runSection2CS(const Lane* arrivalLane);
 
     static void reportChargingFailure(
         const VehicleEV* ev, const char* reason, const Section* section, bool isolate);

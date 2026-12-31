@@ -83,18 +83,27 @@ void CSNodeBase::initIntegrated()
 }
 
 ////======================================================================
-void CSNodeBase::addEV(VehicleEV* vehicle)
+bool CSNodeBase::hasAdmissionSpace() const
+{
+    if (!hasAdmissionLimit()) return true;
+    std::lock_guard<std::mutex> lock(_stationMutex);
+    return _waitingLine.size() < admissionLimit();
+}
+
+//======================================================================
+CSNodeBase::Admission CSNodeBase::addEV(VehicleEV* vehicle)
 {
     std::lock_guard<std::mutex> lock(_stationMutex);
     if (!vehicle || std::find(_waitingLine.begin(), _waitingLine.end(), vehicle)
                         != _waitingLine.end())
     {
-        return;
+        return Admission::Invalid;
     }
     const auto& plan = vehicle->chargingQuantity();
     if (plan.enabled && vehicle->targetCS() == this
         && (!plan.feasible || !availableForCharging() || vehicle->batteryRemain() >= plan.targetJ))
-        return;
+        return Admission::Skipped;
+    if (_waitingLine.size() >= admissionLimit()) return Admission::Full;
 
     // 先頭から収容台数までが充電中。接続済みの他車には触れない。
     // Only the first capacity vehicles charge. Leave existing connections untouched.
@@ -103,7 +112,7 @@ void CSNodeBase::addEV(VehicleEV* vehicle)
     if (connect && (!port || !port->setVehicle(vehicle)))
     {
         assert(false && "Missing free charging port");
-        return;
+        return Admission::Invalid;
     }
     _waitingLine.push_back(vehicle);
     vehicle->enterCS(this, AppMates::getTimeManager().time());
@@ -112,6 +121,7 @@ void CSNodeBase::addEV(VehicleEV* vehicle)
     {
         vehicle->setChargingInCS(true);
     }
+    return Admission::Accepted;
 }
 
 //======================================================================

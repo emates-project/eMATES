@@ -88,8 +88,13 @@ public:
     // 累計受入量を初期化する。 / Reset cumulative battery gain.
     void initIntegrated();
 
-    // 待機列に追加する
-    void addEV(VehicleEV* vehicle);
+    // 構内枠の確認と訪問・待機列の確定を施設ごとに同期する。
+    // Check and commit membership and the visit under one station lock.
+    enum class Admission { Accepted, Full, Skipped, Invalid };
+    Admission addEV(VehicleEV* vehicle);
+
+    // 再探索用の参考値。空き枠は予約しない。 / Advisory only, never a reservation.
+    bool hasAdmissionSpace() const;
 
     // 待機列から削除する
     virtual void removeEV(VehicleEV* vehicle);

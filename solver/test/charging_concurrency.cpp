@@ -58,6 +58,54 @@ namespace
     }
 
     template <class Station>
+    void bounded(Checks& check, Station& station)
+    {
+        using Result = CSNodeBase::Admission;
+        configure(station, 2, 5);
+        station.setWaitingSpaces(3);
+        EV cars[6];
+        for (auto& car : cars) car.prepare(station, 50, 20);
+        for (int i = 0; i < 4; ++i)
+            check.expect(station.addEV(&cars[i]) == Result::Accepted, "initial admission");
+
+        // 2台で最後の1枠を競う。 / Two EVs compete for the last place.
+        Result a, b;
+        together([&]() { a = station.addEV(&cars[4]); },
+                 [&]() { b = station.addEV(&cars[5]); });
+        EV& admitted = cars[a == Result::Accepted ? 4 : 5];
+        EV& refused = cars[a == Result::Accepted ? 5 : 4];
+        check.expect((a == Result::Accepted && b == Result::Full)
+                     || (b == Result::Accepted && a == Result::Full), "last place");
+        check.expect(!station.hasAdmissionSpace() && station.waitingVehicles().size() == 5
+                     && station.waitingVehicles().back() == &admitted
+                     && admitted.isWaiting() && !admitted.isChargingInCS()
+                     && admitted.chargingVisits().size() == 1, "accepted once");
+        check.expect(!refused.isWaiting() && !refused.isChargingInCS()
+                     && !connected(station, refused) && refused.chargingVisits().empty(),
+                     "refusal changed the EV");
+        check.expect(station.addEV(&admitted) == Result::Invalid
+                     && admitted.chargingVisits().size() == 1, "duplicate visit");
+
+        together([&]() { station.removeEV(&cars[0]); },
+                 [&]() { a = station.addEV(&refused); });
+        check.expect(station.waitingVehicles().size() == (a == Result::Full ? 4u : 5u)
+                     && station.hasAdmissionSpace() == (a == Result::Full),
+                     "arrival concurrent with departure");
+        if (a == Result::Full) a = station.addEV(&refused);
+        check.expect(a == Result::Accepted && refused.chargingVisits().size() == 1
+                     && station.waitingVehicles().back() == &refused
+                     && connected(station, cars[1]) && connected(station, cars[2])
+                     && station.servedEV() == 1, "released slot and FIFO handoff");
+        for (auto& car : cars) station.removeEV(&car);
+        station.setWaitingSpaces(0);
+        check.expect(station.addEV(&cars[0]) == Result::Accepted
+                     && station.addEV(&cars[1]) == Result::Accepted
+                     && station.addEV(&cars[2]) == Result::Full, "no extra spaces");
+        station.removeEV(&cars[0]);
+        station.removeEV(&cars[1]);
+    }
+
+    template <class Station>
     void handoff(Checks& check, Station& station)
     {
         configure(station, 1, 5);
@@ -212,6 +260,10 @@ int main()
     CSNodeFast fastLimit("000019", "1111", nullptr);
     limits(check, normalLimit);
     limits(check, fastLimit);
+    CSNodeNormal normalBounded("000003", "11", nullptr);
+    CSNodeFast fastBounded("000019", "1111", nullptr);
+    bounded(check, normalBounded);
+    bounded(check, fastBounded);
     CSNodeNormal normal("000003", "11", nullptr);
     CSNodeFast fast("000019", "1111", nullptr);
     handoff(check, normal);
