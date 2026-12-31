@@ -20,7 +20,8 @@ JUNCTION = "000000"
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
-             feeder=False, sleeping=None, blocked=False):
+             feeder=False, sleeping=None, blocked=False, skew=False, narrow=False,
+             turn_gap=None, turn_start=(6.5, 5.4)):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -45,6 +46,24 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
               *([f"{via},{-distance},0,0"] if storage else []),
               f"3,{span},0,0", f"4,0,{span},0",
               *(f"{node},{x},0,0" for node, x in zip(chain[1:], splits_at)))
+        if skew or turn_gap is not None:
+            # 鋭角の交錯域を通る二車線の直進車と対向右折車。
+            # A moving right turn across two through lanes at an oblique angle.
+            write("network.txt", "0,22222222,1,2,3,4",
+                  *(f"{n},22,0" for n in range(1, 5)))
+            write("mapPosition.txt", "0,0,0,0", "1,-450,0,0", "2,0,-450,0",
+                  "3,450,-160,0", "4,-100,450,0")
+            if turn_gap is not None:
+                write("mapPosition.txt", "0,0,0,0", "1,-400,200,0", "2,-200,-400,0",
+                      "3,400,-400,0", "4,0,450,0")
+            if narrow:
+                # 主道路2車線、交差道路1車線。短い直交交錯域。
+                # Two through lanes and a narrower single-lane cross street.
+                write("network.txt", "0,22112211,1,2,3,4", "1,22,0", "2,11,0",
+                      "3,22,0", "4,11,0")
+                write("mapPosition.txt", "0,0,0,0", "1,-500,0,0", "2,0,-500,0",
+                      "3,500,0,0", "4,0,450,0")
+            write("vehicleFamily.txt", "2-1,4.8,2,1.5,0,3,-5,1,0,0")
         if feeder:
             # 短い複数車線の直前で1台が分岐し、後続直進車が専用車線から戻る。
             # One car branches off, the following through car must change lanes.
@@ -76,6 +95,10 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         if blocked:
             requests.insert(0, "1000,3,1,2-1,0")
             env["EMATES_TEST_BLOCKED_EXIT"] = "1"
+        if turn_gap is not None:
+            env["EMATES_TEST_TURN_GAP_M"] = str(turn_gap)
+            env["EMATES_TEST_TURN_ROOM_M"] = str(turn_start[0])
+            env["EMATES_TEST_TURN_SPEED_MPS"] = str(turn_start[1])
         if sleeping is not None:
             env["EMATES_TEST_CONFLICT_SLEEP"] = str(sleeping)
         if feeder:
@@ -245,6 +268,122 @@ class JunctionEntry(unittest.TestCase):
                     self.assertEqual(right > straight, offset < 3000)
                     timings.append((right, straight))
                 self.assertEqual(*timings)
+
+    def test_rolling_turn_clearance(self):
+        # 両方向とも青。短い車間で右折車の進入が遅れると、直進車は
+        # 交錯を認知した時点で停止線までに止まれない。長い車間は利用する。
+        # Both approaches have green. A late yield leaves the straight driver
+        # too close to stop. Retain the right turn with a generous opening.
+        # 横断歩道で直進経路が分かれても、20 m の基準は交差点入口。
+        # An entry crosswalk splits the through path. The 20 m threshold
+        # still refers to the entrance, not the start of the central lane.
+        walk = ("AUTO_SIDEWALK_SECTION_LANE=1", "DEFAULT_CROSSWALK_WIDTH=5")
+        for offset, turn_first, settings in ((2000, False, ()), (5500, True, ()),
+                                             (3600, False, walk), (5400, True, walk)):
+            with self.subTest(offset=offset, settings=settings):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=offset, skew=True,
+                                 settings=settings)
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), turn_first)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
+    def test_turn_gap_before_one_length(self):
+        # 遅い右折車が停止線を越えてから譲り、直進車を急停止させない。
+        # The turning car must yield before overshooting the line,
+        # while still using a generous gap on the same approaches.
+        for gap, turn_first in ((120, False), (132, False), (180, True)):
+            with self.subTest(gap=gap):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=1500, turn_gap=gap,
+                                 settings=("RIGHT_TURN_LANE_LENGTH=50",
+                                           "DRIVER_HEADWAY_SPREAD_S=0.14"))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), turn_first)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
+    def test_turn_braking_step(self):
+        # 1刻みで停止距離と中心から入口までの距離がともに1車長を切る。
+        # 旋回速度まで減速しても通過できる場合や、既に先行する場合と比較。
+        # The continuous stopping distance and centre distance both drop
+        # below one body length in a single step. Keep turns that can clear
+        # even after slowing to turn speed, and already committed turns.
+        cases = ((7, 125, False), (7, 130, True), (7.1, 128, True),
+                 (7.2, 127, True), (9, 125, True), (7, 145, True))
+        for speed, gap, turn_first in cases:
+            with self.subTest(speed=speed, gap=gap):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=1500,
+                                 turn_gap=gap, turn_start=(5.15, speed),
+                                 settings=("RIGHT_TURN_LANE_LENGTH=50", "LMRS_MAX_HEADWAY_S=1.9"))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), turn_first)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+                if not turn_first:
+                    self.assertGreaterEqual(min(clearance(r) for r in turn
+                                                if int(r["ms"]) < entry(straight)), -1.e-6)
+
+    def test_turn_before_opposing_yellow_choice(self):
+        # 遠方からの黄の暫定停止が通過に変わる場合。十分な間隔も使う。
+        # A distant stop preview can still turn into a go. Keep accepting
+        # generous gaps and ignore traffic that cannot arrive during yellow.
+        phases = [(0, GREEN, GREEN), (36100, YELLOW, YELLOW),
+                  (46100, RIGHT, RIGHT), (56100, GREEN, GREEN)]
+        for gap in (124, 180, 280):
+            with self.subTest(gap=gap):
+                paths = simulate(phases, speed=80, offset=1500, turn_gap=gap,
+                                 turn_start=(54, 21.8),
+                                 settings=("FLAG_YELLOW_LOGIT=true", "FLAG_YELLOW_CLEARANCE=true",
+                                           "RIGHT_TURN_LANE_LENGTH=50",
+                                           "DRIVER_HEADWAY_SPREAD_S=0.14"))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), gap != 124)
+                self.assertEqual(entry(straight) < 46100, gap != 280)
+                if gap != 280:
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
+    def test_slowing_turn_on_yellow(self):
+        # 減速中の右折車の入口到着と1車長手前での判断。隣接する
+        # 十分な車間まで塞がず、直進車の急停止と赤への持ち越しを防ぐ。
+        # Cover both arrival and the one-length switch during braking.
+        # Keep the next usable gap and do not strand through traffic on red.
+        phases = [(0, GREEN, GREEN), (36100, YELLOW, YELLOW),
+                  (46100, RIGHT, RIGHT), (56100, GREEN, GREEN)]
+        for narrow, room, speed, gap, turn_first in (
+                (True, 50, 19.8, 142, False), (True, 50, 19.8, 144, True),
+                (True, 43, 19.5, 133, False), (True, 43, 19.5, 135, True),
+                (False, 9, 7.9, 125, False), (False, 9, 7.9, 150, True)):
+            with self.subTest(room=room, gap=gap):
+                settings = (("LMRS_MAX_HEADWAY_S=1.9", "YELLOW_REACTION_TIME=1.1")
+                            if narrow else ("DRIVER_HEADWAY_SPREAD_S=0.14",))
+                paths = simulate(phases, speed=80, offset=1500, narrow=narrow,
+                                 turn_gap=gap, turn_start=(room, speed),
+                                 settings=("FLAG_YELLOW_LOGIT=true", "FLAG_YELLOW_CLEARANCE=true",
+                                           "RIGHT_TURN_LANE_LENGTH=50", *settings))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertLess(entry(straight), 46100)
+                self.assertEqual(entry(turn) < entry(straight), turn_first)
+                if not turn_first:
+                    self.assertGreaterEqual(min(clearance(r) for r in turn
+                                                if int(r["ms"]) < entry(straight)), -1.e-6)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
 
     def test_restart_conflict_gap(self):
         # Use a stationary queue head. A silent split on the opposing
@@ -623,6 +762,36 @@ class JunctionEntry(unittest.TestCase):
                 self.assertHeld(trace, release)
                 self.assertGreater(entry(trace), release)
                 self.assertEqual(int(trace[-1]["limits"]), 0)
+
+    def test_yellow_braking_follower(self):
+        # 追従減速が必要になる直前。黄が短ければ手前で停止、長ければ通過。
+        # A braking leader removes the follower's margin in the shorter yellow.
+        release = 64000
+
+        def run(red, logit, *options):
+            phases = [(0, GREEN, GREEN), (red - 10000, GREEN, YELLOW),
+                      (red, RIGHT, RIGHT), (release, GREEN, GREEN)]
+            paths = simulate(phases, turn=False, span=700, speed=80, storage=(40, 2000, 60000),
+                             settings=(f"FLAG_YELLOW_LOGIT={logit}", "YELLOW_REACTION_TIME=1.1",
+                                       *options))
+            self.assertLess(entry(paths["lead"]), red)
+            return paths[STRAIGHT_IN]
+
+        for logit in ("false", "true"):
+            with self.subTest(logit=logit):
+                held = run(41900, logit, "FLAG_YELLOW_CLEARANCE=true")
+                self.assertHeld(held, release)
+                self.assertGreater(entry(held), release)
+                through = run(44000, logit, "FLAG_YELLOW_CLEARANCE=true")
+                self.assertLess(entry(through), 44000)
+                for trace in (held, through):
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+
+        # 無指定と明示無効は同じ走行。 Default and explicit off agree.
+        default = run(41900, "true")
+        disabled = run(41900, "true", "FLAG_YELLOW_CLEARANCE=false")
+        self.assertEqual([r["speed"] for r in default], [r["speed"] for r in disabled])
 
     def test_yellow_accelerating_follower(self):
         # 通過までの余裕が1刻み未満。青の対照走行で判断前の状態を確認する。

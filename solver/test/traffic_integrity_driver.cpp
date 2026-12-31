@@ -154,6 +154,9 @@ public:
         const char* stop = std::getenv("EMATES_TEST_HOLD");
         bool hold = merge && stop && *stop == '1';
         const char* pair = std::getenv("EMATES_TEST_YELLOW_PAIR");
+        const char* turnGap = std::getenv("EMATES_TEST_TURN_GAP_M");
+        const char* turnRoom = std::getenv("EMATES_TEST_TURN_ROOM_M");
+        const char* turnSpeed = std::getenv("EMATES_TEST_TURN_SPEED_MPS");
         const char* sleeping = std::getenv("EMATES_TEST_CONFLICT_SLEEP");
         if (pair)
         {
@@ -166,6 +169,27 @@ public:
         {
             if (!_simulator->run(clock.time() + clock.unit())) return 2;
             const auto& cars = getObjectManager().vehicles();
+            // 右折車と対向直進車を実レーンに配置し、以降は通常走行。
+            // Initialize a right turn and an opposing through car
+            // on their actual approaches, then use normal motion.
+            if (turnGap && clock.time() == 36000)
+            {
+                if (!turnRoom || !turnSpeed || cars.size() != 2) return 4;
+                for (const auto* car : cars)
+                {
+                    auto* loc = const_cast<VehicleLocation*>(car->location());
+                    const auto* road = loc->section();
+                    if (!road) return 4;
+                    const bool turning = road->id() == "000000000001";
+                    const double room = std::atof(turning ? turnRoom : turnGap);
+                    const double remaining = road->distanceToNext(loc->lane(), loc->distance());
+                    const double x = loc->distance() + remaining - room - car->bodyLength() / 2;
+                    if (x < 0 || x > loc->lane()->length()) return 4;
+                    loc->setDistance(x);
+                    const_cast<VehicleBehavior*>(car->behavior())->setVelocity(
+                        turning ? std::atof(turnSpeed) / 1000. : .0222);
+                }
+            }
             // 停止線付近での休止と、右折車の接近を同時に再現。
             // Set the front at the line or just inside, then allow a normal restart.
             if (sleeping && clock.time() == 14000)
