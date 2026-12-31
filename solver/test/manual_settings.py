@@ -63,8 +63,9 @@ def settings(solver):
     # AppSim pre-sets some output flags before the common setNew calls.
     before_init = gui[:gui.index("AppMates::initialize(")]
     for key, value in re.findall(r'resetFlag\(\s*"(\w+)"\s*,\s*(true|false)\s*\)', before_init):
-        if key in defaults:
-            defaults[key] = "Flag", defaults[key][1] + " / " + value
+        if key not in defaults or defaults[key][0] != "Flag":
+            raise ValueError("Unknown GUI flag before initialization " + key)
+        defaults[key] = "Flag", defaults[key][1] + " / " + value
 
     times = []
     for header in ("AppCalc.hpp", "AppSim.hpp"):

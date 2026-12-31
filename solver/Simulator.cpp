@@ -16,6 +16,7 @@
 #include "Intersection.hpp"
 #include "Lane.hpp"
 #include "LaneBundle.hpp"
+#include "LinkFlowMonitor.hpp"
 #include "LinkFlowRecord.hpp"
 #include "LoggerManager.hpp"
 #include "ObjectManager.hpp"
@@ -805,13 +806,17 @@ void Simulator::writeMonitorResult()
 
     outputsDetailed   = gv.getFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_D");
     outputsAggregated = gv.getFlag("FLAG_OUTPUT_LINK_FLOW_MONITOR_S");
-    if (outputsDetailed || outputsAggregated)
+    LinkFlowMonitorWriter linkWriter;
+    for (auto* monitor : objManager.linkFlowMonitors())
     {
-        LinkFlowMonitorWriter writer;
-        for (auto itr : objManager.linkFlowMonitors())
+        if (outputsDetailed || outputsAggregated)
         {
-            writer.writeRecord(itr, outputsDetailed, outputsAggregated);
+            linkWriter.writeRecord(monitor, outputsDetailed, outputsAggregated);
         }
+        // 通過記録と出力指示は当該ステップ限り。集計値はそのまま保持する。
+        // Expire passages and the publication request, preserving link statistics.
+        monitor->clearRecords();
+        monitor->setOutputsInCurrentStep(false);
     }
 
     if (gv.getFlag("FLAG_OUTPUT_INFLOW_MONITOR"))

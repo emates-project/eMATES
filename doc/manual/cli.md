@@ -107,18 +107,24 @@ Use `FLAG_OUTPUT_ROUTE_OBSERVATIONS`, `FLAG_OUTPUT_EV_AUXILIARY` and `FLAG_OUTPU
 
 ## 観測器 / Monitors
 
-ヘルプで観測器全体の指定と読める項目も、現状で切り替わるのは車両感知器の出力です。リンク交通流の指定は出力側が参照するキーと名前が異なり、流入と車列の指定は既に登録された値を上書きしません。これらの出力は `init.txt` で `FLAG_OUTPUT_LINK_FLOW_MONITOR_D`、`FLAG_OUTPUT_LINK_FLOW_MONITOR_S`、`FLAG_OUTPUT_INFLOW_MONITOR`、`FLAG_OUTPUT_CONVOY_MONITOR` を指定してください。
+観測器の出力は項目ごとに、最後に適用される引数、`init.txt`、既定値の順で決まります。たとえば `-m --output-monitor-d` なら車両感知器とリンクの詳細、流入のみを出力します。個別に選ぶには一括指定を外し、[各設定](settings.md)を使います。
 
-Help describes broader monitor controls. Currently these switches toggle traffic counter output. The link flow switches write different keys from those read by the writer, and the inflow and convoy switches leave previously registered flags unchanged. For those outputs set `FLAG_OUTPUT_LINK_FLOW_MONITOR_D`, `FLAG_OUTPUT_LINK_FLOW_MONITOR_S`, `FLAG_OUTPUT_INFLOW_MONITOR` and `FLAG_OUTPUT_CONVOY_MONITOR` in `init.txt`.
+For each output the last matching option takes precedence over `init.txt`, followed by the default. For example, `-m --output-monitor-d` writes only counter and link details and inflow records. For finer control, omit the group options and use the [individual flags](settings.md).
 
 | オプション / Option | 引数 / Value | 処理 / Handler | 用途 | Purpose |
 |---|---|---|---|---|
-| `-M`, `--output-monitor` | — | calc | 車両感知器の詳細と統計を有効化 | Enable detailed and aggregate traffic counter output |
-| `-m`, `--no-output-monitor` | — | calc | 車両感知器の詳細と統計を無効化 | Disable detailed and aggregate traffic counter output |
-| `--output-monitor-d` | — | calc | 車両感知器の詳細を有効化 | Enable traffic counter details |
-| `--no-output-monitor-d` | — | calc | 車両感知器の詳細を無効化 | Disable traffic counter details |
-| `--output-monitor-s` | — | calc | 車両感知器の統計を有効化 | Enable traffic counter aggregates |
-| `--no-output-monitor-s` | — | calc | 車両感知器の統計を無効化 | Disable traffic counter aggregates |
+| `-M`, `--output-monitor` | — | calc | 下記の詳細と統計を有効化 | Enable both groups below |
+| `-m`, `--no-output-monitor` | — | calc | 下記の詳細と統計を無効化 | Disable both groups below |
+| `--output-monitor-d` | — | calc | 車両感知器とリンクの詳細、流入を有効化 | Enable counter and link details and inflow |
+| `--no-output-monitor-d` | — | calc | 車両感知器とリンクの詳細、流入を無効化 | Disable counter and link details and inflow |
+| `--output-monitor-s` | — | calc | 車両感知器とリンクの統計、車列を有効化 | Enable counter and link aggregates and convoys |
+| `--no-output-monitor-s` | — | calc | 車両感知器とリンクの統計、車列を無効化 | Disable counter and link aggregates and convoys |
+
+### 変更履歴 / Change log
+
+[#111](https://github.com/emates-project/eMATES/issues/111) の修正により、`-m` は従来の車両感知器に加えてリンク・流入・車列のデータ行も停止します。これまで `-m` を付けて流入等を集計していた場合は、引数を外し、不要な項目だけ `init.txt` で無効にしてください。
+
+Since the fix for [#111](https://github.com/emates-project/eMATES/issues/111), `-m` suppresses link, inflow and convoy data rows as well as traffic counter records. If your analysis previously relied on those rows with `-m`, remove the switch and disable only the unwanted outputs in `init.txt`.
 
 ## 経路キャッシュとデバッグ / Route cache and debugging
 

@@ -141,7 +141,6 @@ void LinkFlowMonitorWriter::writeRecord(
         }
         fout->close();
     }
-    monitor->clearRecords();
 
     //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
     // 集計データの出力
@@ -162,7 +161,6 @@ void LinkFlowMonitorWriter::writeRecord(
               << record->meanVelocityInSection() * 3600.0 // [m/ms]->[km/h]
               << endl;                                    //
         fout->close();
-        monitor->setOutputsInCurrentStep(false);
     }
 }
 

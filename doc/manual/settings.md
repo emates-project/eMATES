@@ -8,8 +8,8 @@
    The data directory starts at `./`. A `DATA_DIRECTORY=...` entry in the working directory's `dataPath.txt` overrides it. The `-d` argument takes precedence. A trailing `/` is added as needed.
 2. 既定値を登録し、データディレクトリ直下の `init.txt` があれば読み込みます。`-q` は先に処理されるため、`FLAG_VERBOSE=true` で詳細表示に戻る場合があります。<br>
    The solver registers defaults and reads `init.txt` in the data directory if present. It handles `-q` early, so `FLAG_VERBOSE=true` can restore verbose output.
-3. 通常のコマンドライン引数がファイルの値を上書きします。たとえば `--gen-ev` は EV と充電施設の両方を有効にします。観測器の一括指定には後述の制限があります。<br>
-   Most command-line options then override file values. For example, `--gen-ev` enables both EVs and charging stations. See the monitor limitations below.
+3. 通常のコマンドライン引数がファイルの値を上書きします。たとえば `--gen-ev` は EV と充電施設の両方を有効にします。<br>
+   Most command-line options then override file values. For example, `--gen-ev` enables both EVs and charging stations.
 
 ## init.txt の書式 / File syntax
 
@@ -207,9 +207,9 @@ If the current route and all tested candidates fail solely for insufficient pred
 
 ## 観測と出力 / Measurement and output
 
-観測器は対応する定義ファイルも用意します。現行の一括オプション `-m` / `-M` では車両感知器の設定が切り替わります。リンク交通流、流入、車列の設定は一括で切り替わらないため、下表のキーで個別に指定してください。出力先を設定しただけでは記録は始まりません。
+観測器は対応する定義ファイルも用意します。感知器・リンク・流入・車列を個別に制御する場合は、下表の設定を上書きする[一括オプション](cli.md)を外してください。出力先の設定だけでは記録は始まりません。
 
-Provide definitions for each monitor. The current `-m` / `-M` switches toggle traffic counter output. For link flow, inflow and convoy outputs, set the individual flags below because those switches do not update them. Selecting an output path alone does not enable recording.
+Provide definitions for each monitor. To control counters, links, inflow and convoys individually, omit the [group options](cli.md) that override the flags below. Selecting an output path alone does not enable recording.
 
 | キー / Key | 型 / Type | 既定値 / Default | 用途 | Purpose |
 |---|---|---|---|---|
@@ -218,10 +218,10 @@ Provide definitions for each monitor. The current `-m` / `-M` switches toggle tr
 | `FLAG_OUTPUT_TIMELINE_PEDESTRIAN_D` | Flag | `true / false` | 歩行者の詳細時系列を出力。歩行者機能使用時 | Write pedestrian details when pedestrian support is enabled |
 | `FLAG_OUTPUT_TIMELINE_SIGNAL_D` | Flag | `true / false` | 信号の詳細時系列を出力 | Write detailed signal time series |
 | `FLAG_OUTPUT_TIMELINE_S` | Flag | `true / false` | 時系列統計を出力 | Write aggregate time series |
-| `FLAG_OUTPUT_TRAFFIC_COUNTER_D` | Flag | `true` | 車両感知器の詳細を出力 | Write detailed traffic counter records |
-| `FLAG_OUTPUT_TRAFFIC_COUNTER_S` | Flag | `true` | 車両感知器の統計を出力 | Write aggregate traffic counter records |
-| `FLAG_OUTPUT_LINK_FLOW_MONITOR_D` | Flag | `true` | リンク交通流の詳細を出力 | Write detailed link flow observations |
-| `FLAG_OUTPUT_LINK_FLOW_MONITOR_S` | Flag | `true` | リンク交通流の統計を出力 | Write aggregate link flow observations |
+| `FLAG_OUTPUT_TRAFFIC_COUNTER_D` | Flag | `true / false` | 車両感知器の詳細を出力 | Write detailed traffic counter records |
+| `FLAG_OUTPUT_TRAFFIC_COUNTER_S` | Flag | `true / false` | 車両感知器の統計を出力 | Write aggregate traffic counter records |
+| `FLAG_OUTPUT_LINK_FLOW_MONITOR_D` | Flag | `true / false` | リンク交通流の詳細を出力 | Write detailed link flow observations |
+| `FLAG_OUTPUT_LINK_FLOW_MONITOR_S` | Flag | `true / false` | リンク交通流の統計を出力 | Write aggregate link flow observations |
 | `FLAG_OUTPUT_INFLOW_MONITOR` | Flag | `true / false` | 流入観測結果を出力 | Write inflow measurements |
 | `FLAG_OUTPUT_CONVOY_MONITOR` | Flag | `true / false` | 車列最後尾を出力 | Write queue tail observations |
 | `FLAG_OUTPUT_LANE_QUEUES` | Flag | `false` | 車線別の停止列・上流交差点閉塞を出力 | Write lane queues and upstream blockage |
