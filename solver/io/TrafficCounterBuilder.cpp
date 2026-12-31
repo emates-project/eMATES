@@ -29,7 +29,7 @@ void TrafficCounterBuilder::buildTrafficCounters(
         const string& id = row.id;
         const string sectionId = row.sectionId();
         const bool   isUp      = row.isUp();
-        const double distance  = stod(row.distance);
+        const double distance  = row.distance;
         Section* section = roadMap->section(sectionId);
         if (!section)
         {
