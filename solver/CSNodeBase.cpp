@@ -85,6 +85,10 @@ void CSNodeBase::initCharge()
     for (std::size_t i = 0; i < n; ++i)
     {
         auto* ev = _waitingLine[i];
+        // 入庫・繰上げの刻みは割当対象外。最初の配分時に重ねて待たない。
+        // Admission and promotion already wait for this snapshot. Consume
+        // the first allocation without a second one-tick connection delay.
+        ev->setSwapTime(0);
         loads.push_back(chargingLoad(ev, this, batteryPowerForUnlocked(ev)));
         connected.push_back(&loads.back());
     }

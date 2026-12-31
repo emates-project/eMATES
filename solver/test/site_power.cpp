@@ -5,6 +5,7 @@
 #include "../SitePower.hpp"
 #include "charging_fixture.hpp"
 #include "../CSNodeNormal.hpp"
+#include "../LaneInIntersection.hpp"
 #include <thread>
 
 using namespace charging_test;
@@ -13,14 +14,71 @@ namespace
 {
     struct Car : EV
     {
+        void join(CSNodeNormal& station, Lane& lane)
+        {
+            prepare(station, 50, 10);
+            _location.setLane(&lane);
+            station.addEV(this);
+        }
+
         void curve(const std::shared_ptr<ev_energy::ChargingCurve>& value)
         {
             static_cast<VehicleEVBodyProperty*>(_body.get())->setChargingCurve(value);
         }
     };
 
+    // 給電関数を直接呼ばず、接続直後の行動と次刻みでの配分を照合する。
+    // Exercise the actor's connection delay, which charge() alone bypasses.
+    void firstDelivery(Checks& check, bool capped)
+    {
+        using namespace amu::geometry;
+        CSNodeNormal station("000004", "11", nullptr);
+        configure(station, 2, 10);
+        if (capped) station.setSitePowerKW(10);
+        LaneInIntersection lane("00000001", nullptr, nullptr,
+            new AmuLineSegment(AmuPoint(0, 0, 0), AmuPoint(10, 0, 0)), &station);
+        Car a, b, waiter;
+        auto next = [&] {
+            lane.renewAgentOrder();
+            AppMates::getTimeManager().increment();
+            station.initCharge();
+        };
+        a.join(station, lane);
+        next();
+        a.act();
+        check.near(station.instantaneousCharge(), capped ? 1000 : 0,
+                   "first snapshot pays immediately only with a site limit");
+        next();
+        a.act();
+        check.near(station.instantaneousCharge(), 1000, "10 kW for 100 ms");
+        if (!capped) return;
+
+        b.join(station, lane);
+        waiter.join(station, lane);
+        station.applyChargingStep(&b);
+        check.near(station.instantaneousCharge(), 1000, "arrival after snapshot gets no share");
+        const double before = b.batteryRemain();
+        next();
+        b.act();
+        a.act();
+        waiter.act();
+        check.near(b.batteryRemain() - before, 500, "new peer consumes first share");
+        check.near(station.instantaneousCharge(), 1000, "one continuing and one new EV");
+
+        station.removeEV(&a);
+        check.expect(waiter.isChargingInCS(), "promoted waiter");
+        const double initial = waiter.batteryRemain();
+        next();
+        waiter.act();
+        b.act();
+        check.near(waiter.batteryRemain() - initial, 500, "no extra delay after handoff");
+        check.near(station.instantaneousCharge(), 1000, "full site power after handoff");
+    }
+
     void settlement(Checks& check)
     {
+        firstDelivery(check, false);
+        firstDelivery(check, true);
         FastPorts f;
         auto& cs = f.station;
         f.fill();
