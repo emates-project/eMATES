@@ -18,7 +18,8 @@ LOG = re.compile(
 def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         time_value=1, penalty=0, terminal=0, overlap=0, duration=360000, extra=(),
         failure=None, destination_power=500, external_power=60, first_leg=1,
-        compete=False):
+        arrivals=1, backup=False, passage="ALLOW", strict=False):
+    compete = arrivals > 1
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
 
@@ -27,19 +28,38 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
 
         # A fast station needs an ordinary downstream junction to allow onward travel.
         nodes = (0, 1, 2, 4, 3) if fast else (0, 1, 2, 3)
-        write("network", "0,11,1", *(f"{b},1111,{a},{c}" for a, b, c
-                                      in zip(nodes, nodes[1:], nodes[2:])), f"3,11,{nodes[-2]}")
-        write("mapPosition", *(f"{node},{i * 200},0,0" for i, node in enumerate(nodes)))
-        write("unsignalizedIntersection", *map(str, nodes[1:-1]))
+        if fast and compete:
+            nodes = (0, 1, 2, 4, 5, 3)
+        positions = [f"{node},{i * 200},0,0" for i, node in enumerate(nodes)]
+        crossings = list(map(str, nodes[1:-1]))
+        if passage == "FORBID":
+            # Offer a legal original route via node 6. At A the EV can no
+            # longer reach that bypass, and may not cross without service.
+            write("network", "0,11,1", "1,111111,0,2,6", "2,1111,1,4", "4,111111,2,5,6",
+                  "5,1111,4,3", "3,11,5", "6,1111,1,4")
+            positions.append("6,400,300,0")
+            crossings.append("6")
+        else:
+            write("network", "0,11,1", *(f"{b},1111,{a},{c}" for a, b, c
+                                         in zip(nodes, nodes[1:], nodes[2:])), f"3,11,{nodes[-2]}")
+        write("mapPosition", *positions)
+        write("unsignalizedIntersection", *crossings)
         write("vehicleFamily", "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8")
-        vehicles = ["1000,0,3,8-1,0"]
-        if compete:
-            vehicles.append("6000,0,3,8-1,0")
+        vehicles = []
+        for i in range(arrivals):
+            gates = "1,5" if fast and i else "0"
+            vehicles.append(f"{1000 + i * 5000},0,3,8-1,{gates}")
         write("fixedGenerateTable", *vehicles)
-        write("vehicleRoutingParam", "0,1,0,0,0,1,0,1")
+        # Distance-only selection makes each of the six EVs attempt A first.
+        weights = "1,0,0,0,0,0,0,0" if arrivals == 6 else "0,1,0,0,0,1,0,1"
+        write("vehicleRoutingParam", weights)
         stations = []
-        if fast:
-            stations.append("2,2,500,ALLOW,0,0")
+        if arrivals == 6:
+            stations.extend(("2,2,50,ALLOW,0,0,BATTERY,1,3", "4,1,500,ALLOW,0,0"))
+        elif fast:
+            stations.append(f"2,1,500,{passage},0,0,BATTERY,1,0" if compete else "2,2,500,ALLOW,0,0")
+        if backup:
+            stations.append("4,1,200,ALLOW,0,0")
         if destination:
             stations.append(f"3,1,{destination_power}" + (",AUTO,0,0,BATTERY,1,0" if compete else ""))
         write("csList", *stations)
@@ -47,7 +67,10 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
                     "FLAG_OUTPUT_EV_VISITS=true", f"RESULT_RUN_INFO_FILE={os.devnull}"]
         if compete:
             settings += ["EV_CHARGING_TRIGGER_SOC=0.8", "FLAG_OUTPUT_ROUTE_OBSERVATIONS=true",
-                         "CS_SEARCH_STRATEGY_ORDINAL=COST"]
+                         "CS_SEARCH_STRATEGY_ORDINAL=COST",
+                         "CS_SWITCH_MIN_INTERVAL_MS=600000", "FLAG_KEEP_CHARGING_TARGET=true",
+                         "CS_RESELECT_MIN_INTERVAL_MS=600000",
+                         f"FLAG_STRICT_ROUTING={str(strict).lower()}"]
         if mode is not None:
             settings += [f"FLAG_COMPARE_CHARGING_ACTIONS={str(mode).lower()}",
                          f"EV_ACTION_YEN_PER_SECOND={time_value}",
@@ -73,7 +96,7 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
              "--no-cache-routing-read", "--no-cache-routing-write"],
             cwd=root, env=dict(os.environ, OMP_NUM_THREADS="1"), timeout=60, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if failure:
+        if failure or strict:
             return proc
         if proc.returncode:
             raise AssertionError(proc.stdout[-2500:])
@@ -86,21 +109,74 @@ def run(exe, *, mode=True, fast=False, destination=False, tariff=None, seed=134,
         visits = read("evVisits.csv", csv.DictReader)
         forecast = read("evExternalCS.csv", csv.DictReader) if tariff is not None else []
         if compete:
-            return trips, visits, read("routeEvents.csv", csv.reader), proc.stdout
+            return trips, visits, read("routeEvents.csv", csv.DictReader), proc.stdout
         trip, = trips
         return trip, visits, forecast, proc.stdout
 
 
 class ChargingActionsTest(unittest.TestCase):
     def test_full_normal_destination(self):
-        trips, visits, _, log = run(EXE, destination=True, seed=134, terminal=0.8,
-                                    penalty=1000, compete=True)
+        trips, visits, events, log = run(EXE, destination=True, seed=134, terminal=0.8,
+                                         penalty=1000, arrivals=2)
+        self.assertEqual([(e["event"], e["reason"]) for e in events],
+                         [("admission_refused", "full"), ("admission_recovery", "direct")])
         # Both EVs commit before either arrives. Only one can charge.
         self.assertEqual([row[1] for row in LOG.findall(log) if row[0] == "committed"
                           and row[3:5] == ("destination", "000003")], ["000000", "000001"])
         self.assertEqual({trip[0] for trip in trips}, {"000000", "000001"})
         self.assertEqual(sorted((v["vehicle_id"], v["cs_id"], v["state"]) for v in visits),
                          [("000000", "000003", "removed"), ("000001", "", "unvisited")])
+
+    def test_two_ports_three_spaces(self):
+        trips, visits, events, _ = run(EXE, arrivals=6, fast=True, mode=False,
+                                       seed=131, duration=180000)
+        self.assertEqual(sorted(t[0] for t in trips), [f"{i:06d}" for i in range(6)])
+        self.assertEqual(sorted((v["vehicle_id"], v["cs_id"], v["state"]) for v in visits),
+                         [(f"{i:06d}", "000002", "charging" if i < 2 else "waiting")
+                          for i in range(5)] + [("000005", "000004", "restarted")])
+        self.assertEqual([(e["vehicle_id"], e["reason"]) for e in events],
+                         [("000005", "full"), ("000005", "diverted")])
+
+    def test_fast_refusal_outcomes(self):
+        # Both EVs select A (node 2) while it is free. The second has a mandatory
+        # gate at 5. With no backup, 36 kWh beyond the boundary is affordable
+        # but 38 kWh is not, although the road to the exit is the same.
+        common = dict(arrivals=2, fast=True, seed=132, penalty=1000, terminal=0.8)
+        for outcome, target, options in (
+                ("diverted", "000004", dict(backup=True)),
+                ("direct", "000003", {}),
+                ("external", "000003", dict(tariff=15, first_leg=36)),
+                ("no_alternative", "", dict(tariff=15, first_leg=38)),
+                ("no_alternative", "", dict(passage="FORBID", extra=("FLAG_PROACTIVE_CHARGING=true",)))):
+            with self.subTest(outcome=outcome, options=options):
+                trips, visits, events, log = run(EXE, **common, **options)
+                self.assertEqual([row[1] for row in LOG.findall(log) if row[0] == "committed"
+                                  and row[3:5] == ("local_fast", "000002")], ["000000", "000001"])
+                self.assertEqual(sorted(t[0] for t in trips), ["000000", "000001"])
+                self.assertEqual(sorted((v["vehicle_id"], v["cs_id"]) for v in visits),
+                                 [("000000", "000002"),
+                                  ("000001", target if outcome == "diverted" else "")])
+                self.assertEqual([(e["vehicle_id"], e["event"], e["via"], e["to"], e["reason"])
+                                  for e in events if e["event"].startswith("admission_")],
+                                 [("000001", "admission_refused", "000002", "", "full"),
+                                  ("000001", "admission_recovery", "000002", target, outcome)])
+                self.assertEqual(events[0]["time_ms"], events[1]["time_ms"])
+                self.assertNotIn("committed veh=000001 time_ms=" + events[0]["time_ms"], log)
+                unfinished = [t[0] for t in trips if t[3] == "******"]
+                if outcome == "no_alternative":
+                    self.assertEqual(unfinished, ["000001"])
+                    self.assertEqual(events[-1]["reason"], "cs_full_no_alternative")
+                    self.assertNotIn("redirected veh=000001", log)
+                else:
+                    self.assertEqual(unfinished, [])
+                    self.assertEqual(log.count("redirected veh=000001"), 1)
+                if outcome == "external":
+                    self.assertRegex(log, r"redirected veh=000001 time_ms=\d+ kind=external station=A")
+
+        stopped = run(EXE, **common, tariff=15, first_leg=38, strict=True)
+        self.assertEqual(stopped.returncode, 1)
+        self.assertIn("strict routing stopped:", stopped.stdout)
+        self.assertIn("reason=cs_full_no_alternative", stopped.stdout)
 
     def test_default(self):
         for seed in (134, 1):

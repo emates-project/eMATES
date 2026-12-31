@@ -36,7 +36,7 @@ def prepare_station(case, power, deadend=False):
         "8-1,4.4,1.83,1.315,1500,3,-5,1,0.5,0,50,2.2,0.3,0.01,0.9,8\n")
 
 
-def simulate(power, deadend=False, queued=False, terminal=False):
+def simulate(power, deadend=False, queued=False, terminal=False, bounded=False):
     with tempfile.TemporaryDirectory() as tmp:
         case = Path(tmp)
         prepare_station(case, power, deadend)
@@ -48,12 +48,16 @@ def simulate(power, deadend=False, queued=False, terminal=False):
             # only station explicitly so its turnaround is a charging visit.
             config = case / "init.txt"
             config.write_text(config.read_text().replace("ORDINAL=COST", "ORDINAL=RANDOM"))
+        if bounded:
+            (case / "csList.txt").write_text(f"19,1,{power},AUTO,0,0,BATTERY,1,0\n")
+            with (case / "init.txt").open("a") as config:
+                config.write("EV_CHARGING_TRIGGER_SOC=0.8\nFLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n")
         if terminal:
             trip = "0,19,8-1,0"
             with (case / "init.txt").open("a") as stream:
                 stream.write("FLAG_STRICT_ROUTING=true\n")
         (case / "fixedGenerateTable.txt").write_text(
-            "".join(f"{t},{trip}\n" for t in ((1000, 21000) if queued else (1000,))))
+            "".join(f"{t},{trip}\n" for t in ((1000, 21000) if queued or bounded else (1000,))))
         (case / "vehicleRoutingParam.txt").write_text("1,0,0,0,0,0,0\n")
         proc = subprocess.run(
             [DRIVER, "-d", tmp + "/", "-r", "107", "-t", "420100", "-s", "-m", "-L",
@@ -63,6 +67,10 @@ def simulate(power, deadend=False, queued=False, terminal=False):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
         if proc.returncode:
             raise RuntimeError(proc.stdout[-1800:])
+        if bounded:
+            events = (case / "result/routeEvents.csv").read_text().splitlines()[1:]
+            if [line.split(",")[-1] for line in events] != ["full", "direct"]:
+                raise AssertionError(events)
         if queued and not all("FLOW_IDLE " + phase in proc.stdout
                               for phase in ("waiting", "charging")):
             raise AssertionError("Missing a periodic tick during queueing or service")
@@ -90,6 +98,14 @@ class StationFlowTest(unittest.TestCase):
         self.assertEqual(trip[16], "000019")
         self.assertGreater(int(trip[11]), 0)
         self.assertLessEqual(int(trip[7]), int(trip[3]))
+
+    def test_refused_turnaround(self):
+        # RANDOM normally samples stations only. Refusal must also allow
+        # a feasible direct trip back along the dead-end approach.
+        topology, _, _, trips = simulate(600, deadend=True, bounded=True)
+        self.assertEqual(topology, 1)
+        self.assertEqual(sorted(row[16] for row in trips), ["", "000019"])
+        self.assertTrue(all(row[14] == "000004" and row[3] != "******" for row in trips))
 
     def test_visits(self):
         for deadend in (False, True):

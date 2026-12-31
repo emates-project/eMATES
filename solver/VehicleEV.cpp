@@ -669,7 +669,7 @@ void VehicleEV::priceChargingActions(ChargingCandidates& candidates) const
         add(fast ? Kind::Fast : Kind::Direct, fast ? trial.target->id() : "",
             rates.total(localYen, seconds, 0, quantity.laterPaymentYen, quantity.laterSeconds,
                         std::max(0., targetJ - trial.terminalEnergyJ - quantity.laterJ)));
-        if (!fast && service)
+        if (!fast && service && (!_recoveringAdmission || cs->hasAdmissionSpace()))
             add(Kind::Destination, goal->id(),
                 rates.total(cs->priceForRouting(), seconds + visit.wait.seconds,
                             visit.serviceSeconds, 0, 0, std::max(0., targetJ - visit.departureJ)));
@@ -705,7 +705,7 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     const auto* outgoing = _location.section();
     const bool departing = !outgoing && rear && rear == _location.intersection()
         && dynamic_cast<const CSNodeFast*>(rear) && _location.lane()
-        && trial.target == _globalRoute.goal();
+        && (trial.target == _globalRoute.goal() || _recoveringAdmission);
     if (departing)
     {
         outgoing = rear->nextSection(_location.lane());
@@ -745,15 +745,74 @@ bool VehicleEV::commitChargingRoute(const ChargingRouteTrial& trial)
     _globalRoute.replaceRemainingRoute(trial.route);
     _deferred.reset();
     if (trial.target == _globalRoute.goal()) _chargingSchedule = {};
-    if (!departing && trial.target != targetCS())
+    const bool chargedDeparture = departing && !_recoveringAdmission;
+    if (!chargedDeparture && trial.target != targetCS())
     {
         _targetSinceMs = AppMates::getTimeManager().time();
     }
     _committedAction = trial.action;
-    if (trial.action.active) logAction(*this, "committed", trial.action);
-    setTargetCS(departing ? nullptr : const_cast<Intersection*>(trial.target));
+    if (trial.action.active)
+        logAction(*this, _recoveringAdmission ? "redirected" : "committed", trial.action);
+    setTargetCS(chargedDeparture ? nullptr : const_cast<Intersection*>(trial.target));
     _quantity = plan;
     return true;
+}
+
+//======================================================================
+void VehicleEV::recoverAdmission(const Intersection* station, CSSearchStrategyFnPtr strategy)
+{
+    const auto now = AppMates::getTimeManager().time();
+    const auto* from = _location.prevIntersection();
+    auto record = [&](const char* kind, const Intersection* target, const char* reason) {
+        if (auto* observation = routeObservation())
+            observation->events.push_back({now, kind, from, station, target, reason});
+    };
+    record("admission_refused", nullptr, "full");
+    _committedAction = {};
+    if (station == _globalRoute.goal())
+    {
+        // 終点到着は有効。充電実績は残さない。
+        // The destination was reached without a charging visit.
+        record("admission_recovery", station, "direct");
+        return;
+    }
+
+    // 無許可の通過や転向はしない。入口拒否時には流出車線がない場合もある。
+    // A passage ban can leave no exit. Do not bypass turn restrictions either.
+    const auto* exit = _location.intersection() == station && _location.lane()
+        ? station->nextSection(_location.lane()) : nullptr;
+    const auto* front = exit ? exit->anotherIntersection(station) : nullptr;
+    if (front && !exit->entryRestriction(from, station, *_body->type()))
+    {
+        if (!_refusedStations) _refusedStations.reset(new StationHistory);
+        _refusedStations->push_back(station);
+        _recoveringAdmission = true;
+        _chargingSchedule.request(ChargingDecisionSchedule::Infeasible, now);
+        _chargingSchedule.take(now, 0);
+        // 残量と必須ゲートを再検証する。保持・先送り・現経路への暗黙の復帰はしない。
+        // Check energy and mandatory gates. No retention, deferral or implicit fallback.
+        const auto trial = selectChargingRoute(strategy, station, front);
+        const bool committed = commitChargingRoute(trial);
+        _recoveringAdmission = false;
+        if (committed)
+        {
+            const char* outcome = trial.action.active
+                    && trial.action.kind == charging_choice::Kind::External ? "external"
+                : trial.target == _globalRoute.goal() ? "direct" : "diverted";
+            record("admission_recovery", trial.target, outcome);
+            return;
+        }
+    }
+
+    record("admission_recovery", nullptr, "no_alternative");
+    VehicleEVActor::reportChargingFailure(this, "cs_full_no_alternative", exit, !strictRouting());
+    if (strictRouting())
+    {
+        stopRouting(from, station, front, "cs_full_no_alternative");
+        return;
+    }
+    _recordRoutingFailure(from, station, front, "cs_full_no_alternative");
+    const_cast<RoadMap*>(_location.roadMap())->queueInfeasibleTrip(this);
 }
 
 //======================================================================
@@ -837,7 +896,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     }
     const auto& stations = _location.roadMap()->csNodesFast();
     std::vector<const Intersection*> candidates(stations.begin(), stations.end());
-    if (callback != &VehicleEV::evalByRandom
+    if ((_recoveringAdmission || callback != &VehicleEV::evalByRandom)
         && std::find(candidates.begin(), candidates.end(), _globalRoute.goal()) == candidates.end())
     {
         candidates.push_back(_globalRoute.goal());
@@ -882,6 +941,18 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
 #endif
     for (const auto* cs : candidates)
     {
+        if (_refusedStations && cs != _globalRoute.goal())
+        {
+            // 直後は拒否元と満車施設を除外。後の判断では空きを確認して再試行できる。
+            // Exclude the refusing site and other full sites now. A later vacancy
+            // permits another attempt, subject to the same atomic admission check.
+            auto& refused = *_refusedStations;
+            auto prior = std::find(refused.begin(), refused.end(), cs);
+            if (_recoveringAdmission && cs == rear) continue;
+            if ((_recoveringAdmission || prior != refused.end())
+                && !static_cast<const CSNodeFast*>(cs)->hasAdmissionSpace()) continue;
+            if (prior != refused.end()) refused.erase(prior);
+        }
         auto trial = _trialChargingRoute(
             router, samples, rear, front, cs,
             share && cs != _globalRoute.goal() ? &arrivals : nullptr);
@@ -1005,7 +1076,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
             && !(blockedAlternatives && stopShortfall))
         {
             if (best.valid()) best.status = Status::Unavailable;
-            logAction(*this, "selected", {});
+            logAction(*this, _recoveringAdmission ? "reconsidered" : "selected", {});
             return best;
         }
         for (const auto& option : evaluated->options)
@@ -1107,7 +1178,7 @@ VehicleEV::ChargingRouteTrial VehicleEV::selectChargingRoute(
     cs_benchmark::roadDraws = samples.numCalled();
     const auto selected = cs_benchmark::Clock::now();
 #endif
-    if (actions) logAction(*this, "selected", best.action);
+    if (actions) logAction(*this, _recoveringAdmission ? "reconsidered" : "selected", best.action);
     cout << "selected CS Veh: " << id()
         << " CS: " << (best.target ? best.target->id() : "nullpt")
         << " Cost: " << bestCost << endl;

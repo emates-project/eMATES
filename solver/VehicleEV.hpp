@@ -414,6 +414,9 @@ public:
   ChargingRouteTrial selectChargingRoute(
       CSSearchStrategyFnPtr callback, const Intersection* rear, const Intersection* front,
       ChargingCandidates* evaluated = nullptr);
+  // 拒否時は実際の出口で一度だけ再選択。代替不能なら未完了として記録する。
+  // Replan once for the physical exit. Account for trips without an alternative.
+  void recoverAdmission(const Intersection* station, CSSearchStrategyFnPtr strategy);
   // 現在の進行方向と必須ゲートに一致する試算だけを確定する。
   // Commit only a proposal matching the current exit and mandatory gates.
   bool commitChargingRoute(const ChargingRouteTrial& trial);
@@ -479,6 +482,8 @@ protected:
   std::unique_ptr<Deferred> _deferred;
   using StationHistory = std::vector<const Intersection*>;
   std::unique_ptr<StationHistory> _reachedFastStations;
+  std::unique_ptr<StationHistory> _refusedStations;
+  bool _recoveringAdmission = false;
   bool _onFinalCorridor() const;
   bool _missedChargingTurn(const Intersection* rear, const Intersection* front) const;
   bool _canKeepPlan(const Route& active, int pos, const Intersection* target,
