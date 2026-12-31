@@ -25,6 +25,7 @@ def simulate(exe, directory, until_ms, seed=1, *, trace=False, counters=False, e
                             stderr=subprocess.STDOUT, timeout=150)
     if result.returncode:
         raise RuntimeError(result.stdout.decode(errors="replace")[-2000:])
+    return result.stdout.decode(errors="replace")
 
 
 def outcomes(directory, end_ms):
