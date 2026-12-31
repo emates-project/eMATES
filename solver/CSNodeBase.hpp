@@ -16,6 +16,7 @@
 
 class RoadMap;
 class VehicleEV;
+class VehicleEVBodyProperty;
 
 /// CSノードの基底クラス [EV]
 /*
@@ -136,6 +137,11 @@ public:
     // 自車の充電時間 [s]。待ち時間は含めない。
     virtual double chargingTimeForRouting(VehicleEV* ev) const;
 
+    // 到着時残量を仮定した候補の給電秒数。待ちは含めない。
+    // Service only for a trial arrival. Do not change a confirmed target.
+    double arrivalServiceSeconds(const VehicleEVBodyProperty& body,
+                                 double startJ, double targetJ) const;
+
     // 定出力で指定した目標まで充電する秒数。達成済みは0、給電不能は正の無限大。
     // Single port, powerKW measured at the battery, including alternative targets.
     static double chargingDurationSeconds(
@@ -206,6 +212,11 @@ protected:
         return batteryPowerKW();
     }
     double batterySitePowerKW() const;
+    double serviceTimeUnlocked(VehicleEV* ev) const;
+    // 入力なしなら次車の待ち、指定時は対象車の給電時間を返す。
+    // No requester means wait for a free port, otherwise return service time.
+    double siteTimeUnlocked(VehicleEV* ev = nullptr, const VehicleEVBodyProperty* body = nullptr,
+                            double startJ = 0, double targetJ = 0) const;
 
     double _sitePowerKW {std::numeric_limits<double>::infinity()};
     struct Allocation

@@ -125,6 +125,125 @@ namespace
         check.expect(!cs.availableForCharging() && f.waiter.isChargingInCS(), "pause holds port");
     }
 
+    void partialRequests(Checks& check)
+    {
+        struct Customer : EV
+        {
+            void start(CSNodeFast& station, double kWh, double seconds, double yen)
+            {
+                prepare(station, 50, 10);
+                setTargetCS(&station);
+                _quantity.enabled = _quantity.feasible = true;
+                _quantity.targetJ = (10 + kWh) * joulesPerKWh;
+                _quantity.requestJ = kWh * joulesPerKWh;
+                _quantity.pricePerKWh = 40;
+                _quantity.budgetYen = yen;
+                _quantity.maxSeconds = seconds;
+                station.addEV(this);
+            }
+        };
+        for (int mode = 0; mode < 4; ++mode)
+        {
+            CSNodeFast cs("000019", "1111", nullptr);
+            configure(cs, 1, 60);
+            cs.setSitePowerKW(90);
+            Customer car;
+            car.start(cs, mode == 0 ? 5 : 30, mode == 2 ? 60 : 0, mode == 3 ? 40 : 0);
+            cs.renewEstimatedWaitingTime();
+            const double seconds = mode == 0 ? 300 : mode == 1 ? 1800 : 60;
+            check.near(cs.estimatedWaitingTime(), seconds, "target, budget or time release");
+            check.near(car.batteryRemain(), 10 * joulesPerKWh, "prediction leaves live plan");
+            int tick = 0;
+            do
+            {
+                cs.initCharge();
+                ++tick;
+            } while (!cs.applyChargingStep(&car) && tick <= 18000);
+            check.near(tick * 0.1, seconds, "predicted and measured release");
+        }
+    }
+
+    void forecast(Checks& check)
+    {
+        FastPorts f;
+        auto& cs = f.station;
+        cs.setSitePowerKW(90);
+        f.enqueue(f.first, 1);
+        f.enqueue(f.second, 4);
+        cs.renewEstimatedWaitingTime();
+        check.near(cs.estimatedWaitingTime(), 80, "first port at 80 s");
+        check.near(cs.chargingTimeForRouting(&f.first), 80, "first service");
+        check.near(cs.chargingTimeForRouting(&f.second), 260, "second after redistribution");
+        f.waiter.prepare(cs, 50, 39);
+        check.near(cs.chargingTimeForRouting(&f.waiter), 80, "candidate service excludes wait");
+        const auto& body = *static_cast<const VehicleEVBodyProperty*>(f.waiter.body());
+        check.near(cs.arrivalServiceSeconds(body, 39 * joulesPerKWh, 40 * joulesPerKWh),
+                   80, "candidate at arrival SOC");
+        auto& gv = AppMates::getGVManager();
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", true);
+        check.near(cs.arrivalServiceSeconds(body, 39 * joulesPerKWh, 40 * joulesPerKWh),
+                   60, "no hidden occupancy in delayed candidate estimate");
+        gv.resetFlag("FLAG_DELAYED_CS_WAIT_INFO", false);
+        check.near(f.first.batteryRemain(), 39 * joulesPerKWh, "forecast keeps battery");
+        check.expect(cs.waitingVehicles().size() == 2, "forecast keeps membership");
+        int first = 0, second = 0;
+        for (int step = 1; step <= 2601 && !second; ++step)
+        {
+            cs.initCharge();
+            if (!first && cs.applyChargingStep(&f.first))
+            {
+                first = step;
+                cs.removeEV(&f.first);
+            }
+            if (cs.applyChargingStep(&f.second)) second = step;
+            check.expect(cs.instantaneousCharge() <= 9000.000001, "no site cap overshoot");
+        }
+        check.expect(first == 800 && second == 2600, "80 s and 260 s at 100 ms");
+    }
+
+    void withinTick(Checks& check)
+    {
+        FastPorts ports;
+        auto& cs = ports.station;
+        cs.setSitePowerKW(90);
+        ports.enqueue(ports.first, 2250 / joulesPerKWh);
+        ports.enqueue(ports.second, 1);
+        cs.renewEstimatedWaitingTime();
+        check.near(cs.chargingTimeForRouting(&ports.first), 0.05, "ends halfway through tick");
+        check.near(cs.estimatedWaitingTime(), 0.1, "handoff waits for tick");
+        cs.initCharge();
+        check.expect(cs.applyChargingStep(&ports.first), "partial final tick");
+        cs.applyChargingStep(&ports.second);
+        check.near(ports.second.lastChargingEnergy().inputJ, 5250, "45 then 60 kW");
+        check.near(cs.instantaneousCharge(), 7500, "no delivery after target");
+    }
+
+    void curveBoundary(Checks& check)
+    {
+        CSNodeFast cs("000019", "1111", nullptr);
+        configure(cs, 2, 60);
+        cs.setSitePowerKW(90);
+        Car a, b, waiter;
+        auto curve = std::make_shared<ev_energy::ChargingCurve>();
+        curve->add(0, 60);
+        curve->add(0.78, 30);
+        a.prepare(cs, 50, 38);
+        a.curve(curve);
+        b.prepare(cs, 50, 36);
+        cs.addEV(&a);
+        cs.addEV(&b);
+        // 80 s at 45 kW, then 120 s at 30 kW. Peer speeds up at 80 s.
+        check.near(cs.chargingTimeForRouting(&a), 200, "acceptance changes at 39 kWh");
+        check.near(cs.chargingTimeForRouting(&b), 260, "peer gets remaining 60 kW");
+        waiter.prepare(cs, 50, 39);
+        cs.addEV(&waiter);
+        cs.renewEstimatedWaitingTime();
+        check.near(cs.estimatedWaitingTime(), 280, "FIFO promotion changes next release");
+        cs.setSitePowerKW(0);
+        cs.renewEstimatedWaitingTime();
+        check.expect(std::isinf(cs.estimatedWaitingTime()), "all ports paused");
+    }
+
     void conversion(Checks& check)
     {
         CSNodeNormal cs("000003", "11", nullptr);
@@ -160,6 +279,10 @@ int main()
     Checks check;
     settlement(check);
     conversion(check);
+    forecast(check);
+    curveBoundary(check);
+    withinTick(check);
+    partialRequests(check);
     using site_power::allocate;
     const std::vector<double> pair{60, 60};
     check.expect(allocate({60}, 90) == std::vector<double>{60}, "single port");

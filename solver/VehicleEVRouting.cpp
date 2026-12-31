@@ -210,8 +210,8 @@ EVRouteForecast::Status EVRouteForecast::advance(
         {
             const double targetJ = stop && _targetJ >= 0
                 ? _targetJ : _body.energyAtSOC(CSNodeBase::chargingTargetSOC());
-            const double seconds = _body.chargingDurationSeconds(
-                budget.remainingJ, targetJ, _station->batteryPowerKW());
+            const double seconds = _station->arrivalServiceSeconds(
+                _body, budget.remainingJ, targetJ);
             // 到着予測時刻に未配信の情報を先読みしない。
             // Query at the decision instant, never at the projected arrival.
             const auto report = _station->waitingInformation(
@@ -350,6 +350,12 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
             if (_checkRouteEnergy(route, first, target, gates, failed, &test, plan.targetJ)
                 != ChargingRouteTrial::Status::Valid)
                 return unavailable;
+            if (std::isfinite(fast->sitePowerKW()))
+            {
+                plan.serviceSeconds = test.visit.serviceSeconds;
+                if (plan.maxSeconds > 0 && plan.serviceSeconds > plan.maxSeconds + 1e-8)
+                    return unavailable;
+            }
             plan.laterJ = std::max(0.0, state.budget.capacityJ * policy.finalSOC - test.terminalEnergyJ);
             plan.laterPaymentYen = plan.laterJ / kWh * policy.laterPricePerKWh;
             const double elapsed = (test.terminalTimeMs - AppMates::getTimeManager().time()) / 1000.;

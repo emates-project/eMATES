@@ -456,3 +456,11 @@ With `CS_SITE_POWER_FILE=site.txt` in `init.txt`, specify one `station ID,total 
 上限を設けると、各刻みの行動前に接続済みの車両を確定し、口の定格、出力指令、車両の受電上限に達するまで電力を均等に配ります。受電上限の変化と給電完了の時点で余剰を再配分します。途中で空いた口に入る次車は次の刻みから給電します。電池側 60 kW の 2 口、施設上限 90 kW なら通常は各 45 kW、片方が 20 kW までなら 20 kW と 60 kW です。
 
 A capped site freezes connections before each action phase. It splits battery-side power equally up to each port rating, command and vehicle acceptance limit, redistributing at changes of acceptance or completion. A newly promoted vehicle starts in the next step. Two 60 kW battery-side ports under a 90 kW site cap each deliver 45 kW. If one vehicle accepts only 20 kW, the allocations become 20 and 60 kW.
+
+予測は接続車と待機列の複製を使い、確定した希望量、残り時間・予算と受電上限の変化を実充電と同じ規則で扱います。現在の出力指令が続くと仮定し、予測時点より後の新規到着は考慮しません。待ちは口の引継ぎまで、給電時間は対象車自身の分です。待ち情報の遅延配信時は未配信の利用状況を使わず、新規候補の給電時間は単独利用で見積もります。
+
+The forecast copies connected and queued requests, honoring confirmed targets, remaining time and budget, and changes in acceptance with the same allocation as delivery. It holds current commands fixed and assumes no further arrivals. Waiting ends at port handoff. Service time counts only the requester's charge. In delayed-information mode, new candidates use single-user service estimates to avoid disclosing unpublished occupancy.
+
+上記の 90 kW の例で残り 1 kWh と 4 kWh、損失・待機車なしなら、1 台目は 80 秒後、2 台目は残り 3 kWh を 60 kW で受け取り開始から 260 秒後に完了します。100 ms 刻みの回帰試験 `site-power` では、それぞれ 800、2,600 刻みで予測と一致します。
+
+At the 90 kW site above, with 1 and 4 kWh outstanding, no losses and no queued EVs, the first EV finishes after 80 s. Its peer receives the remaining 3 kWh at 60 kW and finishes at 260 s. The `site-power` regression checks zero timing error at steps 800 and 2,600 with a 100 ms step.

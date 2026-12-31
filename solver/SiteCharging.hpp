@@ -63,4 +63,43 @@ namespace site_power
         }
         return dt;
     }
+
+    // 注目車の給電秒数。末尾の次車（index == size）の場合は待ち秒数。
+    // Return service seconds for a job, or wait for the next arrival (index == size).
+    // Future arrivals after this queue are unknown and are not simulated.
+    inline double predict(std::vector<Load>& jobs, std::size_t index,
+                          std::size_t ports, double siteKW, double tick)
+    {
+        const double never = std::numeric_limits<double>::infinity();
+        if (ports == 0 || !(siteKW > 0) || !(tick > 0)) return never;
+        std::vector<Load*> active;
+        std::size_t next = 0;
+        double now = 0;
+        while (true)
+        {
+            while (active.size() < ports && next < jobs.size())
+                active.push_back(&jobs[next++]);
+            if (index == jobs.size() && active.size() < ports) return now;
+            if (index < next && jobs[index].finished()) return jobs[index].seconds;
+
+            // 完了した口の引継ぎは次の刻み。残る接続車は直ちに再配分。
+            // Redistribute power immediately. Promote waiters on the next tick.
+            const auto done = [](const Load* slot) { return slot->finished(); };
+            if (std::any_of(active.begin(), active.end(), done))
+            {
+                const double boundary = std::ceil(now / tick - 1e-9) * tick;
+                while (now < boundary)
+                {
+                    const double dt = advance(active, siteKW, boundary - now);
+                    if (!(dt > 0)) return never;
+                    now += dt;
+                }
+                active.erase(std::remove_if(active.begin(), active.end(), done), active.end());
+                continue;
+            }
+            const double dt = advance(active, siteKW, never);
+            if (!std::isfinite(dt) || !(dt > 0)) return never;
+            now += dt;
+        }
+    }
 }
