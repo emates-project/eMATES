@@ -334,6 +334,7 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 | `YELLOW_REACTION_TIME` | Numeric | `1.0` | 黄信号の停止判断と矢印終了予見に使う反応時間 [s]（0以上） | Reaction time for yellow decisions and arrow expiry [s], nonnegative |
 | `YELLOW_NORMAL_DECELERATION` | Numeric | `3.0` | 黄信号と矢印終了予見に使う通常制動の大きさ [m/s²]（正） | Normal braking magnitude for yellow and arrow expiry [m/s²], positive |
 | `THRESHOLD_VEHICLE_LANESHIFT` | Numeric | `50` | 従来方式で車線変更可能とみなす距離の閾値 [m] | Distance threshold for the legacy lookahead [m] |
+| `FLAG_PREFER_DIRECT_TURN_LANES` | Flag | `false` | 分岐で次の進路まで横移動不要な入口を優先 | Favor a branch serving the next movement without a lane change |
 | `FLAG_DYNAMIC_LANE_LOOKAHEAD` | Flag | `false` | 必要な横移動と利用可能な距離を下流から評価 | Plan upstream using the required moves and available distance downstream |
 | `LANE_LOOKAHEAD_GAP_SECONDS` | Numeric | `2` | 横移動1回の車間待ち見込み [s]、0以上 | Expected wait for a gap per move [s], nonnegative |
 | `FLAG_TRACE_LANE_LOOKAHEAD` | Flag | `false` | 下流の判定と車線変更位置を標準出力へ記録 | Trace downstream decisions and lane changes to stdout |
@@ -373,6 +374,8 @@ Regular vehicles and EVs reconsider their local path on a section every 5 s afte
 
 どちらの方式でも、安全な車間を確認した時点で両車線の残距離を再検査します。最初のステップから移動方向に応じた横速度を使い、横移動が完了する前にいずれかの車線で単路の終端に達する可能性があれば開始を見送ります（`lane_shift` の `defer`）。縦移動の見積もりには初回の決定加速度と以降の最大加速度を使います。
 
+`FLAG_PREFER_DIRECT_TURN_LANES=true` にすると、従来方式の通常車・EVは、現在車線から複数の入口を選べる分岐で、次の交差点とその先の交差点を横移動なしで通れる入口を優先します。現車線からその入口に届かない場合は従来の候補を保ちます。車線変更の安全判定や進入規制は変わりません。既定は無効です。動的方式ではこの設定を使いません。
+
 従来の50 m判定は既定モードで使います。動的方式では目的地・充電先、入口が1車線の区間、規制、経路の循環などで先読みを打ち切ります。単路ごとに逆探索の取り出しは最大512回です。予算超過や適切な入口がない場合は直近の合法な進路を優先します。車間待ちは校正用の仮定です。実行時の車間条件は変わりません。
 
 `FLAG_TRACE_LANE_LOOKAHEAD=true` で動的方式の `lane_lookahead` に下流の単路・深さ・必要回数・距離・判定理由を記録します。距離は最も余裕が小さい入口での見積もりです。両方式の `lane_shift` には開始・完了・中断、車線、単路上の位置 [m] と時刻 [ms] を記録します。退出時または計算終了時には、[車線変更の要求と区間の再通過](../../solver/route-observations.md)を `lane_opportunity` と `lane_traversal` に出力します。出力が多いため短い比較に使ってください。
@@ -386,6 +389,8 @@ In both default and dynamic modes, a vehicle can retry local routing before the 
 Both planners limit the approach speed when the selected entry requires one immediate shift to reach the intended turn and continuing straight would enter a prohibited section or an unintended terminal. On a short section with a legal detour, the same speed planning applies to a single required shift if the lanes are adjacent at entry and neither splits along the way. For consecutive shifts across lanes available at entry, reserve space for all shifts even if a straight exit is legal. This speed plan excludes lanes that open farther downstream. Recovery through a legal exit keeps the destination. If recovery fails, `mandatory_turn_unreachable` indicates that the vehicle ended its trip unsuccessfully. Strict mode or an actual entry restriction stops the simulation.
 
 Once a gap is safe, both planners recheck the remaining distance on both lanes. It uses the signed lateral speed from the first step and defers the move (`lane_shift` event `defer`) if either lane could reach the section boundary before lateral completion. The forward estimate uses the decided acceleration for the first step and maximum acceleration thereafter.
+
+With `FLAG_PREFER_DIRECT_TURN_LANES=true`, regular vehicles and EVs using the legacy planner favor a branch that serves the upcoming junction and the following movement without a lane change. The preference applies only when the current lane offers several entries and can directly reach such a branch. Otherwise the existing choices remain available. Gap checks and entry restrictions still apply. The option defaults to off. Dynamic lookahead ignores this flag.
 
 The default legacy planner keeps its 50 m threshold. Dynamic lookahead stops at destinations, charging stops, single entries, restrictions and repeated sections. If the reverse search exceeds 512 queue pops per section or no suitable entry exists, the immediate legal movement takes precedence. The gap wait is a planning assumption, separate from gap acceptance.
 

@@ -380,6 +380,10 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewNumeric("YELLOW_REACTION_TIME", 1.0);       // s
     gv.setNewNumeric("YELLOW_NORMAL_DECELERATION", 3.0); // m/s², magnitude
 
+    // 従来方式の分岐で次の進路まで横移動のいらない入口を優先
+    // In legacy mode, prefer a branch serving the next movement directly.
+    gv.setNewFlag("FLAG_PREFER_DIRECT_TURN_LANES", false);
+
     // 自動車が車線変更可能かどうか判断する閾値 [m]
     // Vehicles threshold for judging whether to shift lanes [m]
     gv.setNewNumeric("THRESHOLD_VEHICLE_LANESHIFT", 50);

@@ -39,11 +39,14 @@ class LaneHorizon(unittest.TestCase):
     def run_case(self, span=59, *, dynamic=True, speed=60, width=2, first_turn=1,
                  branch=False, family="2-1", goal=4, seed=1, demand=(1000,),
                  red=False, gap=None, intermediate=False, invalid=False, approach_fork=False,
-                 approach_y=0):
+                 approach_y=0, prefer_direct=False, extra_connectors=()):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prepare(root, "right", span, family, 50, goal, False)
             dedicated(root, width, first_turn, branch)
+            if extra_connectors:
+                with (root / "intersection/000001.txt").open("a") as f:
+                    f.writelines(f"{src},{dst}\n" for src, dst in extra_connectors)
             if approach_y:
                 positions = root / "mapPosition.txt"
                 positions.write_text(positions.read_text().replace("0,-400,0,0", f"0,-400,{approach_y},0"))
@@ -66,6 +69,8 @@ class LaneHorizon(unittest.TestCase):
                     f.write(f"SPEED_LIMIT_INTERSECTION={speed}\n")
                 if dynamic:
                     f.write("FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n")
+                if prefer_direct:
+                    f.write("FLAG_PREFER_DIRECT_TURN_LANES=true\n")
                 if gap is not None:
                     f.write(f"LANE_LOOKAHEAD_GAP_SECONDS={gap}\n")
             (root / "fixedGenerateTable.txt").write_text(
@@ -296,8 +301,10 @@ class LaneHorizon(unittest.TestCase):
         # Each lane at A can feed either lane of A-B. At B the left lane
         # goes only straight to 3 and the right lane turns only to 4. Two
         # side-by-side vehicles cannot safely swap lanes once they leave A.
-        for (family, seed), span in itertools.product((("2-1", 11), ("8-1", 1)), (59, 200)):
-            with self.subTest(family=family, span=span), tempfile.TemporaryDirectory() as tmp:
+        for (family, seed), span, dynamic in itertools.product(
+                (("2-1", 11), ("8-1", 1)), (59, 200), (False, True)):
+            case = dict(family=family, span=span, dynamic=dynamic)
+            with self.subTest(**case), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 prepare(root, "right", span, family, 50, 4, False)
                 dedicated(root, 2, 1, False)
@@ -307,7 +314,9 @@ class LaneHorizon(unittest.TestCase):
                     f"1000,0,3,{family},0\n1000,0,4,{family},0\n")
                 with (root / "init.txt").open("a") as f:
                     f.write("SPEED_LIMIT_SECTION=60\nFLAG_TRACE_LANE_LOOKAHEAD=true\n"
-                            "FLAG_DYNAMIC_LANE_LOOKAHEAD=true\n")
+                            f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n")
+                    if not dynamic:
+                        f.write("FLAG_PREFER_DIRECT_TURN_LANES=true\n")
                 (root / "trafficCounter.txt").write_text("1,0,1,-5,10000\n2,1,2,5,10000\n")
                 args = [EXE, "-d", tmp + "/", "-r", str(seed), "-t", "175000", "-s", "-L",
                         "--output-monitor-d", "--no-output-monitor-s", "--no-generate-random-vehicle",
@@ -345,10 +354,26 @@ class LaneHorizon(unittest.TestCase):
     def test_no_direct_entry_from_current_lane(self):
         # A preserves lane order. The only legal connector from the
         # current lane must remain usable, followed by a change on A-B.
+        for family, dynamic in itertools.product(("2-1", "8-1"), (False, True)):
+            with self.subTest(family=family, dynamic=dynamic):
+                _, shifts, _ = self.run_case(
+                    200, family=family, seed=1, goal=4, dynamic=dynamic, prefer_direct=not dynamic)
+                self.check_shift(shifts, DOWNSTREAM)
+
+    def test_indirect_branches_keep_legacy_choice(self):
+        # Both left-hand lanes offer two entries, neither directly serving
+        # the turn. The third entry is reachable only from the right lane.
         for family in ("2-1", "8-1"):
             with self.subTest(family=family):
-                _, shifts, _ = self.run_case(200, family=family, seed=1, goal=4)
-                self.check_shift(shifts, DOWNSTREAM)
+                case = dict(family=family, dynamic=False, span=300, width=3,
+                            first_turn=2, extra_connectors=((0, 104), (1, 105)))
+                baseline = self.run_case(**case)
+                result = self.run_case(**case, prefer_direct=True)
+                self.assertEqual(result, baseline)
+                _, shifts, counters = result
+                self.assertIn(counters[0][0][1], ("00050100", "00040101"))
+                self.assertTrue(shifts)
+                self.assertEqual({s["section"] for s in shifts}, {DOWNSTREAM})
 
     def test_fork_inside_approach(self):
         # The approach starts with a single lane. Its two continuations

@@ -10,6 +10,10 @@ Run from the repository root. Build the C++ unit tests explicitly. The simulatio
 
 The two tests above check lane-change counts for exact, fallback and absent routes. The simulations cover both turn directions, clear lengths of 11.5, 21.5 and 49.5 m, regular vehicles and EVs, and seeds 1, 2, 131 and 132. They check the actual exit separately from warnings about entering a junction mid-change. Route preference does not override gap acceptance.
 
+ビルド先で `ctest -R '^lane-turn-benchmark$' --output-on-failure` を実行する。赤信号中に75台を発生させ、途中の交差点で車線順を保つ場合と両側の車線を選べる場合（`fanout`）を比べる。通常車・EV、2シードで、分岐での直接接続優先（`direct`）を切り替える。計16条件の車線変更開始数、進路逸脱数、再通過車数、平均旅行時間 [s] は `solver/lane-turn-benchmark.json` に出力する。旅行時間は合否判定に使わない。
+
+Run `ctest -R '^lane-turn-benchmark$' --output-on-failure` in the build directory. Generate 75 vehicles during red and compare lane-preserving connectors with a junction offering either outgoing lane (`fanout`). Two vehicle families and two seeds exercise the preference for direct connectors (`direct`) both on and off. The 16 records in `solver/lane-turn-benchmark.json` include lane-change starts by section, missed movements, vehicles repeating a section and mean travel time [s]. Travel time is descriptive only.
+
 ### 出力先の検証 / Output streams
 
 ビルド先で `ctest -L output --output-on-failure` を実行する。`routing-link-output` は初期リンクとランク1の集約リンクについて、指定先と標準出力を個別に検査する。`routing-link-diagnostic` は交差点未設定時の終了値と標準エラーを子プロセスで検査する。`settings-signal-output` は設定一覧と信号の各周期が指定先に届くことを確認する。

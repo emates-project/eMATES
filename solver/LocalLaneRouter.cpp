@@ -68,15 +68,11 @@ double clearLength(const Lane* lane, double creep)
     return lane->length();
 }
 
-// 現在車線から横移動なしで届く場合に限り、下流での横移動を省く。
-// Only favor a direct entry if it needs no extra lane change upstream.
-bool canEnterDirectly(const Vehicle& vehicle, const vector<const Lane*>& entries)
+// 実際の接続だけをたどる。横移動や乱数消費はない。
+// Test connector reachability without lateral movement or random draws.
+bool feeds(const Lane* current, const Section* approach, const Intersection* junction,
+           const vector<const Lane*>& entries)
 {
-    const auto* current = vehicle.location()->lane();
-    const auto* approach = vehicle.location()->section();
-    // 単路内に分岐があっても、その先の交差点を参照する。
-    // Internal splits may precede the junction on this approach.
-    const auto* junction = approach->intersection(approach->isUp(current));
     vector<const Lane*> pending(entries);
     unordered_set<const Lane*> seen;
     size_t remaining = 512;
@@ -95,6 +91,16 @@ bool canEnterDirectly(const Vehicle& vehicle, const vector<const Lane*>& entries
         }
     }
     return false;
+}
+
+// 単路内に分岐があっても、その先の交差点を参照する。
+// Internal splits may precede the junction on this approach.
+bool canEnterDirectly(const Vehicle& vehicle, const vector<const Lane*>& entries)
+{
+    const auto* current = vehicle.location()->lane();
+    const auto* approach = vehicle.location()->section();
+    const auto* junction = approach->intersection(approach->isUp(current));
+    return feeds(current, approach, junction, entries);
 }
 
 // 接続はコスト0、横移動は1として、次の交差点を通れる車線から逆探索する。
@@ -262,6 +268,42 @@ bool unsafeExit(const Vehicle& vehicle, const Intersection* from,
     return vehicle.isUnintendedTerminal(next) || !via->hasValidPath(from, next)
         || road->entryRestriction(from, via, *vehicle.body()->type());
 }
+
+// 分岐先に横移動が必要な入口と不要な入口の両方があるときだけ絞り込む。
+// Narrow the choice only if the current lane feeds both a direct entry
+// and an entry requiring a downstream lane change.
+vector<const Lane*> directTurnEntries(
+    const Vehicle& vehicle, const Section* approach, const Intersection* front,
+    const Section* entrySection, const Intersection* via)
+{
+    const auto* from = approach->anotherIntersection(front);
+    const auto* route = vehicle.globalRoute();
+    if (vehicle.endsRoadLegAt(via) || route->next(from, front) != via)
+        return {};
+    const auto* turn = route->next(front, via);
+    const auto* outgoing = turn ? via->nextSection(turn) : nullptr;
+    if (!outgoing || outgoing == entrySection || outgoing == approach || turn == from)
+        return {};
+    const auto* station = dynamic_cast<const CSNodeFast*>(via);
+    if ((station && !station->allowsPassage())
+        || unsafeExit(vehicle, from, front, entrySection)
+        || unsafeExit(vehicle, front, via, outgoing))
+        return {};
+
+    const auto* current = vehicle.location()->lane();
+    const auto turnLanes = outgoing->lanesFrom(via);
+    vector<const Lane*> direct;
+    bool indirect = false;
+    for (const auto* lane : entrySection->lanesFrom(front))
+    {
+        if (feeds(lane, entrySection, via, turnLanes)) direct.push_back(lane);
+        else if (feeds(current, approach, front, {lane})) indirect = true;
+    }
+    if (indirect && !direct.empty() && canEnterDirectly(vehicle, direct))
+        return direct;
+    return {};
+}
+
 } // namespace
 
 //==============================================================================
@@ -825,6 +867,23 @@ bool LocalLaneRouter::_decideGoalLanes(
                 *_vehicle, farWays[i], junctions[i], entries[i], result_goalLanes, depth);
         }
         return !result_goalLanes.empty();
+    }
+
+    if (nextSection->numIn(nextSection->intersection(0) == prevIntersection ? 0 : 1) > 1
+        && _vehicle->location()->lane()->nextLanes().size() > 1
+        && AppMates::getGVManager().getFlag("FLAG_PREFER_DIRECT_TURN_LANES")
+#ifdef INCLUDE_TRAMS
+        && !dynamic_cast<const VehicleTram*>(_vehicle)
+#endif
+    )
+    {
+        auto lanes = directTurnEntries(
+            *_vehicle, section, frontIntersection, nextSection, nextIntersection);
+        if (!lanes.empty())
+        {
+            result_goalLanes.swap(lanes);
+            return true;
+        }
     }
 
     // 車線変更可能な単路部に到達するまで探索する
