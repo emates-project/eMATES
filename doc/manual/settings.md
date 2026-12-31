@@ -112,6 +112,7 @@ Supply `csList.txt` when using `--gen-ev`. It may be empty if there are no stati
 | `EV_AUXILIARY_FILE` | String | `D/evAuxiliary.txt` | 車種別の補機電力設定。任意 | Optional auxiliary loads by vehicle type |
 | `EV_EXTERNAL_CS_FILE` | String | `D/evExternalCS.txt` | 域外旅程の設定 | External trip profiles |
 | `EV_BATTERY_FILE` | String | `D/evBattery.txt` | 車種別の電池設定。任意 | Optional battery settings by vehicle type |
+| `CS_SITE_POWER_FILE` | String | `""` | 施設合計の電力上限。空なら制限なし。相対パスは作業ディレクトリ基準 | Site power limits. Empty disables the cap. Relative paths start in the working directory |
 | `EV_CHARGING_CURVE_FILE` | String | `D/chargingCurve.txt` | 車種・SoC別の受電上限。任意 | Optional battery-side charging limits by EV type and SoC |
 | `EV_DRIVETRAIN_FILE` | String | `D/evDrivetrain.txt` | 車種別の駆動・回生設定。任意 | Optional propulsion and regeneration settings by vehicle type |
 

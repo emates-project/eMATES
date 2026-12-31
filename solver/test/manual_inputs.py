@@ -26,6 +26,10 @@ def input_defaults(root):
         settings = {"CS_SELECTION_RULE", "EV_EXTERNAL_CS_PURPOSE", "CS_DEFER_POINTS"}
         if key in settings or key.startswith(("RESULT_", "LOG_", "CS_SEARCH_STRATEGY_")):
             continue
+        # An empty path disables an optional file. Keep the literal visible in the table.
+        if expression == '""':
+            defaults[key] = expression
+            continue
         if expression in paths:
             defaults[key] = paths[expression]
             continue
