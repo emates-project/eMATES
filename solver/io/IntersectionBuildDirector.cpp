@@ -174,9 +174,10 @@ bool IntersectionBuildDirector::_generateCSList()
             token.erase(token.find_last_not_of(whitespace) + 1);
         }
         const string& id = tokens.front();
-        if (tokens.size() != 3 && tokens.size() != 4 && tokens.size() != 6 && tokens.size() != 8)
+        if (tokens.size() != 3 && tokens.size() != 4 && tokens.size() != 6
+            && tokens.size() != 8 && tokens.size() != 9)
         {
-            invalidCS(lineNumber, id, "expected id,capacity,kW[,policy[,metres,seconds[,basis,efficiency]]]");
+            invalidCS(lineNumber, id, "expected id,capacity,kW[,policy[,metres,seconds[,basis,efficiency[,waiting_spaces]]]]");
         }
         if (!RoadMapBuilder::validIntersectionId(id))
         {
@@ -218,7 +219,7 @@ bool IntersectionBuildDirector::_generateCSList()
         {
             invalidCS(lineNumber, id, "expected finite nonnegative capacity, kW, metres and seconds");
         }
-        if (tokens.size() == 8)
+        if (tokens.size() >= 8)
         {
             if (tokens[6] == "AC") record.powerBasis = CSNodeBase::PowerBasis::AC;
             else if (tokens[6] != "BATTERY")
@@ -236,6 +237,20 @@ bool IntersectionBuildDirector::_generateCSList()
             if (!CSNodeBase::validEfficiency(record.efficiency))
             {
                 invalidCS(lineNumber, id, "expected charging efficiency in (0, 1]");
+            }
+        }
+        if (tokens.size() == 9)
+        {
+            try
+            {
+                size_t end;
+                record.waitingSpaces = stoi(tokens[8], &end);
+                if (end != tokens[8].size() || record.waitingSpaces < 0)
+                    invalidCS(lineNumber, id, "expected a nonnegative integer waiting space count");
+            }
+            catch (const logic_error&)
+            {
+                invalidCS(lineNumber, id, "expected a nonnegative integer waiting space count");
             }
         }
         if (record.policy == PassagePolicy::Forbid
@@ -256,7 +271,8 @@ bool IntersectionBuildDirector::_generateCSList()
             {
                 reason += ", conflicting passage policies";
             }
-            if (record.powerBasis != first.powerBasis || record.efficiency != first.efficiency)
+            if (record.powerBasis != first.powerBasis || record.efficiency != first.efficiency
+                || record.capacity != first.capacity || record.waitingSpaces != first.waitingSpaces)
             {
                 reason += ", conflicting charging settings";
             }
@@ -400,6 +416,7 @@ bool IntersectionBuildDirector::_generateIntersections(SourceLines& lines)
                 invalidCS(record.lineNumber, fmtId, "normal stations require AUTO and zero passage costs");
             }
             cs->setCapacity(record.capacity);
+            if (record.waitingSpaces >= 0) cs->setWaitingSpaces(record.waitingSpaces);
             cs->setRatingPower(record.ratingPower);
             cs->setChargingConversion(record.powerBasis, record.efficiency);
             cs->setPassagePolicy(record.policy, record.passageMetres,

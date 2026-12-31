@@ -9,6 +9,7 @@
 #include "CSWaitInformation.hpp"
 #include "ODNode.hpp"
 #include <cstddef>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -113,15 +114,32 @@ public:
     bool availableForCharging() const { return capacity() > 0 && batteryPowerKW() > 0; }
     static constexpr double chargingTargetSOC() { return 0.8; }
 
-    // 収容台数を設定する
+    // 同時充電口数を設定する / Configure simultaneous charging ports.
     virtual void setCapacity(int capacity) = 0;
     // kW性能（定格）を設定する
     virtual void setRatingPower(double ratingPower) = 0;
     // kW性能（制御値）を設定する
     virtual void setOutPower(double outPower) = 0;
 
-    // 収容台数を取得する
+    // 同時充電口数。待機枠は充電口にならない。
+    // Number of ports. Waiting spaces never provide charging service.
     int capacity() const;
+
+    // 設定は初期化時のみ。未指定時は既存の無制限待ちを維持する。
+    // Set once at startup. Omission preserves the unlimited waiting queue.
+    bool setWaitingSpaces(int spaces)
+    {
+        if (spaces < 0) return false;
+        _waitingSpaces = spaces;
+        return true;
+    }
+    bool hasAdmissionLimit() const { return _waitingSpaces >= 0; }
+    std::size_t admissionLimit() const
+    {
+        return hasAdmissionLimit()
+            ? static_cast<std::size_t>(_capacity) + _waitingSpaces
+            : std::numeric_limits<std::size_t>::max();
+    }
 
     // 設定した基準点での制御値 [kW]。既定は電池側。
     // Effective limit [kW] on the configured side, battery by default.
@@ -180,8 +198,8 @@ protected:
     double _passageMetres {0};
     double _passageSeconds {0};
 
-    // CSの収容台数
-    int _capacity {0};
+    int _capacity {0};      // 充電口数 / ports
+    int _waitingSpaces {-1}; // 追加待機枠 / extra spaces, -1 when unspecified
 
     // 捌け台数
     int _servedEV;

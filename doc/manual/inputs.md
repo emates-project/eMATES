@@ -229,7 +229,7 @@ On loading each table, the solver checks that origins have an outgoing lane and 
 | `EV_BATTERY_FILE` | `evBattery.txt` | [利用可能容量 / Usable capacity](../ev-battery.md) · `type,usable_kWh` |
 | `EV_AUXILIARY_FILE` | `evAuxiliary.txt` | [補機電力 / Auxiliary load](../ev-auxiliary.md) · `key,total_W` または / or `key,base_W,hvac_W` |
 | `EV_DRIVETRAIN_FILE` | `evDrivetrain.txt` | [駆動・回生 / Drivetrain](../ev-drivetrain.md) · `type,quantity,speed_kmh,absWheel_kW,SoC,value,source` |
-| `CS_LIST_FILE` | `csList.txt` | **条件付き / Conditional** · [充電施設 / Charging stations](../ev-charging.md) · `node,ports,kW[,policy[,metres,seconds[,basis,efficiency]]]` |
+| `CS_LIST_FILE` | `csList.txt` | **条件付き / Conditional** · [充電施設 / Charging stations](../ev-charging.md) · `node,ports,kW[,policy[,metres,seconds[,basis,efficiency[,waiting_spaces]]]]` |
 | `EV_EXTERNAL_CS_FILE` | `evExternalCS.txt` | `FLAG_USE_EV_EXTERNAL_CS=true` で使用。流出先・進入元・目的・時間帯別の継続案 / Continuations by exit, approach, purpose and time when enabled. [書式 / Format](charging-routing.md) |
 
 ### 車種の定義 / Defining types
@@ -267,12 +267,14 @@ For example, `vehicleFamily.txt:3: vehicleType=8-1 columns=10 expected=16 or 17`
 
 ### 充電施設 / Stations
 
-`FLAG_GEN_CS` が有効なら一覧が必要です。`--gen-ev` は `FLAG_GEN_EV` と `FLAG_GEN_CS` の両方を有効にします。施設がない場合は空ファイルにできます。各行は3・4・6・8列のいずれかで、同時充電台数は非負整数、定格は1台あたりの非負の kW です。端点は普通CS、他の交差点は急速CSです。
+`FLAG_GEN_CS` が有効なら一覧が必要です。`--gen-ev` は `FLAG_GEN_EV` と `FLAG_GEN_CS` の両方を有効にします。施設がない場合は空ファイルにできます。各行は3・4・6・8・9列のいずれかで、同時充電台数は非負整数、定格は1台あたりの非負の kW です。端点は普通CS、他の交差点は急速CSです。
 
-With `FLAG_GEN_CS` enabled the list must exist. The `--gen-ev` option enables both `FLAG_GEN_EV` and `FLAG_GEN_CS`. Use an empty file for no stations. Supply 3, 4, 6 or 8 fields per row with a nonnegative integer port count and a nonnegative rating in kW per vehicle. Endpoints are normal stations and other junctions are fast stations.
+With `FLAG_GEN_CS` enabled the list must exist. The `--gen-ev` option enables both `FLAG_GEN_EV` and `FLAG_GEN_CS`. Use an empty file for no stations. Supply 3, 4, 6, 8 or 9 fields per row with a nonnegative integer port count and a nonnegative rating in kW per vehicle. Endpoints are normal stations and other junctions are fast stations.
 
 - 既定の `AUTO` は隣接点に端点がある行き止まり型の施設で通過を禁止します。`ALLOW` は通過を許可し、`FORBID` は禁止します。充電せずに通過するときだけ、非負の追加距離 m・時間 s（既定は各0）を評価します。通過禁止なら両方0、普通CSでは `AUTO,0,0` とします。
 - The default `AUTO` forbids passage when a neighboring node is an endpoint. `ALLOW` permits passage and `FORBID` prohibits it. Nonnegative extra metres and seconds (both default zero) apply only to through traffic without charging. Prohibited passage requires zero costs. Normal stations require `AUTO,0,0`.
+- 普通・急速CSとも、9列目は充電口とは別の構内待機枠（非負整数）です。`19,2,60,AUTO,0,0,BATTERY,1,3` は2口・待機3台・計5台、末尾が0なら計2台。省略時は待機枠無制限。口数0の休止施設は待機枠を追加しても再開しません。
+- For both station types, field 9 counts additional on-site waiting spaces as a nonnegative integer. `19,2,60,AUTO,0,0,BATTERY,1,3` allows two connected and three waiting EVs. A final 0 allows only the two connected EVs. Omit field 9 for unlimited waiting. Extra spaces do not reopen a zero-port station.
 - 7・8列目の既定は `BATTERY,1` です。効率 η は 0 < η ≤ 1 です。`AC` のときは定格に η を掛けて電池側電力に換算します。 / Columns 7–8 default to `BATTERY,1`. Use 0 < η ≤ 1. For `AC`, multiply by η to obtain battery power.
 
 ## 経路選択とキャッシュ / Routing and cache

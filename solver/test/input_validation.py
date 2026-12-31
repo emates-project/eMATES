@@ -283,6 +283,16 @@ class BatchInputTest(unittest.TestCase):
                 self.assertIn(f"{key}={value}", log)
                 self.assertNotIn("read network", log)
 
+    def test_station_waiting_spaces(self):
+        for extra in ("0", "3"):
+            self.simulate(ev=True, csList=f"3,2,60,AUTO,0,0,BATTERY,1,{extra}")
+        for extra in ("-1", "1.5", "3x", "2147483648", "nan", ""):
+            with self.subTest(spaces=extra):
+                log = self.simulate(ev=True, code=1, progress=0,
+                                    csList=f"# site\n3,2,60,AUTO,0,0,BATTERY,1,{extra}")
+                self.assertIn("csList.txt line 2 CS[3]", log)
+                self.assertIn("waiting space count", log)
+
     def test_station_forecast_slots(self):
         key = "EV_COMM_PREDICTION_TIME_SLOT"
         # A normal destination and a two-way fast station, both with two ports.

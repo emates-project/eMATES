@@ -150,6 +150,7 @@ protected:
     struct CSListVal
     {
         int capacity;
+        int waitingSpaces {-1};
         double ratingPower;
         CSNodeBase::PassagePolicy policy {CSNodeBase::PassagePolicy::Auto};
         double passageMetres {0};

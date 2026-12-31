@@ -44,6 +44,20 @@ namespace
     }
 
     template <class Station>
+    void limits(Checks& check, Station& station)
+    {
+        configure(station, 2, 5);
+        check.expect(!station.hasAdmissionLimit() && station.capacity() == 2,
+                     "waiting spaces omitted");
+        check.expect(!station.setWaitingSpaces(-1) && !station.hasAdmissionLimit(),
+                     "reject negative spaces");
+        check.expect(station.setWaitingSpaces(0) && station.hasAdmissionLimit()
+                     && station.admissionLimit() == 2, "ports only");
+        check.expect(station.setWaitingSpaces(3) && station.capacity() == 2
+                     && station.admissionLimit() == 5, "two ports and three waiting spaces");
+    }
+
+    template <class Station>
     void handoff(Checks& check, Station& station)
     {
         configure(station, 1, 5);
@@ -194,6 +208,10 @@ int main()
     AppMates app(3600000);
     charging_test::initialize(app);
     charging_test::Checks check;
+    CSNodeNormal normalLimit("000003", "11", nullptr);
+    CSNodeFast fastLimit("000019", "1111", nullptr);
+    limits(check, normalLimit);
+    limits(check, fastLimit);
     CSNodeNormal normal("000003", "11", nullptr);
     CSNodeFast fast("000019", "1111", nullptr);
     handoff(check, normal);

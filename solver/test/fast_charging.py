@@ -68,6 +68,11 @@ class FastChargingTest(unittest.TestCase):
                 self.assertAlmostEqual(float(charge[1]), weight * 1800, delta=weight * 10)
                 self.assertRegex(log, rf"selected CS Veh: \d+ CS: {target}\b")
 
+    def test_waiting_spaces_do_not_add_ports(self):
+        for extra in ("0", "3"):
+            log = first_choice(1, settings=f",AUTO,0,0,BATTERY,1,{extra}")
+            self.assertIn("selected CS Veh: 000000 CS: 000019", log)
+
     def test_power_reference(self):
         # 60 kW AC at 90% efficiency and 54 kW battery-side both supply
         # the same 30 kWh in 2,000 s, plus the small approach energy.
