@@ -507,25 +507,11 @@ public class MainWindow extends JFrame implements WindowListener, ActionListener
 	}
 
 	protected void fileOpen (String setupFile, boolean noSetupFile) {
-	    // If file reading fail and not to be canceled, clears all data.
 	    FileAccess fileAccess = new FileAccess();
 	    fileAccess.init(this, setupFile);
 
 	    RefObject<Boolean> cancel = new RefObject<Boolean>(false);
-	    if (!fileAccess.read(cancel, noSetupFile))
-	    {
-	        if (!cancel.value)
-	        {
-	            MapEdit.app.getMap().deleteAll();
-	            MapEdit.app.setDefault();
-	            MapEdit.app.getMapFrame().repaintAll(false, true);
-	            setTitle();
-	            OperationManager.getInstance().clear();
-	        }
-	    }
-
-	    // If file reading successes, repaint UI.
-	    else
+	    if (fileAccess.read(cancel, noSetupFile))
 	    {
 	        if (_editMode != EditMode.large && MapEdit.app.getMap().getIntsecNum() >= 1000) {
 	            MapEdit.app.getMapFrame().setVisible(false);
@@ -564,7 +550,6 @@ public class MainWindow extends JFrame implements WindowListener, ActionListener
 	        MapEdit.app.setSetupFile(setupFile);
 	        MapEdit.app.getMapFrame().repaintAll(true, true);
 	        setTitle();
-	        OperationManager.getInstance().clear();
 	    }
 	}
 

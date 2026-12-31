@@ -63,8 +63,15 @@ if(BUILD_TESTING)
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/viewer-test"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/post/AdvMatesViewer/test/run.cmake")
     set_tests_properties(viewer-timeline PROPERTIES LABELS "viewer" TIMEOUT 120)
+    add_test(NAME mapedit-open
+      COMMAND "${CMAKE_COMMAND}"
+        "-DJAVAC=${Java_JAVAC_EXECUTABLE}" "-DJAVA=${Java_JAVA_EXECUTABLE}"
+        "-DMAPEDIT=${CMAKE_CURRENT_SOURCE_DIR}/pre/mapedit"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/mapedit-test"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/pre/mapedit/test/run.cmake")
+    set_tests_properties(mapedit-open PROPERTIES LABELS "short;mapedit" TIMEOUT 120)
   else()
-    message(STATUS "JDK 11+ not found, skipping headless viewer tests")
+    message(STATUS "JDK 11+ not found, skipping headless viewer and map editor tests")
   endif()
 endif()
 

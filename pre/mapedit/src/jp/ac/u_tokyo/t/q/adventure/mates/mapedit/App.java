@@ -73,6 +73,19 @@ public class App {
 		_backMagni = 1.0;
 	}
 
+	// Replace document settings only. Keep references to the running editor.
+	void applySettings(App settings) {
+		_setupFile = settings._setupFile;
+		setViewMap(settings._viewMapX, settings._viewMapY);
+		setViewMagni(settings._viewMagni);
+		setClearVivew(settings._clearView);
+		setShowId(settings._showId);
+		setBackImage(settings._backImage);
+		setBackFile(settings._backFile);
+		setBackMap(settings._backMapX, settings._backMapY);
+		setBackMagni(settings._backMagni);
+	}
+
 	/**
 	 * Gets core object
 	 * @return

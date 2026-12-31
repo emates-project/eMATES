@@ -12,6 +12,7 @@ import java.io.OutputStreamWriter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.NoSuchElementException;
 import java.util.StringTokenizer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,7 +60,7 @@ public class FileAccess {
 
 		_pParent = pParent;
 		_setupFile = pSetupFile;
-		path = file.getParentFile().getAbsolutePath() + File.separator;
+		path = file.getAbsoluteFile().getParent() + File.separator;
 		_mapPosFile = path + App.APP_MAPPOSFILE;
 		_networkFile = path + App.APP_NETWORKFILE;
 		_errorFile = path + App.APP_ERRORFILE;
@@ -70,29 +71,24 @@ public class FileAccess {
 	}
 	
 	/**
-	 * Reads files (If canceled, the data will not be changed).
-	 * @param pCacncel
+	 * Reads files. Failures retain the current map, settings and edit history.
+	 * @param pCancel
 	 * @param noSetupFile
 	 * @return
 	 */
-	public boolean read(RefObject<Boolean> pCacncel, boolean noSetupFile)
+	public boolean read(RefObject<Boolean> pCancel, boolean noSetupFile)
     {
         StringBuilder       message = new StringBuilder();
-        BufferedReader      reader;
-        String              line;
-        double              doubleValue1, doubleValue2, magniX, magniY;
-        String              stringValue1, stringValue2;
-        boolean             boolValue;
-        RefObject<Boolean>  ok1 = new RefObject<Boolean>(false);
-        RefObject<Boolean>  ok2 = new RefObject<Boolean>(false);
+        double              magniX, magniY;
         int                 maxX, maxY, minX, minY;
-        Map                 pMap = MapEdit.app.getMap();
+        Map                 pMap = new Map();
+        App                 settings = new App();
         MapFrame            pMapFrame = MapEdit.app.getMapFrame();
         RefObject<Iterator<Integer>> imi = new RefObject<Iterator<Integer>>(null);
         Intsec              pIntsec;
 
         // Checks file. cancel.
-        pCacncel.value = true;
+        pCancel.value = true;
         if (!noSetupFile)
         {
             if (!checkFile(_setupFile)) {
@@ -112,114 +108,17 @@ public class FileAccess {
             return errorMessage(message.toString());
         }
 
-        // Clears data. Following operations can not be canceled.
-        MapEdit.app.getMap().deleteAll();
-        MapEdit.app.setDefault();
-        pCacncel.value = false;
-
-        // Reads setup file. Any path is permitted. If the invalid format, correct them.
-        if (!noSetupFile)
-        {
-    		try {
-    			reader = new BufferedReader(new FileReader(new File(_setupFile)));
-    			StringTokenizer tokens = new StringTokenizer(reader.readLine());
-
-	        	String key;
-	        	key = tokens.nextToken();
-	        	stringValue1 = tokens.nextToken();
-	            if (!key.equals(SETUP_KEY_FILETYPE) || !stringValue1.equals(SETUP_VAL_FILETYPE)) {
-	            	reader.close();
-	            	String description = _resourceManager.getString("fileAccess.read.invalidFormat");
-	                message.append(description).append(SEP).append(_setupFile);
-	                return errorMessage(message.toString());
-	            }
-	            
-	            while((line = reader.readLine()) != null)
-	            {
-	                tokens = new StringTokenizer(line);
-	                
-	                key = tokens.nextToken();
-	                if (key.equals(SETUP_KEY_VIEWMAP))
-	                {
-	                    stringValue1 = tokens.nextToken();
-	                    stringValue2 = tokens.nextToken();
-	                    doubleValue1 = getPos(stringValue1, ok1);
-	                    doubleValue2 = getPos(stringValue2, ok2);
-	                    MapEdit.app.setViewMap(doubleValue1, doubleValue2);
-	                }
-	                else if (key.equals(SETUP_KEY_VIEWMAGNI))
-	                {
-	            		doubleValue1 = Double.parseDouble(tokens.nextToken());
-	                    if (doubleValue1 < App.APP_MAGNI_MIN)
-	                        doubleValue1 = App.APP_MAGNI_MIN;
-	                    else if (doubleValue1 > App.APP_MAGNI_MAX)
-	                        doubleValue1 = App.APP_MAGNI_MAX;
-	                    MapEdit.app.setViewMagni(doubleValue1);
-	                }
-	                else if (key.equals(SETUP_KEY_CLEARVIEW))
-	                {
-	                	boolValue = ToBoolean(tokens.nextToken());
-	                    MapEdit.app.setClearVivew(boolValue);
-	                }
-	                else if (key.equals(SETUP_KEY_SHOWID))
-	                {
-	                	boolValue = ToBoolean(tokens.nextToken());
-	                    MapEdit.app.setShowId(boolValue);
-	                }
-	                else if (key.equals(SETUP_KEY_BACKIMAGE))
-	                {
-	                	boolValue = ToBoolean(tokens.nextToken());
-	                    MapEdit.app.setBackImage(boolValue);
-	                }
-	                else if (key.equals(SETUP_KEY_BACKFILE))
-	                {
-	                	RefObject<String> refStringValue1 = new RefObject<String>("");
-	                    if (!getQuoteString(line.toString(), key.length(), refStringValue1))
-	                        stringValue1 = "";
-	                    else
-	                    	stringValue1 = refStringValue1.value;
-	                    MapEdit.app.setBackFile(stringValue1);
-	                }
-	                else if (key.equals(SETUP_KEY_BACKMAP))
-	                {
-	                    stringValue1 = tokens.nextToken();
-	                    stringValue2 = tokens.nextToken();
-	                    doubleValue1 = getPos(stringValue1, ok1);
-	                    doubleValue2 = getPos(stringValue2, ok2);
-	                    MapEdit.app.setBackMap(doubleValue1, doubleValue2);
-	                }
-	                else if (key.equals(SETUP_KEY_BACKMAGNI))
-	                {
-	            		doubleValue1 = Double.parseDouble(tokens.nextToken());
-	                    if      (doubleValue1 < App.APP_MAGNI_MIN)
-	                        doubleValue1 = App.APP_MAGNI_MIN;
-	                    else if (doubleValue1 > App.APP_MAGNI_MAX)
-	                        doubleValue1 = App.APP_MAGNI_MAX;
-	                    MapEdit.app.setBackMagni(doubleValue1);
-	                }
-	            }
-	            reader.close();
-    		} catch (IOException e) {
-    			String description = _resourceManager.getString("fileAccess.read.cannotBeOpened");
-                message.append(description).append(SEP).append(_setupFile);
-                return errorMessage(message.toString());
-    		}
-        }
-
-        // Reads map position file
-        if (!readMapPos())
+        pCancel.value = false;
+        if (!noSetupFile && !readSetup(settings))
             return false;
 
-        // Reads network file
-        if (!readNetwork())
+        OperationManager history = OperationManager.getInstance();
+        if (!history.withoutRecording(() -> readMapPos(pMap) && readNetwork(pMap)
+                && readIntersection(pMap)))
             return false;
 
-        // Reads intersection files
-        if(!readIntersection())
-        	return false;
-        
         // If there is no setup file, display position will be corrected.
-        if (noSetupFile)
+        if (noSetupFile && pMapFrame != null)
         {
             maxX = maxY = minX = minY = 0;
             pIntsec = pMap.nextIntsec(imi, true);
@@ -242,20 +141,81 @@ public class FileAccess {
             if(Math.ulp(1.0) < magniX && Math.ulp(1.0) < magniY){
 	            if (magniX < magniY)
 	            {
-	                MapEdit.app.setViewMagni(magniX);
-	                MapEdit.app.setViewMap(minX, minY - (pMapFrame.getHeight() / magniX - (maxY - minY)) / 2);
+	                settings.setViewMagni(magniX);
+	                settings.setViewMap(minX, minY - (pMapFrame.getHeight() / magniX - (maxY - minY)) / 2);
 	            }
 	            else
 	            {
-	                MapEdit.app.setViewMagni(magniY);
-	                MapEdit.app.setViewMap(minX - (pMapFrame.getWidth() / magniY - (maxX - minX)) / 2, minY);
+	                settings.setViewMagni(magniY);
+	                settings.setViewMap(minX - (pMapFrame.getWidth() / magniY - (maxX - minX)) / 2, minY);
 	            }
             }
-       }
-       // MapEdit.app.getMap().debugTrace();
-       return true;
+        }
+
+        MapEdit.app.getMap().replaceContents(pMap);
+        MapEdit.app.applySettings(settings);
+        history.clear();
+        return true;
     }
-	
+
+	// Line one is the mandatory header. Ignore blank lines and unknown keys after it.
+	private boolean readSetup(App settings) {
+		int lineNum = 1;
+		try (BufferedReader reader = new BufferedReader(new FileReader(_setupFile))) {
+			String line = reader.readLine();
+			if (line == null)
+				throw new IllegalArgumentException();
+			StringTokenizer header = new StringTokenizer(line);
+			if (!SETUP_KEY_FILETYPE.equals(header.nextToken())
+					|| !SETUP_VAL_FILETYPE.equals(header.nextToken()))
+				throw new IllegalArgumentException();
+
+			while ((line = reader.readLine()) != null) {
+				lineNum++;
+				StringTokenizer tokens = new StringTokenizer(line);
+				if (!tokens.hasMoreTokens())
+					continue;
+
+				switch (tokens.nextToken()) {
+				case SETUP_KEY_VIEWMAP:
+					settings.setViewMap(getPos(tokens.nextToken()), getPos(tokens.nextToken()));
+					break;
+				case SETUP_KEY_VIEWMAGNI:
+					settings.setViewMagni(getMagnification(tokens.nextToken()));
+					break;
+				case SETUP_KEY_CLEARVIEW:
+					settings.setClearVivew(getFlag(tokens.nextToken()));
+					break;
+				case SETUP_KEY_SHOWID:
+					settings.setShowId(getFlag(tokens.nextToken()));
+					break;
+				case SETUP_KEY_BACKIMAGE:
+					settings.setBackImage(getFlag(tokens.nextToken()));
+					break;
+				case SETUP_KEY_BACKFILE:
+					RefObject<String> path = new RefObject<String>("");
+					if (!getQuoteString(line, SETUP_KEY_BACKFILE.length(), path))
+						throw new IllegalArgumentException();
+					settings.setBackFile(path.value);
+					break;
+				case SETUP_KEY_BACKMAP:
+					settings.setBackMap(getPos(tokens.nextToken()), getPos(tokens.nextToken()));
+					break;
+				case SETUP_KEY_BACKMAGNI:
+					settings.setBackMagni(getMagnification(tokens.nextToken()));
+					break;
+				}
+			}
+			return true;
+		} catch (NoSuchElementException | IllegalArgumentException e) {
+			return errorMessage(_resourceManager.getString("fileAccess.read.invalidFormat")
+					+ SEP + _setupFile + SEP + "Line:" + lineNum);
+		} catch (IOException e) {
+			return errorMessage(_resourceManager.getString("fileAccess.read.cannotBeOpened")
+					+ SEP + _setupFile);
+		}
+	}
+
 	/**
 	 * Writes files.
 	 * @return
@@ -387,23 +347,16 @@ public class FileAccess {
 	 * Reads a map position file
 	 * @return
 	 */
-	private boolean readMapPos() {
+	private boolean readMapPos(Map pMap) {
 		StringBuilder message = new StringBuilder();
-		BufferedReader ifs;
 		String lineString;
 		RefObject<String> refLineString = new RefObject<String>("");
 		int lineNum, id, x, y, z;
 		String[] tokens;
 		Intsec pIntsec;
-		RefObject<Boolean> okX = new RefObject<Boolean> (false);
-		RefObject<Boolean> okY = new RefObject<Boolean> (false);
-		RefObject<Boolean> okZ = new RefObject<Boolean> (false);
-		
-		// Reads a file
-		try {
-			ifs = new BufferedReader(new FileReader(new File(_mapPosFile)));
 
-			// Sets intersection coordinate. It can be double-type but we will rounds the value.
+		try (BufferedReader ifs = new BufferedReader(new FileReader(_mapPosFile))) {
+			// Keep the existing truncation of finite fractional coordinates.
 			lineNum = 0;
 			while ((lineString = ifs.readLine()) != null)
 			{
@@ -412,9 +365,8 @@ public class FileAccess {
 				AmuStringOperator.getAdjustString(refLineString);
 				lineString = refLineString.value;
 				if (!lineString.isEmpty()) {
-					tokens = lineString.split(",");
+					tokens = lineString.split(",", -1);
 					if (tokens.length != 3 && tokens.length != 4) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readMapPos.invalidFormat");
 						message.append(description).append(SEP)
 								.append(_mapPosFile).append(SEP).append("Line:")
@@ -423,7 +375,6 @@ public class FileAccess {
 					}
 					id = getIntsecId(tokens[0]);
 					if (id == Map.MAP_NOID) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readMapPos.invalidIntersectionId");
 						message.append(description).append(SEP)
 								.append(_mapPosFile).append(SEP).append("Line:")
@@ -431,43 +382,39 @@ public class FileAccess {
 								.append(tokens[0]);
 						return errorMessage(message.toString());
 					}
-					x = (int) getPos(tokens[1], okX);
-					y = (int) getPos(tokens[2], okY);
-					if (tokens.length == 4) // z coordinate is a option.
-						z = (int) getPos(tokens[3], okZ);
-					else
-						z = (int) getPos("0", okZ);
-					if (!okX.value || !okY.value || !okZ.value) {
-						ifs.close();
+					try {
+						x = (int) getPos(tokens[1]);
+						y = (int) getPos(tokens[2]);
+						z = tokens.length == 4 ? (int) getPos(tokens[3]) : 0;
+					} catch (IllegalArgumentException e) {
 						String description = _resourceManager.getString("fileAccess.readMapPos.invalidCoordinate");
 						message.append(description).append(SEP)
 								.append(_mapPosFile).append(SEP).append("Line:")
 								.append(lineNum);
 						return errorMessage(message.toString());
 					}
-
 					// Sets value. The ID must be unique.
-					if (MapEdit.app.getMap().getIntsec(id) != null) {
-						ifs.close();
+					if (pMap.getIntsec(id) != null) {
 						String description = _resourceManager.getString("fileAccess.readMapPos.duplicatedIntersections");
 						message.append(description).append(SEP)
 								.append(_mapPosFile).append(SEP).append("Line:")
 								.append(lineNum).append(" ID:").append(id);
 						return errorMessage(message.toString());
 					}
-					pIntsec = MapEdit.app.getMap().createIntsec(id);
+					pIntsec = pMap.createIntsec(id);
 					// Q_ASSERT(pIntsec != null);
 					pIntsec.setMapPos(x, y, z);
 				}
 			}
-
-			ifs.close();
 		} catch (IOException e) {
 			String description = _resourceManager.getString("fileAccess.readMapPos.cannotBeOpened");
 			message.append(description).append(SEP).append(_mapPosFile);
 			return errorMessage(message.toString());
 		}
 
+		if (pMap.isNoData())
+			return errorMessage(_resourceManager.getString("fileAccess.readMapPos.invalidFormat")
+					+ SEP + _mapPosFile + SEP + "Line:1");
 		return true;
 	}
 	
@@ -475,10 +422,8 @@ public class FileAccess {
 	 * Reads a network file
 	 * @return
 	 */
-	private boolean readNetwork() {
-		Map pMap = MapEdit.app.getMap();
+	private boolean readNetwork(Map pMap) {
 		StringBuilder message = new StringBuilder();
-		BufferedReader ifs;
 		String lineString, lanes;
 		RefObject<String> refLineString = new RefObject<String>("");
 		int lineNum, token, id, idCon, laneOut, laneIn, intsecType, intsecTypeCon;
@@ -489,10 +434,7 @@ public class FileAccess {
 		RefObject<Boolean> already = new RefObject<Boolean>(false);
 		RefObject<Iterator<Integer>> rmi = new RefObject<Iterator<Integer>>(null);
 		
-		try {
-			// Reads a file
-			ifs = new BufferedReader(new FileReader(new File(_networkFile)));
-
+		try (BufferedReader ifs = new BufferedReader(new FileReader(_networkFile))) {
 			// Sets intersection's connection information. Sets NOLANE to a opposite direction lane and checks error.
 			lineNum = 0;
 			while ((lineString = ifs.readLine()) != null)
@@ -502,9 +444,8 @@ public class FileAccess {
 				AmuStringOperator.getAdjustString(refLineString);
 				lineString = refLineString.value;
 				if (!lineString.isEmpty()) {
-					tokens = lineString.split(",");
+					tokens = lineString.split(",", -1);
 					if (tokens.length < 3) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readNetwork.insufficientData");
 						message.append(description).append(SEP)
 								.append(_networkFile).append(SEP).append("Line:")
@@ -513,7 +454,6 @@ public class FileAccess {
 					}
 					id = getIntsecId(tokens[0]);
 					if (id == Map.MAP_NOID) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readNetwork.invalidIntersectionId");
 						message.append(description).append(SEP)
 								.append(_networkFile).append(SEP).append("Line:")
@@ -523,7 +463,6 @@ public class FileAccess {
 					}
 					pIntsec = pMap.getIntsec(id);
 					if (pIntsec == null) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readNetwork.intersectionIdDoesNotExistInMapPos");
 						message.append(description).append(SEP)
 								.append(_networkFile).append(SEP)
@@ -533,19 +472,16 @@ public class FileAccess {
 					}
 					lanes = tokens[1];
 					if ((tokens.length - NETWORK_HEADER) * 2 != lanes.length()) {
-						ifs.close();
 						String description = _resourceManager.getString("fileAccess.readNetwork.contradictedLanesAndIntersections");
 						message.append(description).append(SEP)
 								.append(_networkFile).append(SEP).append("Line:")
 								.append(lineNum);
 						return errorMessage(message.toString());
 					}
-
 					// Sets connected intersection ID
 					for (token = NETWORK_HEADER; token < tokens.length; token++) {
 						idCon = getIntsecId(tokens[token]);
 						if (idCon == Map.MAP_NOID) {
-							ifs.close();
 							String description = _resourceManager.getString("fileAccess.readNetwork.invalidConnectedIntersectionId");
 							message.append(description).append(SEP)
 									.append(_networkFile).append(SEP).append("Line:")
@@ -554,7 +490,6 @@ public class FileAccess {
 							return errorMessage(message.toString());
 						}
 						if (idCon == id) {
-							ifs.close();
 							String description = _resourceManager.getString("fileAccess.readNetwork.sourceAndDestinationAreSame");
 							message.append(description).append(SEP)
 									.append(_networkFile).append(SEP).append("Line:")
@@ -563,7 +498,6 @@ public class FileAccess {
 						}
 						pIntsecCon = pMap.getIntsec(idCon);
 						if (pIntsecCon == null) {
-							ifs.close();
 							String description = _resourceManager.getString("fileAccess.readNetwork.intersectionDoesNotExistInNewtork");
 							message.append(description).append(SEP)
 									.append(_networkFile).append(SEP).append("Line:")
@@ -588,7 +522,6 @@ public class FileAccess {
 						if (token == NETWORK_HEADER)
 							pIntsec.setFirstIntsecIdCon(idCon); // Overwrites the settings that was set by opposite side (2010.08.10 Asakawa)
 						if (laneOut == NOLANE || laneIn == NOLANE) {
-							ifs.close();
 							String description = _resourceManager.getString("fileAccess.readNetwork.invalidNumberOfLanes");
 							message.append(description).append(SEP)
 									.append(_networkFile).append(SEP).append("Line:")
@@ -600,7 +533,6 @@ public class FileAccess {
 						// Q_ASSERT(intsecType != Road.ROAD_IT_NONE);
 						if (pRoad.getLane(intsecType, Road.ROAD_LT_OUT) != NOLANE
 								|| pRoad.getLane(intsecType, Road.ROAD_LT_IN) != NOLANE) {
-							ifs.close();
 							// Not accepts because it is indistinguishable (though it is distinguishable in MATES solver)
 							String description = _resourceManager.getString("fileAccess.readNetwork.invalidNumberOfLanes");
 							String idLabel = _resourceManager.getString("fileAccess.readNetwork.connectionId");
@@ -615,12 +547,15 @@ public class FileAccess {
 					}
 				}
 			}
-			ifs.close();
-		}catch(IOException e){
+		} catch (IOException e) {
 			String description = _resourceManager.getString("fileAccess.readNetwork.cannotBeOpened");
 			message.append(description).append(SEP).append(_networkFile);
 			return errorMessage(message.toString());
 		}
+
+		if (pMap.getAllRoads().isEmpty())
+			return errorMessage(_resourceManager.getString("fileAccess.readNetwork.insufficientData")
+					+ SEP + _networkFile + SEP + "Line:1");
 
 		// Checks a lane that connected a intersection
 		pRoad = pMap.nextRoad(rmi, true);
@@ -650,7 +585,7 @@ public class FileAccess {
 		return true;
 	}
 	
-	private boolean readIntersection() {
+	private boolean readIntersection(Map pMap) {
 		// Make "intersection" directory
 		File intsecDir = new File(_intsecDirectory);
 		if (!intsecDir.exists()){
@@ -662,7 +597,11 @@ public class FileAccess {
 		String regex = "^\\s*([+-]?\\d+\\.?\\d*|\\d*\\.\\d+)\\s*,\\s*([+-]?\\d+\\.?\\d*|\\d*\\.\\d+)\\s*,\\s*([+-]?\\d+\\.?\\d*|\\d*\\.\\d+)\\s*$";
 		Pattern pattern = Pattern.compile(regex);
 		
-		for (File file : intsecDir.listFiles()) {
+		File[] files = intsecDir.listFiles();
+		if (files == null)
+			return errorMessage(_resourceManager.getString("fileAccess.readIntersection.cannotBeOpened")
+					+ SEP + _intsecDirectory);
+		for (File file : files) {
 			if (file.isDirectory()){
 				continue;
 			}
@@ -673,7 +612,6 @@ public class FileAccess {
 			}
 		
 			// get defined intersection
-			Map pMap = MapEdit.app.getMap();
 			int intsecId = Integer.valueOf(fileName.substring(0, fileName.lastIndexOf('.')));
 			Intsec pIntsec = pMap.getIntsec(intsecId);
 			if(pIntsec==null) {
@@ -773,36 +711,27 @@ public class FileAccess {
 		return id;
 	}
 	
-	/**
-	 * Gets position and checks it. If it has error, sets false to "Ok" and corrects the data.
-	 * @param pPos
-	 * @param pOk
-	 * @return
-	 */
-	private double getPos(final String pPos, RefObject<Boolean> pOk) {
-		double pos = -1.0;
-
-		try {
-			pos = Double.parseDouble(pPos);
-			pOk.value = true;
-		} catch (NumberFormatException e) {
-			pOk.value = false;
-		}
-
-		if (!pOk.value)
-			return 0;
-		else {
-			if (pos < App.APP_POS_MIN) {
-				pOk.value = false;
-				return App.APP_POS_MIN;
-			} else if (pos > App.APP_POS_MAX) {
-				pOk.value = false;
-				return App.APP_POS_MAX;
-			}
-		}
-		return pos;
+	private static double getPos(String value) {
+		double position = Double.parseDouble(value);
+		if (!Double.isFinite(position) || position < App.APP_POS_MIN || position > App.APP_POS_MAX)
+			throw new IllegalArgumentException();
+		return position;
 	}
-	
+
+	private static double getMagnification(String value) {
+		double scale = Double.parseDouble(value);
+		if (!Double.isFinite(scale))
+			throw new IllegalArgumentException();
+		return Math.max(App.APP_MAGNI_MIN, Math.min(scale, App.APP_MAGNI_MAX));
+	}
+
+	private static boolean getFlag(String value) {
+		int flag = Integer.parseInt(value);
+		if (flag != 0 && flag != 1)
+			throw new IllegalArgumentException();
+		return flag == 1;
+	}
+
 	/**
 	 * Gets numbers of lanes. If it has error, returns NOLANE.
 	 * @param lane
@@ -1120,8 +1049,12 @@ public class FileAccess {
 	 * @return false
 	 */
 	private boolean errorMessage(final String pMessage) {
-		JOptionPane.showMessageDialog(_pParent, pMessage, TITLE, JOptionPane.ERROR_MESSAGE);
+		showError(pMessage);
 		return false;
+	}
+
+	void showError(String message) {
+		JOptionPane.showMessageDialog(_pParent, message, TITLE, JOptionPane.ERROR_MESSAGE);
 	}
 	
 	private static String ToFormattedString(double value){
@@ -1143,19 +1076,5 @@ public class FileAccess {
 	 */
 	private static String ToFormattedString(boolean value){
 		return String.valueOf((value) ? 1 : 0);
-	}
-	
-	/**
-	 * Convert C/C++ style integer string to boolean value
-	 * @param word
-	 * @return If the word is "1", return true. other return false.
-	 */
-	private static boolean ToBoolean(String word){
-		try {
-	        int i = Integer.parseInt(word);
-	        return (i==1 ? true : false);
-	    } catch (NumberFormatException e) {
-	        return false;
-	    }
 	}
 }

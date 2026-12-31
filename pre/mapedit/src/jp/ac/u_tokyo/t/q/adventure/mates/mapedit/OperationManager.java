@@ -4,6 +4,7 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * manage undo/redo operations.
@@ -63,6 +64,17 @@ public class OperationManager {
 	public void removeOperationEventListener (OperationEventListener listener) {
 		if (listeners.contains(listener)) {
 			listeners.remove(listener);
+		}
+	}
+
+	// Building a candidate map must not append tasks to an unfinished edit.
+	boolean withoutRecording(BooleanSupplier action) {
+		Operation pending = currentOperation;
+		currentOperation = null;
+		try {
+			return action.getAsBoolean();
+		} finally {
+			currentOperation = pending;
 		}
 	}
 

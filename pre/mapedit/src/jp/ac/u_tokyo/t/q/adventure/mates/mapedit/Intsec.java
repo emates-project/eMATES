@@ -794,17 +794,22 @@ public class Intsec implements Serializable {
 		return getRoadAngle(intsecIdSource, intsecIdDest, false);
 	}
 
+	// Follow this graph's roads, even while a different map is displayed.
+	private Intsec neighbor(int id) {
+		Road road = getRoad(id);
+		return road.getIntsec(road.getIntsecType(id));
+	}
+
 	private double getRoadAngle(int intsecIdSource, int intsecIdDest,
 			boolean absolute) {
-		Map pMap = MapEdit.app.getMap();
 		Intsec pIntsecSource;
 		Intsec pIntsecDest;
 		AmuVector vectorSource = new AmuVector();
 		AmuVector vectorDest = new AmuVector();
 		double angle;
 
-		pIntsecSource = pMap.getIntsec(intsecIdSource);
-		pIntsecDest = pMap.getIntsec(intsecIdDest);
+		pIntsecSource = neighbor(intsecIdSource);
+		pIntsecDest = neighbor(intsecIdDest);
 		// Q_ASSERT(pIntsecSource != null && pIntsecDest != null);
 		vectorSource.setXYZ(pIntsecSource.getMapPosX() - _mapX,
 				pIntsecSource.getMapPosY() - _mapY, 0);

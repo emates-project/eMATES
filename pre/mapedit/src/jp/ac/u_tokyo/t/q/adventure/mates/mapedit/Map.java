@@ -82,6 +82,13 @@ public class Map implements Serializable {
 		}
 	}
 
+	// Install a validated graph while keeping this map and its UI resources.
+	void replaceContents(Map loaded) {
+		deleteAll();
+		_intsecMap = loaded._intsecMap;
+		_roadMap = loaded._roadMap;
+	}
+
 	/**
 	 * Deletes all intersections and roads
 	 */
