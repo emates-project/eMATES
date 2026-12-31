@@ -16,7 +16,7 @@ ctest --output-on-failure -R '^charging-costs$'
 
 | 実行契機 / Trigger | 内容 | Coverage |
 | --- | --- | --- |
-| PR | 短時間試験、掲載例、ビューアーの非GUI試験 | Short regressions, manual examples and headless viewer tests |
+| PR | 短時間試験、掲載例、ビューアーと地図エディターの非GUI試験 | Short regressions, manual examples and headless viewer and map editor tests |
 | `main` へのプッシュ / Push to `main` | 発生統計を含む全試験 | All registered tests, including generation statistics |
 | 毎週日曜 03:23 JST または手動 / Saturday 18:23 UTC or manual dispatch | 全試験、充電の並列試験を最大10回追加、路面電車と歩行者を有効にした別ビルドの掲載例 | Full suite, up to ten additional concurrency runs, and manual tests in a second build with trams and pedestrians |
 
@@ -27,6 +27,9 @@ Follow the [build instructions](../README.md) and check from the build directory
 [交通モデルの計測 / Traffic measurements](traffic-benchmarks.md) — `ctest -L '^measurement$' --output-on-failure`
 
 ## 試験の判定 / Interpreting results
+
+- `mapedit-open` は地図の読み込み失敗時に編集中の地図、表示設定、元に戻す・やり直す履歴が残ることと、正常時の切り替えを検査します。設定ファイルは先頭行にヘッダーを必須とし、以後の空行は無視します。
+- `mapedit-open` checks that a failed open preserves the map, view settings and undo/redo history, and that a valid open replaces the map. The setup header must be on line one. Blank lines after it are ignored.
 
 - `charging-estimates` で普通充電の1台当たり電力と経路のコピー代入、`astar-queue` で費用改善後の順序、`station-passage` で急速CSの通過を検査します。充電試験の `Checks::near` は絶対誤差 1e-6 以内の有限値に限ります。整数で表せる経路費用、台数、ID、ミリ秒は完全一致で比較します。
 - `charging-estimates` covers normal charging power per EV and route assignment, `astar-queue` checks queue order after cost decreases, and `station-passage` covers driving through fast stations. Charging checks using `Checks::near` require finite values within 1e-6 absolute error. The integer-valued route assignment cost, counts, IDs and millisecond boundaries use exact comparisons.
