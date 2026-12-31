@@ -62,11 +62,15 @@ void VehicleTripWriter::prepareMotionDiagnostics()
 //==============================================================================
 void VehicleTripWriter::writeMotionDiagnostics()
 {
+    // 車両なしのビルドでは出力先の初期化自体がない。
+    // No output was prepared in a build without vehicles.
+    const auto& vehicles = AppMates::getObjectManager().vehicles();
+    if (vehicles.empty()) return;
     auto& clock = AppMates::getTimeManager();
     const double dt = clock.unit();
     const auto& trace = AppMates::getGVManager().getString("MOTION_TRACE_VEHICLE");
     auto& out = observationFile("RESULT_MOTION_DIAGNOSTICS_FILE");
-    for (const auto* car : AppMates::getObjectManager().vehicles())
+    for (const auto* car : vehicles)
     {
         const auto* scene = car->scene();
         const auto* m = scene->motion();
