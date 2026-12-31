@@ -61,6 +61,16 @@ def first_choice(time_weight, power_kw=60, *, settings="", ports=2, strategy="CO
 
 
 class FastChargingTest(unittest.TestCase):
+    def test_site_limit(self):
+        log = first_choice(1, site="# aggregate kW\n19, 30\n")
+        charge = re.search(r"search CS .* CS 000019 .* ChgTime (\S+)", log)
+        self.assertIsNotNone(charge, log)
+        self.assertAlmostEqual(float(charge[1]), 3600, delta=25)
+        self.assertIn("CS 000019 reason=unavailable", first_choice(0, site="19,0"))
+        for row in ("19,-1", "19,NaN", "19,5kw", "19,5,", "19,5\n000019,4", "90,5"):
+            with self.subTest(row=row), self.assertRaisesRegex(RuntimeError, "site.txt line"):
+                first_choice(0, site=row)
+
     def test_empty_station(self):
         # Seed 107 starts at 20%. Adding 30 kWh at 60 kW takes 1,800 s,
         # plus a small amount for energy consumed before the first decision.
@@ -71,16 +81,6 @@ class FastChargingTest(unittest.TestCase):
                 self.assertIsNotNone(charge, log)
                 self.assertAlmostEqual(float(charge[1]), weight * 1800, delta=weight * 10)
                 self.assertRegex(log, rf"selected CS Veh: \d+ CS: {target}\b")
-
-    def test_site_limit(self):
-        log = first_choice(1, site="# aggregate kW\n19, 30\n")
-        charge = re.search(r"search CS .* CS 000019 .* ChgTime (\S+)", log)
-        self.assertIsNotNone(charge, log)
-        self.assertAlmostEqual(float(charge[1]), 3600, delta=25)
-        self.assertIn("CS 000019 reason=unavailable", first_choice(0, site="19,0"))
-        for row in ("19,-1", "19,NaN", "19,5kw", "19,5,", "19,5\n000019,4", "90,5"):
-            with self.subTest(row=row), self.assertRaisesRegex(RuntimeError, "site.txt line"):
-                first_choice(0, site=row)
 
     def test_power_reference(self):
         # 60 kW AC at 90% efficiency and 54 kW battery-side both supply
