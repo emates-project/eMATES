@@ -155,15 +155,6 @@ private:
     void _readGeneratingTableFile(
         GeneratingTableType type, const std::string& fileName);
 
-    /**
-     * @~japanese 文字列から交通量を得る
-     * @note 係数を乗じる必要がある
-     *
-     * @~english  get traffic volume from string
-     * @note Need to be multiplied by the given coefficient
-     */
-    double _str2volume(std::string str) const;
-
     // 発生表・グループ定義で共通の、有効方向を持つ OD 端点の検査。
     // Require OD endpoints with usable lanes in both input formats.
     ODNode* _checkedEndpoint(

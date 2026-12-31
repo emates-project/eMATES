@@ -6,6 +6,8 @@
  * @file VehicleGeneratorBuilder.cpp
  */
 #include "VehicleGeneratorBuilder.hpp"
+#include "TableInput.hpp"
+#include "VehicleTypeInput.hpp"
 #include "../AppMates.hpp"
 #include "../CSNodeFast.hpp"
 #include "../Config.hpp"
@@ -23,6 +25,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -41,13 +44,18 @@ namespace
         while (getline(fin, line))
         {
             ++lineNumber;
-            getAdjustString(&line);
-            if (line.empty()) continue;
-            tokens.clear();
-            getTokens(&tokens, line, ',');
-            return true;
+            if (table_input::splitRow(line, tokens)) return true;
         }
         return false;
+    }
+
+    // 各発生表で車種の直後が経由地数、固定以外では直前が交通量。
+    // The waypoint count follows the type. Except in fixed rows, the rate precedes it.
+    size_t vehicleTypeColumn(GeneratingTableType type)
+    {
+        if (type == GeneratingTableType::GROUP) return 7;
+        if (type == GeneratingTableType::FIXED) return 3;
+        return 5;
     }
 
     // formatId は長過ぎる ID を切り詰めるので、変換前に確認する。
@@ -708,106 +716,90 @@ void VehicleGeneratorBuilder::_readGeneratingTableFile(
     }
     amu::msg::status(cout, ss.str());
 
+    const bool fixed = type == GeneratingTableType::FIXED;
+    const size_t typeColumn = vehicleTypeColumn(type);
+    const double factor = gv.getNumeric("TABLED_OD_FACTOR");
     size_t         lineNumber = 0;
     string         line;
     vector<string> tokens;
     while (readGenerationRow(fin, lineNumber, line, tokens))
     {
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
         vector<string> gates;
-        GeneratingTableCell* cell = new GeneratingTableCell(_numCells++);
-        if (!_readGates(fname, lineNumber, type, tokens, cell, gates))
-        {
-            delete cell;
-            continue;
-        }
-        bool           setValueResult = false;
+        unique_ptr<GeneratingTableCell> cell(new GeneratingTableCell(_numCells++));
+        if (!_readGates(fname, lineNumber, type, tokens, cell.get(), gates)) continue;
 
-        if (type == GeneratingTableType::NORMAL
-            || type == GeneratingTableType::DEFAULT)
-        {
-            /*
-             * [0]  適用開始時刻    time to start applying
-             * [1]  適用終了時刻    time to end applying
-             * [2]  出発地ID        origin node ID   
-             * [3]  目的地ID        destination node ID
-             * [4]  交通量          generation volume
-             * [5]  車種ID          vehicle type ID
-             * [6]  経由地の数      number of gates
-             * [7+] 経由地IDの列挙  list of gate IDs
-             */
-            setValueResult = cell->setValues(
-                stoul(tokens[0]), stoul(tokens[1]),
-                _str2volume(tokens[4]), VehicleType(tokens[5]), gates);
-        }
-        else if (type == GeneratingTableType::FIXED)
-        {
-            /*
-             * [0]  適用開始時刻    time to start applying
-             *   適用終了時刻は開始時刻と同一
-             *   Time to end applying is the same as the start
-             * [1]  出発地ID        origin node ID   
-             * [2]  目的地ID        destination node ID
-             *   交通量は指定しない
-             *   Generation volume is not given
-             * [3]  車種ID          vehicle type ID
-             * [4]  経由地の数      number of gates
-             * [5+] 経由地IDの列挙  list of gate IDs
-             */
-            setValueResult = cell->setValues(
-                stoul(tokens[0]), stoul(tokens[0]), 1,
-                VehicleType(tokens[3]), gates);
-        }
-        else if (type == GeneratingTableType::GROUP)
-        {
-            /*
-             * [0]  適用開始時刻            time to start applying
-             * [1]  適用終了時刻            time to end applying
-             * [2]  出発地グループ化フラグ  origin grouping flag
-             * [3]  出発地ID                origin node ID
-             * [4]  目的地グループ化フラグ  destination grouping flag   
-             * [5]  目的地ID                destination node ID
-             * [6]  交通量                  generation volume
-             * [7]  車種ID                  vehicle type ID
-             * [8]  経由地の数              number of gates
-             * [9+] 経由地IDの列挙          list of gate IDs
-             */
-            setValueResult = cell->setValues(
-                stoul(tokens[0]), stoul(tokens[1]),
-                _str2volume(tokens[6]), VehicleType(tokens[7]), gates);
-        }
+        bool valid = true;
+        auto invalid = [&](const string& field, const string& value, const string& reason) {
+            _reportInputError(fname, lineNumber, field, value, reason);
+            valid = false;
+        };
 
-        //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-        // 作成したcellをtableに追加する
-        // Add generated cell to table
-        if (setValueResult)
+        // 固定発生は指定時刻に1台。交通量倍率は適用しない。
+        // A fixed row generates one vehicle at the given time without scaling.
+        ulint begin = 0;
+        if (!table_input::milliseconds(tokens[0], begin))
         {
-            const auto requested = cell->vehicleType();
-            if (requested.category() == VehicleCategory::EV)
+            invalid(fixed ? "time_ms" : "begin_ms", tokens[0],
+                    "expected unsigned integer milliseconds in range");
+        }
+        ulint end = begin;
+        double volume = 1;
+        if (!fixed)
+        {
+            if (!table_input::milliseconds(tokens[1], end))
             {
-                auto* property = AppMates::getVehicleTypeManager().findProperty(requested);
-                if (!property || (gv.getFlag("FLAG_GEN_EV")
-                                  && !dynamic_cast<VehicleEVTypeProperty*>(property)))
+                invalid("end_ms", tokens[1], "expected unsigned integer milliseconds in range");
+            }
+            else if (end < begin)
+            {
+                invalid("end_ms", tokens[1], "earlier than begin_ms=" + tokens[0]);
+            }
+
+            const string& rate = tokens[typeColumn - 1];
+            if (!table_input::finiteNumber(rate, volume) || volume < 0)
+            {
+                invalid("volume", rate, "expected a finite nonnegative rate in vehicles/h");
+            }
+            else
+            {
+                volume *= factor;
+                if (!isfinite(volume) || volume < 0 || factor < 0)
                 {
-                    _reportInputError(
-                        fname, lineNumber, "vehicleType", requested.toString(),
-                        property ? "expected EV properties" : "undefined EV type");
+                    invalid("volume", rate, "expected a finite nonnegative rate after TABLED_OD_FACTOR="
+                            + to_string(factor));
                 }
             }
-            if (!_hasInputErrors && cell->volume() > 0 && !_roadMap->csNodes().empty())
-            {
-                _checkStationAccess(fname, lineNumber, *cell);
-            }
-            _generator->addGTCellToTable(type, cell);
         }
-        else
+
+        VehicleType requested;
+        string id;
+        if (!readFamilyType(tokens[typeColumn], id, requested))
         {
-            cerr << "WARNING: Unknown error occurred in GeneratingTable"
-                 << "[type=" << toUnderlying(type) << "]" << endl
-                 << "line: " << endl
-                 << "  " << line << endl;
-            delete cell;
+            invalid("vehicleType", tokens[typeColumn],
+                    "expected a supported compact or category-model ID");
         }
+        else if (requested.category() == VehicleCategory::EV)
+        {
+            auto* property = AppMates::getVehicleTypeManager().findProperty(requested);
+            if (!property || (gv.getFlag("FLAG_GEN_EV")
+                              && !dynamic_cast<VehicleEVTypeProperty*>(property)))
+            {
+                invalid("vehicleType", requested.toString(),
+                        property ? "expected EV properties" : "undefined EV type");
+            }
+        }
+
+        if (!valid) continue;
+        if (!cell->setValues(begin, end, volume, requested, gates))
+        {
+            _reportInputError(fname, lineNumber, "row", line, "invalid generation parameters");
+            continue;
+        }
+        if (!_hasInputErrors && volume > 0 && !_roadMap->csNodes().empty())
+        {
+            _checkStationAccess(fname, lineNumber, *cell);
+        }
+        _generator->addGTCellToTable(type, cell.release());
     }
     fin.close();
 
@@ -881,13 +873,6 @@ void VehicleGeneratorBuilder::_checkStationAccess(
 }
 
 //======================================================================
-double VehicleGeneratorBuilder::_str2volume(string str) const
-{
-    return stod(str)
-           * AppMates::getGVManager().getNumeric("TABLED_OD_FACTOR");
-}
-
-//======================================================================
 ODNode* VehicleGeneratorBuilder::_checkedEndpoint(
     const string& file, size_t line, const string& value, bool origin)
 {
@@ -916,7 +901,7 @@ bool VehicleGeneratorBuilder::_readGates(
 {
     const bool grouped = type == GeneratingTableType::GROUP;
     const bool fixed   = type == GeneratingTableType::FIXED;
-    const size_t countColumn = grouped ? 8 : (fixed ? 4 : 6);
+    const size_t countColumn = vehicleTypeColumn(type) + 1;
     int count;
     if (tokens.size() <= countColumn
         || !readCount(tokens[countColumn], count)

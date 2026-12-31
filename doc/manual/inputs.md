@@ -216,9 +216,13 @@ DRIVER_START_DELAY_MAX_S=0.3
 
 Use an origin O, a destination D, the vehicle type and a count k followed by exactly k intermediate nodes. Always include k, even when zero. Use `******` in a regular destination field for a random destination.
 
-発生表を読み込むと、起点は流出車線のあるODノード、終点は流入車線のあるODノード、経由地は道路網に存在する交差点かどうかを検査します。グループ発生の `N` は個別の地点を示し、目的地側の `N,******` ではランダムに選びます。入力時に見つかった参照エラーはファイル名・行番号・項目・値とともに列挙し、計算開始前に終了します。
+4種類の発生表で、時刻は 0〜4294967295 の整数（ms、数字のみ）とし、`begin` は `end` 以下にします。`30s` や `1e3` は時刻に使えません。交通量（台/h）は単位記号なしで指定し、`TABLED_OD_FACTOR` の適用前後とも有限かつ非負とします。固定発生は指定時刻に1台で、倍率は適用しません。車種には従来の整数形式（`20` など）と現行の形式（`2-0` など）を使えます。入力に誤りがあれば、ファイル名・行番号・項目・値をまとめて表示して計算前に終了します。
 
-On loading each table, the solver checks that origins have an outgoing lane and destinations an incoming lane at OD nodes. Waypoints must be intersections in the network. In grouped demand, `N` denotes an individual node and `N,******` requests a random destination. The solver lists reference errors with the file, line, field and value and stops before simulation.
+In all four tables, enter times in milliseconds as digits only, from 0 through 4294967295, with `begin` no later than `end`. Values such as `30s` and `1e3` are invalid times. Enter rates in vehicles per hour without a unit suffix. Rates must be finite and nonnegative both before and after scaling by `TABLED_OD_FACTOR`. Fixed rows schedule one vehicle at the given time without scaling. Both compact vehicle IDs such as `20` and category-model IDs such as `2-0` are supported. The solver lists invalid inputs with the file, line, field and value before stopping at startup.
+
+発生表を読み込むと、起点は流出車線のあるODノード、終点は流入車線のあるODノード、経由地は道路網に存在する交差点かどうかを検査します。グループ発生の `N` は個別の地点を示し、目的地側の `N,******` ではランダムに選びます。
+
+On loading each table, the solver checks that origins have an outgoing lane and destinations an incoming lane at OD nodes. Waypoints must be intersections in the network. In grouped demand, `N` denotes an individual node and `N,******` requests a random destination.
 
 - `kind` は `O`（出発）、`D`（到着）、`OD`（両方）です。グループの構成行は `O`・`D` なら端点番号1つ、`OD` なら `origin,destination` の対です。グループ発生では `G` の側をグループ番号とします。ペアの場合は両モードを `P` とし、同じペアグループ番号を両側に書きます。選択には出発側の番号を使います。
 - Use `O` for origins, `D` for destinations and `OD` for both. Group members are single endpoint IDs for `O` or `D` and `origin,destination` pairs for `OD`. In grouped demand, use `G` on each grouped side. For paired demand put `P` and the same pair group ID on both sides. Selection uses the origin field.
