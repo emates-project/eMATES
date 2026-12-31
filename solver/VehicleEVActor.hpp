@@ -49,6 +49,7 @@ private:
     const bool _recordsEnergy;
     EVLinkEnergy::Totals _leg;
     bool _hasLegSample = false;
+    bool _plannedOnEntry = false;
     void _finishCSArrival(VehicleEV* ev);
     bool _checkDeparture(VehicleEV* ev);
     void _failChargingPlan(VehicleEV* ev, const Section* outgoing,

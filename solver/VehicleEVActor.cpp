@@ -179,15 +179,22 @@ bool VehicleEVActor::_updateLane()
             // Keep the EV on road. At a dead end use only the return lane.
             enterCS = false;
             ev->setTargetCS(nullptr);
-            if (cs == _globalRoute->goal() || cs->allowsPassage())
+            if (cs == _globalRoute->goal())
                 VehicleActor::_runSection2Intersection();
             else if (cs->deadend())
             {
                 _runSection2CS(arrivalLane);
                 _location->setNextLane(arrivalLane->nextStraightLane());
             }
-            else
-                ev->stopRouting(previous, cs, nullptr, "cs_full_no_alternative");
+            else if (cs->allowsPassage())
+                VehicleActor::_runSection2Intersection();
+
+            ev->recoverAdmission(cs, ev->canReceiveWaitingInfo() ? _receiver : _ordinary);
+            if (!ev->routingFailed() && cs != _globalRoute->goal())
+            {
+                _requiresReroute = false;
+                _plannedOnEntry = true;
+            }
         }
         else
         {
@@ -425,7 +432,11 @@ void VehicleEVActor::_runIntersection2Section()
     // Commit the chosen route before the local lane update.
     const auto* rear = _location->intersection();
     const auto* front = _location->section()->anotherIntersection(rear);
-    if (ev->chargingDecisionDue(rear, front))
+    // 入庫拒否時にこの流出先で確定済みなら同じ地点で再抽選しない。
+    // A refusal already triggered a decision for this exit. Do not draw twice.
+    if (_plannedOnEntry)
+        _plannedOnEntry = false;
+    else if (ev->chargingDecisionDue(rear, front))
     {
         const auto strategy = ev->canReceiveWaitingInfo() ? _receiver : _ordinary;
         // 逸脱だけで充電先を捨てず、実際の流出先から到達可能か試算する。

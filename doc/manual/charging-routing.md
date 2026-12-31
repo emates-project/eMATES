@@ -252,9 +252,19 @@ Zero ports or zero rated power in `csList.txt` mark a station as unavailable. St
 
 ### 構内への入庫 / On-site admission
 
-csList.txt の追加待機枠を指定すると、普通・急速 CS とも充電中と構内待機中の合計が口数と待機枠の和に達した時点で入庫を拒否します。未指定なら待機台数は無制限です。空き情報の取得や目標の選択では枠を確保しません。到着時に施設ごとに受入を確定し、その時点の SoC を訪問記録に残します。同時到着時の受入順は保証しません。満車で拒否された車と通過車は訪問にも充電実績にも加えません。
+`csList.txt` の追加待機枠を指定すると、普通・急速 CS とも充電中と構内待機中の合計が口数と待機枠の和に達した時点で入庫を拒否します。未指定なら待機台数は無制限です。空き情報の取得や目標の選択では枠を確保しません。到着時に施設ごとに受入を確定し、その時点の SoC を訪問記録に残します。同時到着時の受入順は保証しません。満車で拒否された車と通過車は訪問にも充電実績にも加えません。
 
-For normal and fast stations the optional waiting spaces in csList.txt limit on-site occupancy to ports plus waiting spaces. Omit the field for unlimited waiting. Information and route choices do not reserve places. Each station admits vehicles atomically on arrival and records their arrival SoC. Simultaneous arrivals have no guaranteed order. Neither refused vehicles nor through traffic count as visits or charging sessions.
+For normal and fast stations the optional waiting spaces in `csList.txt` limit on-site occupancy to ports plus waiting spaces. Omit the field for unlimited waiting. Information and route choices do not reserve places. Each station admits vehicles atomically on arrival and records their arrival SoC. Simultaneous arrivals have no guaranteed order. Neither refused vehicles nor through traffic count as visits or charging sessions.
+
+#### 満車時の転換 / Diversion after refusal
+
+満車で入庫できない場合、急速 CS の実際の流出方向から、残量・予備量・必須経由地・通過規制を満たす行動を一度だけ選び直します。再選択の最短間隔や目標保持、先送りはこの判断に適用しません。拒否元と現時点で満車の代替施設を除外します。拒否元の再試行には別の判断地点と空きの確認が必要です。終点での拒否は未充電の終点到着です。この機能は路上の待機列を生成しません。
+
+After a fast station refuses admission, the EV makes one new decision from the actual exit. It checks remaining energy, reserve, mandatory stops and passage restrictions, bypassing the switching interval, target retention and deferral. It excludes the refusing site and other currently full stations. It may retry the original site at a later decision only after a vacancy. Refusal at the destination still counts as arrival without service. This feature creates no roadside queue.
+
+`FLAG_OUTPUT_ROUTE_OBSERVATIONS=true` では `routeEvents.csv` の `via` が拒否元です。`admission_refused` の理由は `full`、続く `admission_recovery` の理由は `diverted`（別 CS）、`direct`（直行）、`external`（域外充電予定）、`no_alternative`（代替なし）です。`to` は転換先の CS または終点を示し、代替なしでは空欄です。行動比較を使う場合、`redirected` のログには転換先の域外施設名も記録し、自主的な見送りと区別します。代替なしは `cs_full_no_alternative` として通常モードでは該当車だけを未完了で記録し、厳格モードでは計算を停止します。
+
+With `FLAG_OUTPUT_ROUTE_OBSERVATIONS=true`, `via` in `routeEvents.csv` identifies the refusing site. An `admission_refused` event with reason `full` precedes `admission_recovery` with reason `diverted`, `direct`, `external` or `no_alternative`. The `to` field identifies the new station or the destination boundary and is empty for no alternative. In action comparison mode the `redirected` log identifies the planned external station separately from a voluntary choice. A trip with no alternative ends unfinished with reason `cs_full_no_alternative`. Strict routing stops the run.
 
 ## 急速充電施設の通過設定 / Fast-station passage
 

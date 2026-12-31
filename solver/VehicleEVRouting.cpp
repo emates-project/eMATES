@@ -282,7 +282,9 @@ VehicleEV::ChargingRouteTrial::Status VehicleEV::_checkRouteEnergy(
     failedSection = nullptr;
     const auto& gv = AppMates::getGVManager();
     const bool enabled = gv.getFlag("FLAG_SELECT_CS_QUANTITY");
-    if (!enabled && !gv.getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
+    // 満車で拒否された場合の代替経路は常に残量を検査する。
+    // Always verify the energy budget of a replacement after refused admission.
+    if (!enabled && !_recoveringAdmission && !gv.getFlag("FLAG_CHECK_EV_ROUTE_ENERGY"))
     {
         // 給電できない施設は互換設定でも選べない。
         // A station can lose power between proposal and commitment.
