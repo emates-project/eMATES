@@ -234,6 +234,7 @@ Provide definitions for each monitor. The current `-m` / `-M` switches toggle tr
 | `MOTION_TRACE_VEHICLE` | String | `-` | 診断時に全走行刻みも出す車両ID。全車は `all` | Also trace all driving ticks of this exact padded ID or `all` cars when diagnostics are enabled |
 | `FLAG_OUTPUT_ROUTE_OBSERVATIONS` | Flag | `false` | 要求経路・実走行・イベントの記録。トリップ出力から独立 | Record requested and actual routes and events independently of trip output |
 | `FLAG_OUTPUT_EV_AUXILIARY` | Flag | `false` | EV ごとの補機消費内訳を独立に出力 | Write an independent auxiliary energy breakdown per EV |
+| `FLAG_OUTPUT_CS_INTERVAL` | Flag | `false` | 施設ごとの充電実績を毎ステップ出力 | Write charging station observations each step |
 | `FLAG_OUTPUT_EV_VISITS` | Flag | `false` | EV の CS 訪問記録を独立に出力 | Write EV station visits independently of trip output |
 | `FLAG_OUTPUT_EV_LINK_ENERGY` | Flag | `false` | 単路・交差点の方向別 EV 消費実績を出力 | Report EV energy by directed section and junction movement |
 | `NO_OUTPUT_LENGTH_FROM_ORIGIN_NODE` | Numeric | `5` | 車両時系列の出力と停止計測を始める起点からの走行距離 [m] | Distance traveled from the origin before vehicle time series and stop measurements begin [m] |
@@ -301,6 +302,7 @@ Vehicle, signal, pedestrian and tram inputs depend on the enabled features. See 
 | `RESULT_ROUTE_OBSERVATIONS_FILE` | String | `R/routeObservations.csv` | 経路観測記録 | Route observations |
 | `RESULT_ROUTE_EVENTS_FILE` | String | `R/routeEvents.csv` | 経路イベント | Route events |
 | `RESULT_EV_AUXILIARY_FILE` | String | `R/evAuxiliary.csv` | EV 補機消費内訳 | EV auxiliary energy details |
+| `RESULT_CS_INTERVAL_FILE` | String | `R/csInterval.csv` | 施設ごとの時系列 | Charging station time series |
 | `RESULT_EV_VISITS_FILE` | String | `R/evVisits.csv` | EV の CS 訪問別記録 | EV charging visits |
 | `RESULT_EV_LINK_ENERGY_FILE` | String | `R/evLinkEnergy.csv` | EV の方向別消費実績 [Wh] | EV energy observations by direction [Wh] |
 | `RESULT_EV_EXTERNAL_CS_FILE` | String | `R/evExternalCS.csv` | 実退出と域外予測 | Actual exits and external forecasts |

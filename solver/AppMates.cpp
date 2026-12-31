@@ -522,6 +522,10 @@ void AppMates::_parseArgument(int argc, char** argv)
             gv.resetFlag("FLAG_OUTPUT_LINK_TRAFFIC_FLOW_S", false);
             gv.setNewFlag("FLAG_OUTPUT_CONVOY_MONITOR", false);
             break;
+        case 215:
+        case 216:
+            gv.resetFlag("FLAG_OUTPUT_CS_INTERVAL", opt == 215);
+            break;
 #endif //USE_MINGW
 
         case 'Q':
@@ -743,6 +747,9 @@ void AppMates::_printUsage()
            " --no-output-monitor-s\n"
            "                    : "
            "do not output monitoring data(statistic)\n"
+           " --output-cs-interval / --no-output-cs-interval\n"
+           "                    : one row per station per step (ms, battery kW and kWh)\n"
+           "                      off by default, independent of -s and -m, last CS option wins\n"
 #endif
            " -g                 : "
            "do not output generate counter data\n"

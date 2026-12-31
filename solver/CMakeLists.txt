@@ -260,6 +260,7 @@ set(MATES_COMMON_SRCS
   VirtualLeader.cpp
   io/ConvoyMonitorBuilder.cpp
   io/ConvoyMonitorWriter.cpp
+  io/CSIntervalWriter.cpp
   io/GVReader.cpp
   io/InflowMonitorBuilder.cpp
   io/InflowMonitorWriter.cpp

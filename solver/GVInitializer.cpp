@@ -122,6 +122,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     // EVの補機消費内訳を車両ごとに出力する。
     // Report EV auxiliary energy separately from trips and route observations.
     gv.setNewFlag("FLAG_OUTPUT_EV_AUXILIARY", false);
+    gv.setNewFlag("FLAG_OUTPUT_CS_INTERVAL", false);
     gv.setNewFlag("FLAG_OUTPUT_EV_VISITS", false);
     gv.setNewFlag("FLAG_OUTPUT_EV_LINK_ENERGY", false);
 
@@ -325,6 +326,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString("RESULT_MOTION_DIAGNOSTICS_FILE", resultPath + "motionDiagnostics.csv");
     gv.setNewString("RESULT_ROUTE_EVENTS_FILE", resultPath + "routeEvents.csv");
     gv.setNewString("RESULT_EV_AUXILIARY_FILE", resultPath + "evAuxiliary.csv");
+    gv.setNewString("RESULT_CS_INTERVAL_FILE", resultPath + "csInterval.csv");
     gv.setNewString("RESULT_EV_VISITS_FILE", resultPath + "evVisits.csv");
     gv.setNewString("RESULT_EV_LINK_ENERGY_FILE", resultPath + "evLinkEnergy.csv");
     gv.setNewString("RESULT_EV_EXTERNAL_CS_FILE", resultPath + "evExternalCS.csv");

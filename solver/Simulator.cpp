@@ -29,6 +29,7 @@
 #include "TimeManager.hpp"
 #include "Vehicle.hpp"
 #include "VehicleGenerator.hpp"
+#include "io/CSIntervalWriter.hpp"
 #include "io/ConvoyMonitorBuilder.hpp"
 #include "io/ConvoyMonitorWriter.hpp"
 #include "io/InflowMonitorBuilder.hpp"
@@ -243,6 +244,12 @@ bool Simulator::getReadyMonitors()
     }
 #endif //INCLUDE_PEDESTRIANS
 
+    // 車両生成のないビルドでも施設の時系列を準備する。
+    // Prepare the station series even in builds without vehicle generation.
+    if (AppMates::getGVManager().getFlag("FLAG_OUTPUT_CS_INTERVAL"))
+    {
+        CSIntervalWriter::prepareFile();
+    }
     return true;
 }
 
@@ -842,6 +849,10 @@ void Simulator::writeMonitorResult()
 void Simulator::writeStepResult() const
 {
     GVManager& gv = AppMates::getGVManager();
+    if (gv.getFlag("FLAG_OUTPUT_CS_INTERVAL"))
+    {
+        CSIntervalWriter::writeStep(*_roadMap);
+    }
 
     if (gv.getFlag("FLAG_OUTPUT_TIMELINE_VEHICLE_D")
         || gv.getFlag("FLAG_OUTPUT_TIMELINE_S"))

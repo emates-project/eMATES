@@ -16,7 +16,9 @@ class ChargingTimelineTest(unittest.TestCase):
             # Include the extra service for energy used on the approach.
             duration_ms=300000, ev_capacity_kwh=50, stations=(station,),
             vehicles=tuple(f"{1000 + 8000 * i},1,2,8-1,1,12" for i in range(len(deficits))),
-            init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
+            init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0",
+                  "FLAG_OUTPUT_CS_INTERVAL=true", "FLAG_DELAYED_CS_WAIT_INFO=true",
+                  f"CS_WAIT_DELIVERY_DELAY_MS={2 * step_ms}", "CS_WAIT_FALLBACK_SECONDS=55"),
             injection=" ".join(map(str, (step_ms, pause_ms, *deficits))),
         )
         # Place detectors 1 cm before entry and 1 cm after departure (#75).
@@ -24,6 +26,26 @@ class ChargingTimelineTest(unittest.TestCase):
         if compare_trips:
             self.assertEqual(result.trip_bytes, simulate(DRIVER, **options).trip_bytes)
         entries = re.findall(r"CS_ENTRY (\d+) (\d+) (\S+) (\S+)", result.log)
+        # A row per station, including idle steps, never one per port.
+        series = result.cs_intervals
+        self.assertTrue(series)
+        self.assertTrue(all(r["cs_id"] == "000012" and int(r["interval_ms"]) == step_ms
+                            and int(r["end_ms"]) == step * step_ms
+                            for step, r in enumerate(series, 1)))
+        self.assertEqual(series[0]["report_status"], "pending")
+        self.assertEqual(series[0]["estimated_wait_s"], "0")
+        self.assertEqual(series[0]["reported_wait_s"], "")
+        for i, (_, observed_ms, wait, _) in enumerate(entries):
+            index = int(observed_ms) // step_ms - 1
+            row = series[index]
+            self.assertEqual(tuple(int(row[k]) for k in ("waiting", "charging", "on_site")),
+                             (max(i - 1, 0), min(i + 1, 2), i + 1))
+            self.assertAlmostEqual(float(row["estimated_wait_s"]), float(wait))
+            report = series[index + 2]
+            self.assertEqual(report["report_status"], "delivered")
+            self.assertEqual(report["observation_ms"], observed_ms)
+            self.assertEqual(report["delivery_ms"], report["end_ms"])
+            self.assertEqual(report["reported_wait_s"], row["estimated_wait_s"])
         ids = [f"{i:06d}" for i in range(len(deficits))]
         self.assertEqual([row[0] for row in entries], ids, result.log)
         trips = [line.split(",") for line in result.trip_bytes.decode().splitlines()
@@ -96,7 +118,8 @@ class ChargingTimelineTest(unittest.TestCase):
                     DRIVER, duration_ms=110000, ev_capacity_kwh=50, threads=threads,
                     stations=(f"{node},2,5{suffix}",),
                     vehicles=("1000,1,2,8-1,1,12", "9000,1,2,8-1,1,12"),
-                    init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0"),
+                    init=("FLAG_STRICT_ROUTING=true", "RECEIVE_WAITING_INFO_RATE=0",
+                          "FLAG_OUTPUT_CS_INTERVAL=true"),
                     injection=f"100 0 1 1 1 1 1 {node:06d}",
                 )
                 rows = re.findall(r"CS_ENERGY (\S+) (\S+) (\S+) (\d+)", result.log)
@@ -104,7 +127,18 @@ class ChargingTimelineTest(unittest.TestCase):
                 gains = [0, 2 * full, 600 * efficiency, 0, 100 + full, 600 - full, 0]
                 self.assertEqual(len(rows), len(gains), result.log)
                 expected_total = 0
-                for row, gain, connected in zip(rows, gains, [2, 2, 2, 2, 1, 0, 0]):
+                series = result.cs_intervals
+                start = next(i for i, r in enumerate(series) if r["on_site"] == "2") + 1
+                for i, (row, gain, connected) in enumerate(zip(rows, gains, [2, 2, 2, 2, 1, 0, 0])):
+                    interval = series[start + i]
+                    self.assertEqual(int(interval["charging"]), connected)
+                    self.assertEqual(interval["waiting"], "0")
+                    self.assertAlmostEqual(float(interval["battery_energy_kwh"]) * 3600000,
+                                           gain, delta=1e-6)
+                    self.assertAlmostEqual(float(interval["battery_power_kw"]) * 100,
+                                           gain, delta=1e-6)
+                    if node == 12 and i in (0, 3):  # No power is available.
+                        self.assertEqual(interval["estimated_wait_s"], "")
                     expected_total += gain
                     self.assertEqual(int(row[3]), connected)
                     for actual, expected in zip(row, (gain, gain, expected_total)):
