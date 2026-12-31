@@ -66,7 +66,7 @@ namespace
         const auto& body = *static_cast<const VehicleEVBodyProperty*>(ev.body());
         const auto options = map->externalCS().forecast(
             exit.id(), approach->id(), now,
-            {ev.batteryRemain(), body.batteryCapacityWs(), ev.routingReserveJ()});
+            {ev.batteryRemain(), body.batteryCapacityWs(), ev.routingReserveJ()}, body.chargingCurve());
         if (!options.boundary) return;
 
         auto& out = observationFile("RESULT_EV_EXTERNAL_CS_FILE");

@@ -3,6 +3,7 @@
  * All Rights Reserved
  * ************************************************************************** */
 #include "EVExternalCS.hpp"
+#include "EVChargingCurve.hpp"
 #include "ODNode.hpp"
 #include "RoadMap.hpp"
 #include "VehicleEVEnergy.hpp"
@@ -58,7 +59,8 @@ namespace ev_external
         return feasible() ? "feasible" : "no_continuation";
     }
 
-    Plan evaluate(const Profile& p, ev_energy::RouteBudget budget)
+    Plan evaluate(const Profile& p, ev_energy::RouteBudget budget,
+                  const ev_energy::ChargingCurve* curve)
     {
         using Status = Plan::Status;
         Plan plan;
@@ -95,7 +97,8 @@ namespace ev_external
             if (!(p.powerKW > 0)) return plan;
             plan.chargeJ = required - budget.remainingJ;
             plan.waitSeconds = p.waitSeconds;
-            plan.serviceSeconds = plan.chargeJ / (p.powerKW * 1000.0);
+            plan.serviceSeconds = ev_energy::acceptance(curve).integrate(
+                budget.capacityJ, budget.remainingJ, required, p.powerKW).seconds;
             if (plan.waitSeconds + plan.serviceSeconds > p.dwellSeconds)
                 return reject(Status::InsufficientDwell);
             plan.costYen = plan.chargeJ / J_PER_KWH * p.pricePerKWh;
@@ -112,7 +115,8 @@ namespace ev_external
     }
 
     Options Profiles::forecast(const std::string& exit, const std::string& approach,
-                               double timeMs, const ev_energy::RouteBudget& budget) const
+                               double timeMs, const ev_energy::RouteBudget& budget,
+                               const ev_energy::ChargingCurve* curve) const
     {
         Options result;
         const auto group = _profiles.find(exit);
@@ -123,7 +127,7 @@ namespace ev_external
             if (row.approach != approach || row.purpose != _purpose
                 || !(row.beginMs <= timeMs && timeMs < row.endMs)) continue;
             result.configured = true;
-            result.plans.push_back(evaluate(row, budget));
+            result.plans.push_back(evaluate(row, budget, curve));
         }
         return result;
     }

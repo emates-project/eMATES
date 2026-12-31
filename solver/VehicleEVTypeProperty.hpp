@@ -9,7 +9,7 @@
 #include "VehicleTypeProperty.hpp"
 #include <memory>
 
-namespace ev_energy { struct Drivetrain; }
+namespace ev_energy { struct Drivetrain; struct ChargingCurve; }
 
 // EV用の車種属性 [EV]
 struct VehicleEVTypeProperty : public VehicleTypeProperty
@@ -26,6 +26,7 @@ public:
     double usableBatteryCapacityWs;
     ev_energy::AuxiliaryPower auxiliaryPower;
     std::shared_ptr<const ev_energy::Drivetrain> drivetrain;
+    std::shared_ptr<const ev_energy::ChargingCurve> chargingCurve;
 
     VehicleEVTypeProperty(
         // VehicleTypeと共通

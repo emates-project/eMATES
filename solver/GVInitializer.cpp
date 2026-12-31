@@ -230,6 +230,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString("EV_EXTERNAL_CS_FILE", dataPath + "evExternalCS.txt");
     gv.setNewString("EV_BATTERY_FILE", dataPath + "evBattery.txt");
     gv.setNewString("EV_DRIVETRAIN_FILE", dataPath + "evDrivetrain.txt");
+    gv.setNewString("EV_CHARGING_CURVE_FILE", dataPath + "chargingCurve.txt");
 
     // 自動車の経路探索の効用のパラメータに関する入力ファイル
     // Input file for parameters of vehicle routing utility

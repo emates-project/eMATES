@@ -207,6 +207,11 @@ class ChargingRoutesTest(unittest.TestCase):
                                 "EV_DRIVETRAIN_FILE=evDrivetrain.txt",
                                 "RESULT_EV_AUXILIARY_FILE=evDrivetrain.txt"))
         self.assertIn("distinct file from EV_DRIVETRAIN_FILE", result.log)
+        result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50, expected_exit=1,
+                          init=("FLAG_OUTPUT_EV_AUXILIARY=true",
+                                "EV_CHARGING_CURVE_FILE=chargingCurve.txt",
+                                "RESULT_EV_AUXILIARY_FILE=chargingCurve.txt"))
+        self.assertIn("distinct file from EV_CHARGING_CURVE_FILE", result.log)
 
     def test_invalid_auxiliary_file(self):
         result = simulate(DRIVER, duration_ms=500, ev_capacity_kwh=50,

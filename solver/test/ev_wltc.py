@@ -90,7 +90,8 @@ class Replay(unittest.TestCase):
             start = end
 
     def replay(self, ms, settings=None, watts=2000, other=2000, hvac=None, *,
-               battery=None, usable=60, other_usable=60, basis=None, efficiency=1, mapped=False):
+               battery=None, usable=60, other_usable=60, basis=None, efficiency=1, mapped=False,
+               curve=None):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "vehicleFamily.txt").write_text(FAMILY)
@@ -98,6 +99,8 @@ class Replay(unittest.TestCase):
                 (path / "evAuxiliary.txt").write_text(settings)
             if battery is not None:
                 (path / "evBattery.txt").write_text(battery)
+            if curve:
+                (path / "chargingCurve.txt").write_text(curve)
             if mapped:
                 (path / "evDrivetrain.txt").write_text(synthetic_tables())
             command = [str(DRIVER), str(ms)]
@@ -205,7 +208,13 @@ class Replay(unittest.TestCase):
         self.assertAlmostEqual(input_j, battery_j + loss_j, delta=1e-5)
         self.assertGreaterEqual(loss_j, 0)
         battery_w = 60000 * (efficiency if basis == "AC" else 1)
-        self.assertAlmostEqual(forecast, net / battery_w, delta=1e-6)
+        if curve:
+            # Last 2% of the usable capacity charges at 30 kW.
+            tail = .02 * usable * 3600000
+            self.assertGreater(net, tail)
+            self.assertAlmostEqual(forecast, (net - tail) / battery_w + tail / 30000, delta=1e-6)
+        else:
+            self.assertAlmostEqual(forecast, net / battery_w, delta=1e-6)
         self.assertGreaterEqual(elapsed, forecast - 1e-8)
         self.assertLessEqual(elapsed, forecast + ms / 1000 + 1e-8)
         if not mapped and ms == 100 and watts == 2000 and efficiency == 0.9:
@@ -301,6 +310,19 @@ class Replay(unittest.TestCase):
             with self.subTest(row=row):
                 self.check_invalid("evAuxiliary.txt", "# comment\ndefault,0\n" + row,
                                    f"evAuxiliary.txt:{len(row.splitlines()) + 2}:")
+
+    def test_charging_curve(self):
+        curve = "# lower SoC and battery kW\n8-1,0,60\n8-2,0,1\n8-1, .78, 30 # taper\n"
+        self.replay(200, battery="8-1, 54\n", usable=54, basis="AC", efficiency=.9, curve=curve)
+
+    def test_invalid_charging_curve(self):
+        for row in ("8-3,0,60", "2-1,0,60", "8-1,0", "8-1,0,60,1", "8-1,0,60kW",
+                    "8-1,.5,60", "8-1,-.1,60", "8-1,nan,60", "8-1,0,inf", "8-1,0,0",
+                    "8-1,0,-1", "8-1,0,1e308", "8-1,0,60\n8-1,1,30", "8-1,0,60\n8-1,0,30",
+                    "8-1,0,60\n8-1,.6,30\n8-1,.5,20"):
+            with self.subTest(row=row):
+                self.check_invalid("chargingCurve.txt", "# comment\n" + row,
+                                   f"chargingCurve.txt:{len(row.splitlines()) + 1}:")
 
     def test_invalid_usable_capacity(self):
         for row in ("8-3,54", "2-1,54", "8-1x,54", "default,54", "8-1,0", "8-1,-1",

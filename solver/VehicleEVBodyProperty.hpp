@@ -6,6 +6,7 @@
 #define __VEHICLE_EV_BODY_PROPERTY_HPP__
 
 #include "VehicleBodyProperty.hpp"
+#include "EVChargingCurve.hpp"
 #include <memory>
 
 namespace ev_energy { struct Drivetrain; }
@@ -33,6 +34,7 @@ private:
     /// 機械効率 η
     double _mechanicalLoss {};
     std::shared_ptr<const ev_energy::Drivetrain> _drivetrain;
+    std::shared_ptr<const ev_energy::ChargingCurve> _chargingCurve;
     /// 最終減速比 G
     double _finalGearRatio {};
 
@@ -94,6 +96,38 @@ public:
       _drivetrain = spec;
     }
 
+    const ev_energy::ChargingCurve* chargingCurve() const { return _chargingCurve.get(); }
+
+    void setChargingCurve(const std::shared_ptr<const ev_energy::ChargingCurve>& curve)
+    {
+      _chargingCurve = curve;
+    }
+
+    // 充電口の出力は効率換算・施設配分後の電池側 [kW]。
+    // Battery-side port limit [kW] after conversion and any site allocation.
+    double chargingPowerKW(double energyJ, double portKW) const
+    {
+      return ev_energy::acceptance(chargingCurve()).powerKW(batteryCapacityWs(), energyJ, portKW);
+    }
+
+    double nextChargingBoundaryJ(double energyJ) const
+    {
+      return ev_energy::acceptance(chargingCurve()).nextBoundaryJ(batteryCapacityWs(), energyJ);
+    }
+
+    double chargingDurationSeconds(double startJ, double targetJ, double portKW) const
+    {
+      return ev_energy::acceptance(chargingCurve()).integrate(
+          batteryCapacityWs(), startJ, targetJ, portKW).seconds;
+    }
+
+    ev_energy::Charge chargeForSeconds(
+        double startJ, double targetJ, double portKW, double seconds) const
+    {
+      return ev_energy::acceptance(chargingCurve()).integrate(
+          batteryCapacityWs(), startJ, targetJ, portKW, seconds);
+    }
+
     double finalGearRatio() const
     {
       return _finalGearRatio;
@@ -115,6 +149,7 @@ public:
       _coeffRollingFriction = coeffRollingFriction;
       _mechanicalLoss = mechanicalLoss;
       _drivetrain.reset();
+      _chargingCurve.reset();
       _finalGearRatio = finalGearRatio;
     }
 
