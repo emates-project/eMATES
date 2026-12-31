@@ -114,6 +114,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
 
     // 経路要求と実走の記録は従来のトリップ出力とは独立に有効化する．
     // Enable route observations independently of the legacy trip output.
+    gv.setNewFlag("FLAG_OUTPUT_STOP_CAUSES", false);
     gv.setNewFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS", false);
     gv.setNewString("MOTION_TRACE_VEHICLE", "-");
     gv.setNewFlag("FLAG_OUTPUT_ROUTE_OBSERVATIONS", false);
@@ -320,6 +321,7 @@ void GVInitializer::initialize(const string& dataPath, unsigned int loopNum)
     gv.setNewString("RESULT_VEHICLE_TRIP_FILE", resultPath + "vehicleTrip.txt");
     gv.setNewString(
         "RESULT_ROUTE_OBSERVATIONS_FILE", resultPath + "routeObservations.csv");
+    gv.setNewString("RESULT_STOP_CAUSES_FILE", resultPath + "stopCauses.csv");
     gv.setNewString("RESULT_MOTION_DIAGNOSTICS_FILE", resultPath + "motionDiagnostics.csv");
     gv.setNewString("RESULT_ROUTE_EVENTS_FILE", resultPath + "routeEvents.csv");
     gv.setNewString("RESULT_EV_AUXILIARY_FILE", resultPath + "evAuxiliary.csv");

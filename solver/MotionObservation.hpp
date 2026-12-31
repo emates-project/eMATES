@@ -28,6 +28,7 @@ struct MotionObservation
     double applied = 0;        // m/ms
     bool limited = false;
     bool boundary = false;
+    bool admissionRefused = false; // this tick only
 
     const char* boundName() const
     {

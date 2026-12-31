@@ -11,12 +11,14 @@
 #include "RoadMap.hpp"
 #include "TimeManager.hpp"
 #include "VehicleGenerator.hpp"
+#include <memory>
 #include <cstdint>
 #ifdef INCLUDE_PEDESTRIANS
 #include "ped/SimulatorPedExt.hpp"
 #endif //INCLUDE_PEDESTRIANS
 #include <string>
 
+class StopCauseWriter;
 class AppMates;
 class RoutingManager;
 class ODNode;
@@ -119,6 +121,8 @@ public:
     bool incrementStep();
 
 private:
+    std::unique_ptr<StopCauseWriter> _stopCauses;
+
     /**
      * @~japanese コンソールへ時刻を表示する
      * @~english  Display time to the console

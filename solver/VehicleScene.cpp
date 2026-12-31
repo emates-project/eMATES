@@ -44,7 +44,7 @@ void VehicleScene::initDriver(unsigned int seed)
         return generate_canonical<double, 32>(engine);
     };
     const auto& gv = AppMates::getGVManager();
-    if (gv.getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS"))
+    if (gv.getFlag("FLAG_OUTPUT_MOTION_DIAGNOSTICS") || gv.getFlag("FLAG_OUTPUT_STOP_CAUSES"))
         _motion.reset(new MotionObservation);
     const double width = gv.getNumeric("DRIVER_HEADWAY_SPREAD_S");
     _normalHeadway = gv.laneChange().normalHeadwayS * 1000;
