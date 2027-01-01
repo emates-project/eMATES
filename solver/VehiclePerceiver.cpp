@@ -2312,13 +2312,29 @@ void VehiclePerceiver::_previewMerge(const Intersection* node)
             const double setback = mergeSetback(_vehicle, car);
             const double gap = own - setback;
             if (gap <= 0 || gap > need || !_yieldAtMerge(car)) return;
-            // 両車の前端進入と後端流出の時間帯が離れていれば干渉しない。
-            // Disjoint front-entry / rear-clearance windows [ms] need no cue.
             const double u = car->velocity();
             const double other = distanceToMerge(car);
-            if ((other - setback) * v > (own + _body->bodyLength()) * u
-                || gap * u > (other + car->bodyLength()) * v)
+            if ((other - setback) * v > (own + _body->bodyLength()) * u) return;
+            const double rear = other + car->bodyLength(); // [m]
+            if (gap * u > rear * v)
+            {
+                // 合流点を先に抜けても、同じ出口で追いつくときは移動する先行車として扱う。
+                // The rival clears first. Preview it as a moving leader only if
+                // matching its speed after another tick would use up the gap.
+                if (!car->location()->intersection() || v <= u) return;
+                const double rearGap = own - rear; // [m]
+                const double closing = next - u; // [m/ms]
+                // 同速になった時点での現在の希望車頭時間に基づく車間 [m] も確保する。
+                // Use the current desired headway for the gap [m] at matched speed.
+                const double reserve = _vehicle->determiner()->calcSafetyDistance(
+                    u, 0, _scene->desiredHeadway());
+                if (rearGap < reserve + closing * (dt + closing / (2 * brake)))
+                {
+                    _scene->addLeader(new VirtualLeader(
+                        rearGap, u, VirtualLeader::VEHICLE_CLINT2, "MergePreview:" + car->id()));
+                }
                 return;
+            }
             _scene->addLeader(new VirtualLeader(
                 gap, 0, VirtualLeader::VEHICLE_CLINT2, "MergePreview:" + car->id()));
         };
