@@ -38,6 +38,29 @@ namespace
             _scene.setDesiredHeadway(1000.);
         }
 
+        void prepareFollowing(bool shift)
+        {
+            _body->setMaxAcceleration(3.e-6);
+            _body->setMaxDeceleration(-5.e-6);
+            _body->setJamDistance(2.);
+            _scene.setVMax(.020);
+            _decision.setIsLaneChangeRequired(shift);
+            _localRoute.setTargetDirection(LanePosition::Left);
+            _localRoute.setTargetUtility(1.);
+            observe();
+        }
+
+        double follow(double speed, double gap, double frontSpeed,
+                      VirtualLeader::VLType type = VirtualLeader::VEHICLE_FRONT)
+        {
+            _scene.clear();
+            _behavior.setVelocity(speed);
+            _scene.addLeader(new VirtualLeader(gap, frontSpeed, type));
+            _determiner.determine();
+            _scene.clear();
+            return _decision.decidedAccel();
+        }
+
         bool judge(const Vehicle& leader, double gap, double utility)
         {
             _localRoute.setTargetUtility(utility);
@@ -98,6 +121,69 @@ namespace
             _lcPerceiver.perceive();
         }
     };
+
+    // 現車線の前車が 72 km/h から最大制動。上限による移動量の切り詰め前に検査。
+    // The physical leader brakes from 72 km/h. Check the requested motion
+    // before the actor could clip a step to the remaining bumper gap.
+    void checkQueueBraking(charging_test::Checks& check, Section& road)
+    {
+        using namespace amu::geometry;
+        Connector a(30, AmuPoint(0, 0, 0)), b(31, AmuPoint(200, 0, 0));
+        Connector c(32, AmuPoint(0, 3, 0)), d(33, AmuPoint(200, 3, 0));
+        LaneInSection lane("00003031", &a, &b, new AmuLineSegment(a.point(), b.point()), &road);
+        LaneInSection side("00003233", &c, &d, new AmuLineSegment(c.point(), d.point()), &road);
+        lane.addSideLane({0, 200}, &side, LanePosition::Left);
+        enum State { Normal, OwnRequest, FarRequest, Recovering };
+        for (auto state : {Normal, OwnRequest, FarRequest, Recovering})
+        {
+            Car subject("000030", road, lane, 70), requester("000031", road, side, 160);
+            if (state == FarRequest || state == Recovering)
+            {
+                requester.request(lane, 160, 1.);
+                road.addWatchedVehicle(&requester);
+            }
+            subject.prepareFollowing(state == OwnRequest);
+            road.eraseWatchedVehicle(&requester);
+            if (state == Recovering) subject.observe(false);
+            const double headway = subject.scene()->desiredHeadway();
+            check.near(headway, state == Normal ? 1400. : state == Recovering ? 703.5 : 700.,
+                       "observed headway before braking");
+
+            // 等速・離反と隣接車線の同期では従来の時隔を保つ。
+            // Keep the relaxed target at equal or opening speeds and for synchronization.
+            auto unchanged = [&](double speed, double gap, double ahead, VirtualLeader::VLType type) {
+                const double actual = subject.follow(speed, gap, ahead, type);
+                const double wanted = subject.determiner()->calcAcceleration(gap, speed - ahead, headway);
+                check.near(actual * 1e6, wanted * 1e6, "unchanged following candidate");
+            };
+            unchanged(.01, 10, .01, VirtualLeader::VEHICLE_FRONT);
+            unchanged(.01, 10, .011, VirtualLeader::VEHICLE_FRONT);
+            unchanged(.01, 11, .008, VirtualLeader::LC_ADJ_SYNC);
+            // 速度差 1 m/s で 200 ms、4 m/s では通常の車頭時間が上限。
+            // Restore 200 ms at 1 m/s closing speed, capped at nominal for 4 m/s.
+            for (double closing : {.001, .004})
+            {
+                const double target = std::min(1400., headway + closing / 5.e-6);
+                const double gap = closing == .001 ? 13. : 23.;
+                const double actual = subject.follow(.012, gap, .012 - closing);
+                const double wanted = subject.determiner()->calcAcceleration(gap, closing, target);
+                check.near(actual * 1e6, wanted * 1e6, "closing on physical leader");
+            }
+
+            const double dt = AppMates::getTimeManager().unit();
+            double v = .020, u = .020, gap = 32.;
+            for (int i = 0; i < 150 && v > 1.e-6; ++i)
+            {
+                const double acceleration = subject.follow(v, gap, u);
+                v = std::max(0., v + acceleration * dt);
+                u = std::max(0., u - 5.e-6 * dt);
+                if (v * dt > gap) break;
+                gap += (u - v) * dt;
+            }
+            check.expect(v <= 1.e-6 && gap > 1. && gap < 3., "brake to rest without clipping");
+            check.near(subject.scene()->desiredHeadway(), headway, "preserve lane-change headway");
+        }
+    }
 
     void checkGapPolicy(charging_test::Checks& check, Section& road, Lane& lane)
     {
@@ -201,6 +287,7 @@ int main()
     LaneInSection lane("00000101", &from, &to,
                        new AmuLineSegment(from.point(), to.point()), &road);
     checkGapPolicy(check, road, lane);
+    checkQueueBraking(check, road);
     // 割り込み後に本人の希望値へ戻る。既存の乱数列を進めない。
     // Recover the driver's own target after a cut-in. Keep existing RNG streams.
     app.getGVManager().resetNumeric("DRIVER_HEADWAY_SPREAD_S", .14);
