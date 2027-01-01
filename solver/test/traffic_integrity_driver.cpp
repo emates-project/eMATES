@@ -191,7 +191,8 @@ public:
                     if (x < 0 || x > loc->lane()->length()) return 4;
                     loc->setDistance(x);
                     const_cast<VehicleBehavior*>(car->behavior())->setVelocity(
-                        turning ? std::atof(turnSpeed) / 1000. : .0222);
+                        turning ? std::atof(turnSpeed) / 1000.
+                                : (std::getenv("EMATES_TEST_STOPPED_THROUGH") ? 0. : .0222));
                 }
             }
             // 停止線付近での休止と、右折車の接近を同時に再現。
