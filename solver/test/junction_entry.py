@@ -430,6 +430,26 @@ class JunctionEntry(unittest.TestCase):
                     self.assertEqual(entry(paths[TURN_IN]) < entry(paths[STRAIGHT_IN]),
                                      len(turns) == 1 or delta == 2500)
 
+    def test_yield_after_front_crosses(self):
+        # 前端が停止線を通過しても、中心が進入する前なら対向直進車に譲れる。
+        # A turner can still wait after its nose crosses the line. The
+        # distance back to the line must not become fresh room to start.
+        for speed, gap, first in ((5.1, 96.7, False), (4.8, 96.7, False),
+                                  (5.1, 180, True)):
+            with self.subTest(speed=speed, gap=gap):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=1500,
+                                 turn_gap=gap, turn_start=(.25, speed),
+                                 settings=("RIGHT_TURN_LANE_LENGTH=50",
+                                           "DRIVER_HEADWAY_SPREAD_S=0.14"))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertEqual(int(trace[-1]["contacts"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), first)
+                self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
     def test_turn_gap_before_one_length(self):
         # 遅い右折車が停止線を越えてから譲り、直進車を急停止させない。
         # The turning car must yield before overshooting the line,

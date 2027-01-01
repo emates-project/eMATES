@@ -2024,10 +2024,14 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 mustYield = true;
             if (mustYield)
             {
+                // 対向直進車に譲る間、停止線を越えた前端の長さを
+                // 発進余地に戻さない。車両中心はまだ単路上にある。
+                // A turning car may still wait with its nose past the line.
+                // Do not count the overhang as fresh space to accelerate.
+                const bool yieldingThrough = opposing
+                    && headVehicle->localRoute()->turning() == RD::STRAIGHT;
                 const VirtualLeader* leader = new VirtualLeader(
-                    _location->section()->distanceToNext(
-                        _location->lane(), _location->distance())
-                        - _body->bodyLength() / 2,
+                    yieldingThrough ? max(0., ownRoom) : ownRoom,
                     0, VirtualLeader::VEHICLE_CLSEC,
                     "Vehicle ID:" + headVehicle->id());
                 _scene->addLeader(leader);
