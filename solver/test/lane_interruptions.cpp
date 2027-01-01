@@ -133,6 +133,13 @@ namespace
         LaneInSection lane("00003031", &a, &b, new AmuLineSegment(a.point(), b.point()), &road);
         LaneInSection side("00003233", &c, &d, new AmuLineSegment(c.point(), d.point()), &road);
         lane.addSideLane({0, 200}, &side, LanePosition::Left);
+        // 隣接車線の後方探索は、直結する上流車線がなければここで止まる。
+        // Looking back from the adjacent lane must stop at its unconnected end.
+        for (auto* link : {&lane, &side})
+        {
+            check.expect(!link->previousStraightLane() && !link->nextStraightLane(),
+                         "an isolated lane starts without longitudinal links");
+        }
         enum State { Normal, OwnRequest, FarRequest, Recovering };
         for (auto state : {Normal, OwnRequest, FarRequest, Recovering})
         {

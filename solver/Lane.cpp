@@ -53,6 +53,8 @@ Lane::Lane(
     AmuLineSegment* ptLineSegment, LaneBundle* parent)
     : _id(id),
       _parent(parent),
+      _nextStraightLane(nullptr),
+      _previousStraightLane(nullptr),
       _beginConnector(ptBegin),
       _endConnector(ptEnd),
       _lineSegment(ptLineSegment)
