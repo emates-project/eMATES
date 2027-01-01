@@ -629,6 +629,50 @@ class JunctionEntry(unittest.TestCase):
             self.assertEqual(int(trace[-1]["limits"]), 0)
             self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
 
+    def test_dedicated_feeder_delayed_shift(self):
+        # 同一の二車線上で直進予定車がしばらく右折専用車線を走る。
+        # The through car travels in the turn-only lane before a necessary shift.
+        for offset in (600, 700, 800):
+            with self.subTest(offset=offset):
+                paths = simulate(
+                    [(0, GREEN, GREEN)], offset=offset, speed=80, feeder=True,
+                    settings=("LMRS_DISTANCE_M=46", "LMRS_TIME_S=1"))
+                straight, right = paths["000003000005"], paths[TURN_IN]
+                approach = [r for r in straight if r["road"] == "000000000005"]
+                change = next(r for r in approach if int(r["changing"]))
+                self.assertGreater(int(change["ms"]) - int(approach[0]["ms"]), 1000)
+                self.assertNotEqual(approach[0]["lane"], change["lane"])
+                self.assertIn(TURN_IN, {r["road"] for r in straight})
+                self.assertIsNotNone(entry(straight))
+                self.assertIsNotNone(entry(right))
+                self.assertLess(entry(straight), entry(right))
+                for trace in (straight, right):
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertEqual(int(trace[-1]["contacts"]), 0)
+
+    def test_dedicated_feeder_turn_control(self):
+        # 本当に対向右折する場合、隣車線の直進車を仮定しない。
+        # Do not invent a through movement for an actual opposing turn.
+        def paired(offset):
+            return simulate(
+                [(0, GREEN, GREEN)], offset=offset, speed=80, feeder=True,
+                goal=4, settings=("LMRS_DISTANCE_M=46", "LMRS_TIME_S=1"))
+
+        free = paired(12000)[TURN_IN]
+        paths = paired(700)
+        opposing, right = paths["000003000005"], paths[TURN_IN]
+        self.assertFalse(any(int(r["changing"]) for r in opposing))
+        self.assertIsNotNone(entry(opposing))
+        self.assertIsNotNone(entry(right))
+        self.assertEqual(entry(right), entry(free))
+        self.assertEqual([(r["ms"], r["speed"]) for r in right],
+                         [(r["ms"], r["speed"]) for r in free])
+        for trace in (opposing, right):
+            self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+            self.assertEqual(int(trace[-1]["contacts"]), 0)
+
     def test_sleeping_front(self):
         # 休止中の相手が前端を出しているときだけ早めに減速する。
         # Retain the cue only when the sleeping opponent is already committed.
