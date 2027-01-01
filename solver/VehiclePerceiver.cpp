@@ -1801,15 +1801,12 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         assert(thatDir != -1);
 
         const Vehicle* headVehicle = clSection[i]->headVehicle();
-        if ((preview || !headVehicle)
-            && (_localRoute->turning() != RD::RIGHT
-                || nextInter->relativeDirection(thisDir, thatDir) != RD::STRAIGHT))
-            continue;
-        if (!headVehicle)
+        const bool opposing = _localRoute->turning() == RD::RIGHT
+            && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT;
+        if ((preview || !headVehicle) && !opposing) continue;
+        if (opposing && !pastStopLine(ownRoom) && distance <= turnRange
+            && !AppMates::getGVManager().getFlag("DEBUG_FLAG_IGNORE_YIELDING"))
         {
-            if (pastStopLine(ownRoom) || distance > turnRange
-                || AppMates::getGVManager().getFlag("DEBUG_FLAG_IGNORE_YIELDING"))
-                continue;
             // Account for the distance an approaching opponent can cover in the gap.
             const double speed = clSection[i]->speedLimit() / 3600.;
             double range = turnRange + gap * speed;
@@ -1835,11 +1832,12 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 const double restart = distance / target + target / (2 * accel);
                 arrival = min(arrival, max(nearLineArrival, restart));
             }
-            const auto* other = upstreamOpponent(
-                _vehicle, nextInter, clSection[i], thatDir, range, arrival + gap, start);
-            // 短い対向区間で隣接専用車線に入る直進車の見落としを防ぐ。
-            // Trace one adjacent feeder when the actual opposing entry is empty.
             const auto* entry = clSection[i];
+            const Vehicle* other = headVehicle ? nullptr : upstreamOpponent(
+                _vehicle, nextInter, entry, thatDir, range, arrival + gap, start);
+            // 隣の専用車線から、譲って減速した先頭車の前に入る直進車も確認。
+            // A driver making space can lose the lead to a through driver
+            // merging from an adjacent turn-only lane.
             const double v = _behavior->velocity(), brake = -_body->maxDeceleration();
             if (!other && entry->length() < range && brake > 0 && v * v <= 2 * brake * ownRoom)
             {
@@ -1848,18 +1846,27 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 {
                     if (!side || side->parent() != entry->parent()
                         || nextInter->direction(side->endConnector()) != thatDir) continue;
+                    if (headVehicle)
+                    {
+                        const auto* merging = side->headVehicle();
+                        if (!merging || side->length() - merging->distance()
+                                >= entry->length() - headVehicle->distance())
+                            continue;
+                    }
                     other = upstreamOpponent(_vehicle, nextInter, side, thatDir,
                                              range, arrival + gap, start, entry);
                     if (other) break;
                 }
             }
-            if (!other) continue;
-            _scene->addLeader(new VirtualLeader(
-                ownRoom, 0, VirtualLeader::VEHICLE_CLSEC, "Vehicle ID:" + other->id()));
-            isStopped = true;
-            break;
+            if (other)
+            {
+                _scene->addLeader(new VirtualLeader(
+                    ownRoom, 0, VirtualLeader::VEHICLE_CLSEC, "Vehicle ID:" + other->id()));
+                isStopped = true;
+                break;
+            }
         }
-        if (headVehicle == _vehicle) continue;
+        if (!headVehicle || headVehicle == _vehicle) continue;
 
         // 赤でも進路に対応する矢印があれば交錯相手となる。
         // A red main light can still permit the opposing movement by arrow.

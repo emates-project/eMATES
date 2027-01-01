@@ -22,7 +22,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
              follow_ms=None, feeder=False, sleeping=None, blocked=False, skew=False,
              narrow=False, turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None,
-             stops=None, turning_queue=None):
+             stops=None, turning_queue=None, occupied_feeder=False):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -104,6 +104,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             env["EMATES_TEST_CONFLICT_SLEEP"] = str(sleeping)
         if feeder:
             requests.insert(-1, f"{11000+offset-1000},3,6,2-1,0")
+            if occupied_feeder:
+                requests.append("23800,6,1,2-1,0")
         if follow_ms:
             requests = [f"1000,3,{goal},2-1,0", f"{1000+follow_ms},3,{goal},2-1,0"]
         if yellow_pair_ms:
@@ -166,7 +168,9 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         for car in cars:
             paths.setdefault(car["id"], []).append(car)
     if feeder:
-        branch = next(k for k, t in paths.items() if any(r["road"] == "000005000006" for r in t))
+        branch = next(k for k, t in paths.items()
+                      if t[0]["road"] == "000003000005"
+                      and any(r["road"] == "000005000006" for r in t))
         paths.pop(branch)
     # The straight exit and the right turn's approach share an undirected road ID.
     paired = (lead or yellow_pair_ms or storage or follow_ms or blocked
@@ -181,7 +185,10 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
     paths = {trace[0]["road"]: trace for trace in paths.values()}
     straight_in = (f"{other:012}" if crossing else
                    "".join(f"{node:06d}" for node in sorted(chain[-2:])))
-    if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
+    expected = {TURN_IN, straight_in} if turn else {straight_in}
+    if occupied_feeder:
+        expected.add("000005000006")
+    if set(paths) != expected:
         raise AssertionError("missing approach")
     if paired:
         paths["lead"] = leader
@@ -650,6 +657,32 @@ class JunctionEntry(unittest.TestCase):
                     self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
                     self.assertEqual(int(trace[-1]["limits"]), 0)
                     self.assertEqual(int(trace[-1]["contacts"]), 0)
+
+    def test_pending_through_ahead_of_occupied_lane(self):
+        # 直進車線を低速車が先に占有。隣の専用車線から高速車が前方へ合流。
+        # A slower car occupies the through lane before a faster car merges ahead.
+        paths = simulate([(0, GREEN, GREEN)], offset=700, speed=80, feeder=True,
+                         occupied_feeder=True, settings=("LMRS_DISTANCE_M=46", "LMRS_TIME_S=1"))
+        fast, slow, right = (paths[k] for k in ("000003000005", "000005000006", TURN_IN))
+        fast_in = [r for r in fast if r["road"] == "000000000005"]
+        slow_in = {r["ms"]: r for r in slow if r["road"] == "000000000005"}
+        idx = next(i for i, r in enumerate(fast_in) if int(r["changing"]))
+        self.assertGreater(idx, 0)
+        before, merging = fast_in[idx-1:idx+1]
+        other = slow_in[before["ms"]]
+        self.assertIn(fast_in[0]["ms"], slow_in)
+        self.assertNotEqual(before["lane"], other["lane"])
+        self.assertLess(clearance(before), clearance(other))
+        self.assertGreater(float(before["speed"]), float(other["speed"]))
+        self.assertEqual(merging["lane"], slow_in[merging["ms"]]["lane"])
+        for trace in (fast, slow, right):
+            self.assertIsNotNone(entry(trace))
+        self.assertLess(entry(fast), entry(slow))
+        self.assertLess(entry(slow), entry(right))
+        for trace in (right, fast, slow):
+            self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+            self.assertEqual(int(trace[-1]["contacts"]), 0)
 
     def test_dedicated_feeder_turn_control(self):
         # 本当に対向右折する場合、隣車線の直進車を仮定しない。
