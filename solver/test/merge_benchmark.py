@@ -90,6 +90,42 @@ def run(driver, delay, separate=False, count=1, *, approach=False):
         return dict(delay_ms=delay, separate=separate, aligned=approach, **measure(p, count * 2))
 
 
+def catch_up(driver, delay):
+    # 支線の右折車と本線の直進車を自然発生させる。位置・速度の上書きなし。
+    # A slow right turn precedes a fast through car. No forced positions or speeds.
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp)
+        (p / "network.txt").write_text("0,11,1\n1,111111,3,2,0\n2,11,1\n3,11,1\n")
+        (p / "mapPosition.txt").write_text(
+            "0,-400,0,0\n1,0,0,0\n2,400,0,0\n3,-153,-128.5,0\n")
+        (p / "init.txt").write_text(
+            "NUM_THREAD=1\nFLAG_OUTPUT_RUN_INFO=false\nFLAG_OUTPUT_ROUTE_OBSERVATIONS=true\n"
+            "SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n")
+        (p / "speedLimit.txt").write_text("3,1,20\n")
+        (p / "vehicleFamily.txt").write_text("2-1,4.8,2,1.5,0,3,-5,1,0,0\n")
+        (p / "fixedGenerateTable.txt").write_text(
+            f"10000,3,2,2-1,0\n{10000+delay},0,2,2-1,0\n")
+        (p / "signals").mkdir()
+        (p / "signals/000001.msf").write_text("0 86400000 120000 120000\n")
+        (p / "signals/000001.msa").write_text("1\n1 0 2 2 0 2 1 0 2\n")
+        benchmark.simulate(driver, p, END + STEP, trace=True)
+        stats = measure(p, 2)
+        turn, through = stats["passages"]
+        with (p / "motion.csv").open() as f:
+            rows = [r for r in csv.DictReader(f) if r["id"] == through["vehicle"]
+                    and turn["entry_ms"] <= int(r["ms"]) <= through["exit_ms"]]
+        if not rows or rows[0]["road"] != "000000000001":
+            raise AssertionError("expected the through car to follow the turn")
+        preview = [int(r["ms"]) for r in rows if r["merge_preview"] == "1"]
+        # 最終予告から合流判定または通常追従に移るまでの空白も数える。
+        # Include any gap from the last cue until merge or normal following takes over.
+        preview.append(min(turn["exit_ms"], through["entry_ms"]) + STEP)
+        return dict(delay_ms=delay, separate=False, aligned=False, catch_up=True,
+                    min_through_mps=min(float(r["speed"]) for r in rows),
+                    preview_gap_ms=max((b-a-STEP for a, b in zip(preview, preview[1:])), default=0),
+                    **stats)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("driver", type=Path)
@@ -103,7 +139,20 @@ def main():
         raise AssertionError(aligned)
     if cases[-2]["preview_vehicles"]:
         raise AssertionError("prediction across separate exit lanes")
-    benchmark.report(cases + [aligned], args.output)
+    close = catch_up(args.driver, 13500)
+    clear = catch_up(args.driver, 16000)
+    for case in (close, clear):
+        if (case["braking_vehicles"] or case["overlap_pairs"] or case["clipped_ticks"]
+                or case["min_through_mps"] <= 0):
+            raise AssertionError(case)
+    # 旧版は予告が1.4秒途切れ、合流直後に前車との移動制限が2回発動した。
+    # Previously a 1.4 s preview loss led to two front clips just after merging.
+    if (close["preview_vehicles"] != 1 or close["preview_gap_ms"] > 500
+            or close["discharge_headways_ms"][0] > 3000):
+        raise AssertionError(close)
+    if clear["preview_vehicles"]:
+        raise AssertionError(clear)
+    benchmark.report(cases + [aligned, close, clear], args.output)
 
 
 if __name__ == "__main__":
