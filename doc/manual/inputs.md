@@ -181,6 +181,10 @@ LMRS_COOP=0.75
 
 Use finite positive distance [m], time, headways and relaxation time [s]. Nominal headway minus the driver half-width must be at least the minimum. Require 0 ≤ synchronization ≤ cooperation ≤ 1. Relaxation shorter than a tick returns to nominal in one step. Lane lookahead options and discretionary changes remain independent.
 
+車線変更の準備や割り込みで車頭時間が短くなっている間、実前車に追いつくときは追従計算に限って、速度差 [m/s] を自車の最大減速度の大きさ [m/s²] で割った時間を加えます。上限はその運転者の通常車頭時間です。例えば短縮時 0.7 s、通常 1.4 s、最大減速度 5 m/s² なら、前車より 1 m/s 速いときは 0.9 s、4 m/s 速いときは 1.4 s を使います。車線変更の車間受容と時隔の緩和にはこの補正を使いません。
+
+When a lane change or cut-in has reduced the desired headway, a car closing on its physical leader adds the closing speed [m/s] divided by its own maximum braking magnitude [m/s²] to the headway used for following. The driver's nominal headway caps the result. With a reduced target of 0.7 s, a nominal target of 1.4 s and a braking limit of 5 m/s², closing at 1 m/s gives 0.9 s and closing at 4 m/s gives 1.4 s. Lane-change gap acceptance and relaxation keep their original targets.
+
 ビルド先で `ctest -R '^lmrs-benchmark$' --output-on-failure` を実行します。2シードで省略と既定値の明示を照合し、距離と時間を個別に変更します。`solver/lmrs-benchmark.json` に入力、車線別流量・速度、変更開始位置（単路の上流端からの距離）、完了率、誤退出、発地待ちを記録します。同じ発生要求で比較し、校正用と検証用で別の時間帯または地点を使ってください。ここでの合成例は感度分析です。
 
 In the build directory run `ctest -R '^lmrs-benchmark$' --output-on-failure`. Two seeds compare omitted and explicit defaults, then vary distance and time separately. Inspect `solver/lmrs-benchmark.json` for settings, lane flow and speed, start positions measured from the section entrance, completion rate, wrong exits and entry wait. Match demand between runs and reserve separate times or sites for validation when calibrating. This synthetic example measures sensitivity.

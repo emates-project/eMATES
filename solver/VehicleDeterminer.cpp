@@ -80,9 +80,20 @@ void VehicleDeterminer::_determineAcceleration()
         {
             ++_nonpositiveGaps;
         }
-        accelCandidates.push_back(calcAcceleration(
-            gap, _vehicle->velocity() - itr->velocity(),
-            _scene->desiredHeadway()));
+        const double closing = _vehicle->velocity() - itr->velocity();
+        double headway = _scene->desiredHeadway();
+        // 変更準備で短縮した時隔を、実前車に接近する間だけ戻す。
+        // 最大制動で速度差を解消する時間 [ms] を加え、個人の通常値を上限とする。
+        // Only when closing on the actual leader, restore up to the normal
+        // headway by the time [ms] needed to shed the speed difference.
+        // Keep lane-change acceptance and relaxation on the original target.
+        if (itr->vlType() == VirtualLeader::VEHICLE_FRONT && closing > 0
+            && headway < _scene->normalHeadway() && _body->maxDeceleration() < 0)
+        {
+            headway = min(_scene->normalHeadway(),
+                          headway + closing / (-_body->maxDeceleration()));
+        }
+        accelCandidates.push_back(calcAcceleration(gap, closing, headway));
     }
 
     // 最も遅い候補を選ぶ

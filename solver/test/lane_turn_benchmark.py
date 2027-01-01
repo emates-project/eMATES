@@ -1,6 +1,7 @@
 """Measure direct outgoing lane choice with a queue and a legal return route."""
 
 import argparse
+import csv
 from collections import Counter
 from itertools import product
 from pathlib import Path
@@ -16,7 +17,7 @@ END_MS = 500000
 DEMAND = 75
 
 
-def run(exe, family, seed, fanout, direct=None, *, dynamic=False):
+def run(exe, family, seed, fanout, direct=None, *, dynamic=False, varied=False):
     # 0 -> 1 -> 7 -> 2 -> 4. Only the right lane from 7 can turn at 2.
     # The other lane has a legal return via 3 -> 6 -> 5 -> 1.
     with TemporaryDirectory() as tmp:
@@ -44,12 +45,19 @@ def run(exe, family, seed, fanout, direct=None, *, dynamic=False):
             f.write("SPEED_LIMIT_SECTION=80\nSPEED_LIMIT_INTERSECTION=80\n"
                     "FLAG_TRACE_LANE_LOOKAHEAD=true\n")
             f.write(f"FLAG_DYNAMIC_LANE_LOOKAHEAD={str(dynamic).lower()}\n")
+            if varied:
+                f.write("DRIVER_HEADWAY_SPREAD_S=0.14\nFLAG_OUTPUT_MOTION_DIAGNOSTICS=true\n")
             if direct is not None:
                 f.write(f"FLAG_PREFER_DIRECT_TURN_LANES={str(direct).lower()}\n")
         extra = ["-g", "-m"]
         if family == "8-1":
             extra.append("--gen-ev")
         log = simulate(exe, root, END_MS, seed, extra=extra)
+        if varied:
+            with (root / "result/motionDiagnostics.csv").open() as f:
+                for r in csv.DictReader(f):
+                    if r["bound"] == "front" and r["clearance_limited"] == r["excess"] == "1":
+                        raise AssertionError(("forced braking behind a vehicle", r))
         records, counts = outcomes(root, END_MS)
         if counts != {"exited": DEMAND} or "enters intersection while lane changing" in log:
             raise AssertionError(("unexpected exits or interrupted lane change", counts))
@@ -102,6 +110,11 @@ def main():
                 raise AssertionError(("default settings changed", case))
             if run(*case, dynamic=True)[1] != run(*case, True, dynamic=True)[1]:
                 raise AssertionError(("dynamic planning changed", case))
+    # 追従時隔に個人差を与え、待ち行列への接近と分岐車線選択を分けて確認。
+    # Vary the drivers' headways in a queue. Exercise both the mandatory
+    # shift and its direct-lane control, keeping the benchmark output stable.
+    for direct in (False, True):
+        run(args.exe, "2-1", 2, True, direct, varied=True)
     report(results, args.output)
 
 
