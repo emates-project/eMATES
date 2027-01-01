@@ -21,7 +21,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
              feeder=False, sleeping=None, blocked=False, skew=False, narrow=False,
-             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None, stops=None):
+             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None, stops=None,
+             turning_queue=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -108,6 +109,16 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             env["EMATES_TEST_YELLOW_PAIR"] = str(yellow_pair_ms)
         if storage:
             requests = ["1000,3,1,2-1,0", f"{1000+storage[1]},3,1,2-1,0"]
+        if turning_queue:
+            # 赤で右折車を並べ、青で順次発進。対向車は通常の発生表から流す。
+            # Queue right turns on red. Use normal generation for both approaches.
+            lanes, east, turns, through = turning_queue
+            write("network.txt", "0," + lanes * 8 + ",1,2,3,4",
+                  *(f"{n},{lanes * 2},0" for n in range(1, 5)))
+            write("mapPosition.txt", "0,0,0,0", "1,-450,0,0", "2,0,-450,0",
+                  f"3,{east},0,0", "4,0,450,0")
+            write("vehicleFamily.txt", "2-1,4.8,2,1.5,0,3,-5,1,0,0")
+            requests = [f"{t},1,2,2-1,0" for t in turns] + [f"{through},3,1,2-1,0"]
         write("fixedGenerateTable.txt", *requests)
         (p / "signals").mkdir()
         times = [ms for ms, _, _ in phases] + [120000]
@@ -124,7 +135,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             write(f"signals/{via:06d}.msf", f"0 86400000 120000 {change} {120000-change}")
             write(f"signals/{via:06d}.msa", "2", "2 0 2 2 0 2", "1 0 2 1 0 2")
         result = subprocess.run(
-            [str(DRIVER), "-d", str(p) + "/", "-r", str(seed), "-t", "85000" if crossing else "70000", "-s", "-L",
+            [str(DRIVER), "-d", str(p) + "/", "-r", str(seed), "-t", "100000" if turning_queue else "85000" if crossing else "70000", "-s", "-L",
              "--no-generate-random-vehicle", "--no-cache-routing-read", "--no-cache-routing-write"],
             cwd=p, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=45,
             env=env)
@@ -156,8 +167,9 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         branch = next(k for k, t in paths.items() if any(r["road"] == "000005000006" for r in t))
         paths.pop(branch)
     # The straight exit and the right turn's approach share an undirected road ID.
-    if lead or yellow_pair_ms or storage or blocked:
-        # The first of two cars generated on the same approach goes straight.
+    paired = lead or yellow_pair_ms or storage or blocked or (turning_queue and len(turning_queue[2]) == 2)
+    if paired:
+        # Retain both traces when two cars share an approach.
         approach = STRAIGHT_IN if yellow_pair_ms or storage or blocked else TURN_IN
         same = [key for key, trace in paths.items() if trace[0]["road"] == approach]
         if len(same) != 2:
@@ -168,7 +180,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
                    "".join(f"{node:06d}" for node in sorted(chain[-2:])))
     if set(paths) != ({TURN_IN, straight_in} if turn else {straight_in}):
         raise AssertionError("missing approach")
-    if lead or yellow_pair_ms or storage or blocked:
+    if paired:
         paths["lead"] = leader
     return paths
 
@@ -384,6 +396,30 @@ class JunctionEntry(unittest.TestCase):
                 self.assertEqual(entry(turn) < entry(straight), turn_first)
                 self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
 
+    def test_queued_turns_on_green(self):
+        # 発生を1刻みずらした場合、先行右折車のない場合も確認。
+        # Vary through arrival by one tick and remove the first right turn.
+        for lanes, east, seed, green, through in (
+                ("1", 322, 3, 39000, 26000), ("2", 426.81, 2, 39300, 22000)):
+            for delta, turns in ((-100, (10000, 12000)), (0, (10000, 12000)),
+                                 (100, (10000, 12000)), (2500, (10000, 12000)),
+                                 (0, (12000,))):
+                with self.subTest(lanes=lanes, delta=delta, turns=turns):
+                    diag = []
+                    paths = simulate([(0, RED, RED), (green, GREEN, GREEN)],
+                                     speed=80, seed=seed, diagnostics=diag,
+                                     settings=("DRIVER_HEADWAY_SPREAD_S=0.14",
+                                               "FLAG_OUTPUT_MOTION_DIAGNOSTICS=true"),
+                                     turning_queue=(lanes, east, turns, through + delta))
+                    self.assertEqual(len(paths), len(turns) + 1)
+                    for trace in paths.values():
+                        self.assertIsNotNone(entry(trace))
+                        self.assertLess(entry(trace), 65000)
+                        self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                    self.assertFalse([r for r in diag if r["excess"] == "1"])
+                    self.assertEqual(entry(paths[TURN_IN]) < entry(paths[STRAIGHT_IN]),
+                                     len(turns) == 1 or delta == 2500)
+
     def test_turn_gap_before_one_length(self):
         # 遅い右折車が停止線を越えてから譲り、直進車を急停止させない。
         # The turning car must yield before overshooting the line,
@@ -447,6 +483,23 @@ class JunctionEntry(unittest.TestCase):
                 self.assertEqual(entry(straight) < 46100, gap != 280)
                 if gap != 280:
                     self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
+    def test_slowing_turn_on_green(self):
+        # 青でも旋回減速で到着が遅れる。隣の十分な車間は維持する。
+        # Braking can delay entry on green too. Keep the next usable opening.
+        for gap in (142, 144):
+            with self.subTest(gap=gap):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=1500,
+                                 narrow=True, turn_gap=gap, turn_start=(50, 19.8),
+                                 settings=("RIGHT_TURN_LANE_LENGTH=50", "LMRS_MAX_HEADWAY_S=1.9"))
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), gap == 144)
+                if gap == 142:
+                    self.assertGreaterEqual(min(clearance(r) for r in turn
+                                                if int(r["ms"]) < entry(straight)), -1.e-6)
 
     def test_slowing_turn_on_yellow(self):
         # 減速中の右折車の入口到着と1車長手前での判断。隣接する
