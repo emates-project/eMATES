@@ -1211,7 +1211,8 @@ constexpr double nearLineArrival = 3000.;
 // Distances [m], times [ms], speeds [m/ms].
 struct TurnStart
 {
-    double distance, speed, target, acceleration, gap, yellowDecel;
+    double distance, speed, target, acceleration, gap, approachDecel;
+    bool yellow;
     bool active() const { return target > 0 && acceleration > 0; }
     bool rolling() const { return speed > target; }
 
@@ -1241,14 +1242,16 @@ struct TurnStart
         const double before = distance - length;
         const bool nearSwitch = before >= 0 && before <= stopping + speed * dt;
         bool shortStop = stopping <= length;
-        if (yellowDecel > 0)
+        // 青で次の刻みに停止距離が1車長を切り得るなら直近判定を使う。
+        // Keep the near-line rule if the stop can fit in one length next tick.
+        if (approachDecel > 0 && (yellow || stopping > length + speed * dt))
         {
-            // 黄で減速中は現速一定だと到着を早く見積もる。既知の減速
+            // 旋回に向けた減速中は現速一定だと到着を早く見積もる。既知の減速
             // を旋回速度まで延長し、入口での車間と切替時の速度を確認。
-            // On yellow, coasting can overestimate the available gap.
+            // While slowing for a turn, coasting can overestimate the available gap.
             // Continue the observed braking down to turn speed to predict
             // entry time and speed at the one-length switch.
-            const double b = min(yellowDecel, decel);
+            const double b = min(approachDecel, decel);
             const auto speedAt = [&](double metres) {
                 return sqrt(max(target * target, speed * speed - 2 * b * metres));
             };
@@ -1707,11 +1710,37 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         if (_behavior->velocity() > speed ? approaching : launching)
             crossingSpeed = speed;
     }
+    // 先行車の後ろで旋回速度をまたいでも、停止余地のあるうちに
+    // 入口1車長手前の譲り判定を先読みする。
+    // A queued turn can cross the turn-speed threshold while following.
+    // Preview the one-length entry rule while braking is still feasible.
+    bool queued = false;
+    if (approaching && _behavior->velocity() > 1.e-6 && _body->maxDeceleration() < 0)
+    {
+        const double v = _behavior->velocity(), b = -_body->maxDeceleration();
+        const double dt = AppMates::getTimeManager().unit();
+        const double stop = brakingTravel(v, b, v / b, dt);
+        if (distance <= _body->bodyLength() + stop + v * dt)
+        {
+            // 先行車後端が停止線の先に1台分の空間を残したら通常の判定。
+            // Resume ordinary gap choice once a vehicle fits beyond the line.
+            const double space = ownRoom + _body->bodyLength() + _body->jamDistance();
+            for (const auto* leader : _scene->leaders())
+            {
+                if (leader->vlType() == VirtualLeader::VEHICLE_FRONT
+                    && leader->distance() < space)
+                {
+                    queued = true;
+                    break;
+                }
+            }
+        }
+    }
     const TurnStart start{distance, _behavior->velocity(), crossingSpeed,
                           _body->maxAcceleration(), gap,
+                          approaching ? max(0., -_vehicle->accel()) : 0.,
                           approaching && nextInter->signal()->mainColor(thisDir)
-                                  == SignalColor::MainState::YELLOW
-                              ? max(0., -_vehicle->accel()) : 0.};
+                                  == SignalColor::MainState::YELLOW};
     const bool clearing = nextInter->signal() && pastStopLine(ownRoom)
         && nextInter->permission(thisDir, _localRoute->turning(), nullptr)
             == Signal::Permission::PROHIBITION;
@@ -1935,6 +1964,10 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                     inside += lane->length();
                 }
             }
+            if (queued && headVehicle->localRoute()->turning() == RD::STRAIGHT
+                && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT
+                && thatTti < nearLineArrival + gap)
+                mustYield = true;
             if (mustYield)
             {
                 const VirtualLeader* leader = new VirtualLeader(
