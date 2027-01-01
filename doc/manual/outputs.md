@@ -350,6 +350,24 @@ lnfs  time,volume,density,space_mean_speed
 - `lnfd` は通過時の記録で、末尾は単路旅行時間 ms、停止回数、累積停止時間 ms。速度 0.1 m/s 未満で停止時間を加算し、停止が1秒に達した時に回数を加算する。発生直後の距離しきい値未満は除外。 / Passage records end in travel time (ms), stop count and accumulated pause time (ms). After the origin distance threshold, speeds below 0.1 m/s accumulate pause time. Count a stop once the pause reaches one second.
 - `lnfs` は更新時の交通量（台/h）、密度（台/km）、空間平均速度（km/h）。在車時間の合計が0なら速度は自由流速度。無信号交差点では `INTERVAL_RENEW_LINK_FLOW`（既定120秒）、信号ありではサイクルの先頭で更新する。制限速度の変更時にも更新する。同一ステップの更新は交差点ごとに一度だけ集計する。 / Link updates report flow (veh/h), density (veh/km) and space mean speed (km/h). Zero total vehicle time gives free-flow speed. Unsignalized nodes update at the configured interval (default 120 s). Signals update at cycle start. Speed limit changes can trigger updates too. Multiple triggers at a junction in one step close a single observation window.
 
+#### 出口車線別の流出・滞留・退出順 / Discharge, retention and exit order by exit lane
+
+[analyze_lanes.py](analyze_lanes.py) は計算終了後に `lnfd` を読み、通過済みの車を単路の出口車線別に集計する。設定例は Data1 の 1→0 で、0→2 と 0→3 だけに流出する需要を使う。`linkFlowMonitor.txt` に `1,1,0`、`2,0,2`、`3,0,3` を各1行で記入し、詳細出力を有効にして全車退出まで実行する。出力先が `result/` の場合、リポジトリのルートで以下を実行すると標準出力にCSVを得る。
+
+Run [analyze_lanes.py](analyze_lanes.py) after the simulation to group completed `lnfd` traversals by exit lane. For the Data1 approach 1→0 with traffic continuing only to 2 and 3, put `1,1,0`, `2,0,2` and `3,0,3` on separate lines in `linkFlowMonitor.txt`. Enable detailed monitors through final exit. From the repository root, with results under `result/`, these commands write CSV to stdout.
+
+```sh
+python3 -B doc/manual/analyze_lanes.py result/inst/lnfd000001.txt --window-ms 60000 --outgoing result/inst/lnfd000002.txt result/inst/lnfd000003.txt
+python3 -B doc/manual/analyze_lanes.py result/inst/lnfd000001.txt --details --outgoing result/inst/lnfd000002.txt result/inst/lnfd000003.txt
+```
+
+- `from_id,via_id` は観測方向。流入時刻は流出時刻から単路旅行時間を引く。`--outgoing` を使う場合、同じ計算の全流出方向を指定する。同じ車の単路流出以降、次の同一単路への再流入前で、最初に入った流出先単路の終点が `to_id` になる。該当がない場合や同時に複数の候補がある場合はエラー。記録欠損があると後の通過に誤対応し得る。途中終了、充電への入庫、終点など次の単路を保証できない場合は `--outgoing` を省き、出口車線だけで比較する（`to_id` は空欄）。
+- `from_id,via_id` give the monitored direction. Entry time is exit time minus section travel time. For `--outgoing`, supply every outgoing direction from the same run. The first subsequent outgoing entry by the same vehicle, before any repeat visit to the approach, identifies the next section's endpoint `to_id`. Missing matches and simultaneous alternatives are errors. Gaps in coverage can misidentify a later visit. Omit `--outgoing` for interrupted runs, station admissions or terminal approaches without a guaranteed next section. This groups by exit lane alone and leaves `to_id` empty.
+- 窓は `[start_ms,end_ms)`。既定は時刻0から最後の退出時刻の1 ms後まで、幅60,000 ms。`--start-ms` と `--end-ms` で指定できる。`at_start + entered − discharged = at_end`。`retained` は窓の始めから終わりまで残った通過数。全て実際の出口車線で事後分類する。途中の車線や停止列の観測には下記の `queue` を使う。未退出車は集計に入らない。
+- Windows are `[start_ms,end_ms)`, defaulting to 60,000 ms from zero through the last exit, ending 1 ms after it. Override with `--start-ms` and `--end-ms`. The balance is `at_start + entered − discharged = at_end`. `retained` counts traversals present throughout the window. Grouping uses the eventual exit lane. Use `queue` below for observed queues. Unfinished traversals are absent.
+- `--details` の `earlier_exiting_later` は同じ比較群で自車より早く入り、遅く出た通過数。同時流入・同時流出は除外し、再訪は別に扱う。流出時刻が窓内の各通過について全期間の相手と比較し、合計を `inverted_pairs`、最大値を `max_inversions` とする。実際の追越し回数や危険な割り込みの判定には使えない。
+- In `--details`, `earlier_exiting_later` counts strictly earlier entrants that exit strictly later in the same group. Ties are excluded and repeat visits are separate. Each exit is compared against the full run. For exits in each window, `inverted_pairs` and `max_inversions` report the sum and maximum. These counts alone cannot identify overtaking or unsafe merges.
+
 ### 流入・車列 / Inflow and convoys
 
 ```text

@@ -864,6 +864,11 @@ if(BUILD_MATES_CALC)
     add_test(NAME link-flow COMMAND link-flow-test)
     set_tests_properties(link-flow PROPERTIES LABELS "short;routing" TIMEOUT 60)
 
+    add_test(NAME lane-passages
+      COMMAND "${PYTHON_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test/lane_passages.py"
+              $<TARGET_FILE:advmates-calc>)
+    set_tests_properties(lane-passages PROPERTIES LABELS "short;manual;traffic;measurement" TIMEOUT 60)
+
     add_executable(lane-queue-test test/lane_queue.cpp)
     target_link_libraries(lane-queue-test ${LIBMATES})
     UseModules_target_link_libraries_for_matesutil(lane-queue-test)
