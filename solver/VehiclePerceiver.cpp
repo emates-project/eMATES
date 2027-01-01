@@ -115,7 +115,7 @@ namespace
                               : "VELOCITY_AT_TURNING_LEFT") / 3600.;
     }
 
-    // 旋回の仮想先行車と同一車線の実車で追従減速を共通に見積もる。
+    // 旋回の仮想先行車と経路上の実車で追従減速を共通に見積もる。
     // Predict braking behind either a virtual turn leader or a real car.
     double projectedBraking(const Vehicle* car, double speed, double target,
                             double gap, double headway)
@@ -128,68 +128,86 @@ namespace
                    min(0., body->maxAcceleration() * (1 - ratio * ratio)));
     }
 
-    bool mustBrake(const Vehicle* car, double room, ulint remaining, RelativeDirection turn)
+    // 黄での越線予測だけ、選択済みの局所経路の最初の流出車線まで見る。
+    // Only for yellow prediction, follow the selected path to its first exit
+    // lane. Gap is bumper-to-bumper [m], including intervening connectors.
+    const ObjectInLane* yellowLeader(const Vehicle* car, double& gap)
+    {
+        const auto* lane = car->location()->lane();
+        const auto* front = lane->frontAgent(car);
+        double offset = -car->distance() - car->bodyLength() / 2;
+        if (!front)
+        {
+            const auto& path = car->localRoute()->localRoute();
+            auto it = find(path.begin(), path.end(), lane);
+            if (it == path.end() || it + 1 == path.end()
+                || *(it + 1) != car->location()->nextLane())
+                return nullptr;
+            while (++it != path.end())
+            {
+                offset += lane->length();
+                lane = *it;
+                front = lane->tailAgent();
+                if (front) break;
+            }
+        }
+        if (front) gap = offset + front->distance() - front->bodyLength() / 2;
+        return front;
+    }
+
+    bool mustBrake(const Vehicle* car, double room, ulint remaining,
+                   RelativeDirection turn, const ObjectInLane* leader = nullptr,
+                   double gap = 0)
     {
         double speed = car->velocity(); // m/ms
         if (speed <= 0) return true;
         const auto* body = car->body();
         if (speed * speed > -2 * body->maxDeceleration() * room) return false;
-
-        auto& clock = AppMates::getTimeManager();
         if (room >= speed * remaining) return true;
-        if (turn != RD::LEFT && turn != RD::RIGHT) return false;
 
-        // 旋回のための追従減速だけを時間刻みごとに見積もる。対向車の
-        // 車線変更中の車間は並列更新されるので、標準の希望車頭時間を使う。
-        // Project only turn-induced braking. Use nominal headway because
-        // lane-change headways can be updated concurrently on other cars.
-        const double target = max(0., turnSpeed(turn));
-        const double headway = car->scene()->normalHeadway(); // ms
-        while (remaining && speed > target && room >= target * remaining)
+        // 旋回と実前車への追従の強い方を各刻みで選ぶ。並列更新中の
+        // 車線変更用の車間を読まず、通常の希望車頭時間 [ms] を使う。
+        // Apply the stronger of turn and following braking per step. Use
+        // normal headway [ms] since lane-change headways can change in parallel.
+        const bool turning = turn == RD::LEFT || turn == RD::RIGHT;
+        if (!turning && !leader) return false;
+        const double target = turning ? max(0., turnSpeed(turn)) : 0.;
+        const double headway = car->scene()->normalHeadway();
+        const auto step = AppMates::getTimeManager().unit();
+        double u = leader ? leader->velocity() : 0.;
+        // 同じ旋回に向けた減速を、停止まで外挿しない。
+        // Do not extrapolate braking for the same turn all the way to rest.
+        const auto* front = turning ? dynamic_cast<const Vehicle*>(leader) : nullptr;
+        const bool sameTurn = front && front->localRoute()->turning() == turn
+            && (front->location()->intersection()
+                || front->location()->section() == car->location()->section());
+        const double floorSpeed = sameTurn && u > target ? target : 0.;
+        while (remaining)
         {
-            const double gap = turnGap(car, room + car->bodyLength() / 2);
-            const double accel = projectedBraking(car, speed, target, gap, headway);
-            const auto dt = min(clock.unit(), remaining);
-            speed = max(target, speed + accel * dt);
+            if (!leader && (speed <= target || room < target * remaining)) return false;
+            const auto dt = min(step, remaining);
+            double next = speed;
+            if (turning && speed > target)
+            {
+                const double toTurn = turnGap(car, room + car->bodyLength() / 2);
+                const double accel = projectedBraking(car, speed, target, toTurn, headway);
+                next = max(target, speed + accel * dt);
+            }
+            if (leader)
+            {
+                if (gap <= 1.e-12) return true;
+                const double accel = projectedBraking(car, speed, u, gap, headway);
+                next = min(next, max(0., speed + accel * dt));
+                u = max(floorSpeed, u + leader->accel() * dt);
+                gap += (u - next) * dt;
+            }
+            speed = next;
             room -= speed * dt;
             remaining -= dt;
+            if (room < 0) return false;
             if (room >= speed * remaining) return true;
         }
         return false;
-    }
-
-    // 減速中の同一車線の先行車に追従したとき、黄の残りで前端が届くか。
-    // Predict the front crossing behind a slowing leader in the same lane.
-    bool cannotFollowThrough(const Vehicle* car, const ObjectInLane* leader,
-                             double room, ulint remaining)
-    {
-        const auto* body = car->body();
-        const double brake = -body->maxDeceleration();
-        double v = car->velocity();
-        // 停止可能な場合に限り、停止までの時間を予測の上限とする。
-        // Only consider a feasible stop and look ahead at most one braking time.
-        if (brake <= 0 || v * v > 2 * brake * room || brake * remaining > v)
-            return false;
-
-        // 保証される制動範囲内で、現在の前車減速と通常車頭時間を用いる。
-        // Use the current leader deceleration and normal following headway.
-        double gap = leader->distance() - car->distance()
-            - (leader->bodyLength() + car->bodyLength()) / 2;
-        double u = leader->velocity();
-        const auto step = AppMates::getTimeManager().unit();
-        const double headway = car->scene()->normalHeadway();
-        while (remaining)
-        {
-            if (gap <= 1.e-12) return true;
-            const auto dt = min(remaining, step);
-            v = max(0., v + projectedBraking(car, v, u, gap, headway) * dt);
-            u = max(0., u + leader->accel() * dt);
-            room -= v * dt;
-            if (room < 0) return false;
-            gap += (u - v) * dt;
-            remaining -= dt;
-        }
-        return true;
     }
 
     bool mustBrake(const Vehicle* car, double room, const Signal* signal, int dir,
@@ -197,21 +215,29 @@ namespace
     {
         auto& clock = AppMates::getTimeManager();
         const auto remaining = signal->yellowRemaining(dir, clock.time());
-        // 減速中は前車への追従等で、予測より越線が遅れる場合がある。
-        // 停止可能なうちに最後の1刻みに依存する通過を見送る。
-        // While already slowing, following can delay the front crossing.
-        // Leave one observation step if a physical stop is still possible.
-        // 前車がいる場合、今は加速中でも次の刻みで追従減速しうる。
-        // A following vehicle can start slowing after its last possible stop.
         const auto step = min(remaining, clock.unit());
-        const auto* leader = clearance ? car->location()->lane()->frontAgent(car) : nullptr;
-        const bool following = leader && room >= car->velocity() * (remaining - step);
-        if (leader && !following && car->localRoute()->turning() == RD::STRAIGHT
-            && leader->velocity() < car->velocity() && leader->accel() < 0
-            && cannotFollowThrough(car, leader, room, remaining - step))
-            return true;
-        const auto margin = car->accel() < 0 || following ? step : 0;
-        return mustBrake(car, room, remaining - margin, car->localRoute()->turning());
+        const auto turn = car->localRoute()->turning();
+        const double v = car->velocity(), b = -car->body()->maxDeceleration();
+        // 停止可能な間だけ見積もる。停止線から見ても追従範囲外なら除く。
+        // Ignore a tail too far downstream to cause braking even at the line.
+        if (clearance && b > 0 && v * v <= 2 * b * room)
+        {
+            double gap = 0;
+            const auto* leader = yellowLeader(car, gap);
+            if (leader && gap - room <= car->determiner()->calcSafetyDistance(
+                    v, v, car->scene()->normalHeadway()))
+            {
+                // 自車線で追従中や遅い前車に追いつく場合は1刻み余裕を取る。
+                // Keep one step in reserve. Bound simulation by one braking time.
+                const bool closing = leader->velocity() < v;
+                const auto horizon = remaining - step;
+                if (room >= v * horizon && (gap <= room || closing)) return true;
+                if (closing && b * horizon <= v)
+                    return mustBrake(car, room, horizon, turn, leader, gap);
+            }
+        }
+        const auto margin = car->accel() < 0 ? step : 0;
+        return mustBrake(car, room, remaining - margin, turn);
     }
 
     // 黄なしで終わる矢印だけ、通常の停止判断距離を走る時間内で予見する。

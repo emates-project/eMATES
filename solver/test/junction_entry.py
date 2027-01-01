@@ -20,9 +20,9 @@ JUNCTION = "000000"
 def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, splits_at=(),
              settings=(), crossing=None, seed=1, goal=1, turn_goal=2, lead=0, upstream=GREEN,
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
-             feeder=False, sleeping=None, blocked=False, skew=False, narrow=False,
-             turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None, stops=None,
-             turning_queue=None):
+             follow_ms=None, feeder=False, sleeping=None, blocked=False, skew=False,
+             narrow=False, turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None,
+             stops=None, turning_queue=None):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -104,6 +104,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             env["EMATES_TEST_CONFLICT_SLEEP"] = str(sleeping)
         if feeder:
             requests.insert(-1, f"{11000+offset-1000},3,6,2-1,0")
+        if follow_ms:
+            requests = [f"1000,3,{goal},2-1,0", f"{1000+follow_ms},3,{goal},2-1,0"]
         if yellow_pair_ms:
             requests = ["1000,3,1,2-1,0", "4000,3,1,2-1,0"]
             env["EMATES_TEST_YELLOW_PAIR"] = str(yellow_pair_ms)
@@ -167,10 +169,11 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
         branch = next(k for k, t in paths.items() if any(r["road"] == "000005000006" for r in t))
         paths.pop(branch)
     # The straight exit and the right turn's approach share an undirected road ID.
-    paired = lead or yellow_pair_ms or storage or blocked or (turning_queue and len(turning_queue[2]) == 2)
+    paired = (lead or yellow_pair_ms or storage or follow_ms or blocked
+              or (turning_queue and len(turning_queue[2]) == 2))
     if paired:
         # Retain both traces when two cars share an approach.
-        approach = STRAIGHT_IN if yellow_pair_ms or storage or blocked else TURN_IN
+        approach = STRAIGHT_IN if yellow_pair_ms or storage or follow_ms or blocked else TURN_IN
         same = [key for key, trace in paths.items() if trace[0]["road"] == approach]
         if len(same) != 2:
             raise AssertionError("missing leader or follower")
@@ -938,6 +941,45 @@ class JunctionEntry(unittest.TestCase):
         default = run(41900, "true")
         disabled = run(41900, "true", "FLAG_YELLOW_CLEARANCE=false")
         self.assertEqual([r["speed"] for r in default], [r["speed"] for r in disabled])
+
+    def test_yellow_exit_queue_and_turn_following(self):
+        # 黄の残りに対して流出先の車列や旋回中の前車への追従で失速する。
+        # A queue beyond the junction or a turning leader can delay crossing.
+        release = 65000
+
+        def check(red, stop, *, logit=True, settings=(), **kwargs):
+            phases = [(0, RED, GREEN), (red - 10000, RED, YELLOW),
+                      (red, RED, RED), (release, RED, GREEN)]
+            paths = simulate(phases, turn=False, speed=80,
+                             settings=(f"FLAG_YELLOW_LOGIT={str(logit).lower()}",
+                                       "FLAG_YELLOW_CLEARANCE=true",
+                                       "YELLOW_REACTION_TIME=1.1", *settings),
+                             **kwargs)
+            self.assertLess(entry(paths["lead"]), red)
+            trace = paths[STRAIGHT_IN]
+            self.assertEqual(int(trace[-1]["limits"]), 0)
+            self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+            if stop:
+                self.assertHeld(trace, release)
+                self.assertGreater(entry(trace), release)
+            else:
+                last = next(r for r in trace if int(r["ms"]) == red - 100)
+                self.assertTrue(last["road"] != STRAIGHT_IN or clearance(last) < 0)
+
+        # 同じ出口でも黄に余裕があれば通す。遠方の列は最後の刻みも妨げない。
+        # Allow more time to cross by delaying red. A distant queue must not
+        # prevent crossing on the final step of yellow.
+        for logit in (False, True):
+            for distance, red, stop in ((35, 48900, True), (35, 49500, False),
+                                        (140, 48700, False)):
+                with self.subTest(logit=logit, distance=distance, red=red):
+                    check(red, stop, span=600, storage=(distance, 14000, 58500), logit=logit)
+
+        for goal in (2, 4):
+            for red, stop in ((31700, True), (32500, False)):
+                with self.subTest(goal=goal, red=red):
+                    check(red, stop, span=455, goal=goal, follow_ms=2000, seed=5,
+                          settings=("DRIVER_HEADWAY_SPREAD_S=0.14",))
 
     def test_yellow_accelerating_follower(self):
         # 通過までの余裕が1刻み未満。青の対照走行で判断前の状態を確認する。
