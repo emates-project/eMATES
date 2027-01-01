@@ -14,6 +14,7 @@
 #include "GVManager.hpp"
 #include "Intersection.hpp"
 #include "Lane.hpp"
+#include "LaneShiftWindow.hpp"
 #include "ODNode.hpp"
 #include "RandomNumberGenerator.hpp"
 #include "RelativeDirection.hpp"
@@ -1489,7 +1490,12 @@ const Vehicle* upstreamOpponent(
     const Lane* lane = entry;
     double distance = entry->length();
     size_t count = 0;
-    while (distance < range && count < maxSteps && !lane->previousLanes().empty())
+    // 隣の専用車線に到着した先頭車も、変更前から同じ進路検査に通す。
+    // Keep the visible head of an adjacent feeder in the prediction until
+    // it shifts. Never look past it for an earlier upstream opponent.
+    const Vehicle* car = through ? entry->headVehicle() : nullptr;
+    while (!car && distance < range && count < maxSteps
+           && !lane->previousLanes().empty())
     {
         path[count++] = lane;
         lane = lane->previousStraightLane();
@@ -1505,64 +1511,80 @@ const Vehicle* upstreamOpponent(
             break;
         if (via && via->relativeDirection(lane) != RD::STRAIGHT) break;
         distance += lane->length();
-        const auto* car = lane->headVehicle();
-        if (!car) continue;
+        car = lane->headVehicle();
+    }
+    if (!car) return nullptr;
 
-        distance -= car->distance();
-        if (car == turning || car->behavior()->sleepDuration() > 0
-            || car->velocity() <= 1.e-6 || distance > range
-            || (!start.active() && distance / car->velocity() >= latest))
-            break;
+    distance -= car->distance();
+    if (car == turning || car->behavior()->sleepDuration() > 0
+        || car->velocity() <= 1.e-6 || distance > range
+        || (!start.active() && distance / car->velocity() >= latest))
+        return nullptr;
 
-        // 先頭車の既知の走行レーンと途中の信号を順に照合する。
-        // Only the first car is visible. Check its lane plan and each signal.
-        double room = lane->length() - car->distance() - car->bodyLength() / 2;
-        while (count)
-        {
-            const auto* next = path[--count];
-            const auto* plan = lane == car->location()->lane()
-                ? car->location()->nextLane() : nullptr;
-            if (!plan) plan = car->localRoute()->next(lane);
-            if (plan && next != plan) return nullptr;
-            const auto* node = dynamic_cast<const Intersection*>(next->parent());
-            if (node && lane->parent() != node
-                && !projectsThrough(car, node, next->beginDirection(),
-                                    next->endDirection(), room))
+    // 先頭車の既知の走行レーンと途中の信号を順に照合する。
+    // Only the first car is visible. Check its lane plan and each signal.
+    double room = lane->length() - car->distance() - car->bodyLength() / 2;
+    while (count)
+    {
+        const auto* next = path[--count];
+        const auto* plan = lane == car->location()->lane()
+            ? car->location()->nextLane() : nullptr;
+        if (!plan) plan = car->localRoute()->next(lane);
+        if (plan && next != plan) return nullptr;
+        const auto* node = dynamic_cast<const Intersection*>(next->parent());
+        if (node && lane->parent() != node
+            && !projectsThrough(car, node, next->beginDirection(),
+                                next->endDirection(), room))
+            return nullptr;
+        room += next->length();
+        lane = next;
+    }
+
+    // 直近の交差点の転向とは別に，対象交差点の行先と交錯を確認。
+    // The local turn can belong to an earlier node. Check the target exit.
+    const auto* out = car->globalRoute()->next(target->next(dir), target);
+    const int exit = out ? target->direction(out) : -1;
+    if (exit < 0 || !projectsThrough(car, target, dir, exit, room)) return nullptr;
+    const auto turn = target->relativeDirection(dir, exit);
+    if (turn != RD::STRAIGHT && turn != RD::LEFT) return nullptr;
+    // 対向車が隣の専用車線に入っても、直進に車線変更が必要なら追う。
+    // A through car entering a turn-only lane must change lanes before
+    // this junction. Do not project a shift if it can keep its lane.
+    if (through)
+    {
+        if (turn != RD::STRAIGHT) return nullptr;
+        for (const auto* branch : entry->nextLanes())
+            if (branch->parent() == target && branch->endDirection() == exit)
                 return nullptr;
-            room += next->length();
-            lane = next;
-        }
-
-        // 直近の交差点の転向とは別に，対象交差点の行先と交錯を確認。
-        // The local turn can belong to an earlier node. Check the target exit.
-        const auto* out = car->globalRoute()->next(target->next(dir), target);
-        const int exit = out ? target->direction(out) : -1;
-        if (exit < 0 || !projectsThrough(car, target, dir, exit, room)) break;
-        const auto turn = target->relativeDirection(dir, exit);
-        if (turn != RD::STRAIGHT && turn != RD::LEFT) break;
-        // 対向車が隣の専用車線に入っても、直進に車線変更が必要なら追う。
-        // A through car entering a turn-only lane must change lanes before
-        // this junction. Do not project a shift if it can keep its lane.
-        if (through)
+        // 最大制動でも車線変更が間に合わない車を直進扱いしない。
+        // Once even full braking leaves no time to start and finish a
+        // shift, the adjacent head cannot enter on the through lane.
+        const auto* section = car->location()->section();
+        if (lane == entry && section && !car->decision()->isLaneChangeActive())
         {
-            if (turn != RD::STRAIGHT) break;
-            for (const auto* branch : entry->nextLanes())
-                if (branch->parent() == target && branch->endDirection() == exit)
-                    return nullptr;
+            const double dt = AppMates::getTimeManager().unit();
+            const double lateral
+                = AppMates::getGVManager().getNumeric("ERROR_VELOCITY") / 3600.;
+            const LaneShiftWindow window(section->laneWidth(), lateral, dt,
+                                         car->body()->maxAcceleration());
+            const double brake = -car->body()->maxDeceleration();
+            if (window.steps < 0
+                || (brake > 0 && brakingTravel(car->velocity(), brake,
+                                               window.steps * dt, dt) >= distance))
+                return nullptr;
         }
-        const Lane* across = through ? through : entry;
-        const auto* planned = car->localRoute()->next(across);
-        for (const auto* branch : across->nextLanes())
-        {
-            if (planned && planned != branch) continue;
-            if (branch->parent() != target || branch->endDirection() != exit) continue;
-            const bool predict = start.active() && turn == RD::STRAIGHT;
-            const auto area = crossingArea(turning, branch, car, predict,
-                                           predict ? &start : nullptr, distance);
-            if (area.projected ? area.blocked
-                : area.first >= 0 && distance / car->velocity() < latest) return car;
-        }
-        break;
+    }
+    const Lane* across = through ? through : entry;
+    const auto* planned = car->localRoute()->next(across);
+    for (const auto* branch : across->nextLanes())
+    {
+        if (planned && planned != branch) continue;
+        if (branch->parent() != target || branch->endDirection() != exit) continue;
+        const bool predict = start.active() && turn == RD::STRAIGHT;
+        const auto area = crossingArea(turning, branch, car, predict,
+                                       predict ? &start : nullptr, distance);
+        if (area.projected ? area.blocked
+            : area.first >= 0 && distance / car->velocity() < latest) return car;
     }
     return nullptr;
 }
@@ -1825,7 +1847,6 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
                 for (const auto* side : {entry->rightLane(mid), entry->leftLane(mid)})
                 {
                     if (!side || side->parent() != entry->parent()
-                        || side->headVehicle()
                         || nextInter->direction(side->endConnector()) != thatDir) continue;
                     other = upstreamOpponent(_vehicle, nextInter, side, thatDir,
                                              range, arrival + gap, start, entry);
