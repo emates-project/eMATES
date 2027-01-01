@@ -1442,6 +1442,17 @@ bool canPrepareStart(const Vehicle* car, const ObjectInLane* other,
     return brakingTravel(u, brake, horizon, dt) >= remaining;
 }
 
+// 最大制動でも車両中心が交差点に入るか。前端だけ進入した車に限る。
+// A vehicle straddling the line whose centre cannot stop short [m, ms].
+bool cannotStopBeforeEntry(const Vehicle* car, const Section* road, const Lane* lane)
+{
+    const double centre = road->distanceToNext(lane, car->distance());
+    const double v = car->velocity(), b = -car->body()->maxDeceleration();
+    const double dt = AppMates::getTimeManager().unit();
+    return centre < car->bodyLength() / 2 && b > 0
+        && brakingTravel(v, b, v / b, dt) > centre;
+}
+
 // 予定経路と通行規制・信号のすべてが合う場合に限り先読みする。
 // Only project a permitted movement along the actual route.
 bool projectsThrough(const Vehicle* car, const Intersection* node, int in,
@@ -1644,8 +1655,13 @@ bool VehiclePerceiver::_shouldStopByCollisionInIntersection(
                 && canPrepareStart(_vehicle, other, room, remaining))
                 return false;
         }
+        // 右折待ちの前端の張り出しを、交錯車の進入後も発進余地にしない。
+        // Continue to exclude the turner's overhang from its available
+        // space when the vehicle it yields to enters the junction.
+        const bool waitingTurn = area.first >= 0 && _localRoute->turning() == RD::RIGHT;
         _scene->addLeader(new VirtualLeader(
-            room, 0, VirtualLeader::VEHICLE_CLINT, "Vehicle ID:" + other->id()));
+            waitingTurn ? max(0., room) : room, 0, VirtualLeader::VEHICLE_CLINT,
+            "Vehicle ID:" + other->id()));
         return true;
     };
 
@@ -1901,7 +1917,15 @@ bool VehiclePerceiver::_shouldStopByCollisionInSection(
         // Do not reverse priority after both fronts crossed the line.
         const bool prohibited = thatPermission == Signal::Permission::PROHIBITION;
         if (!preview && signal && !pastStopLine(ownRoom)
-            && (prohibited || headVehicle->behavior()->sleepDuration() > 0))
+            && (prohibited || headVehicle->behavior()->sleepDuration() > 0
+                // 発進直前に対向右折車の進入が避けられなければ交錯を確認。
+                // Check committed opposing turns before restarting at the line.
+                || (_behavior->velocity() == 0 && ownRoom <= _body->jamDistance()
+                    && _localRoute->turning() == RD::STRAIGHT
+                    && headVehicle->localRoute()->turning() == RD::RIGHT
+                    && nextInter->relativeDirection(thisDir, thatDir) == RD::STRAIGHT
+                    && cannotStopBeforeEntry(headVehicle, nextInter->nextSection(thatDir),
+                                             clSection[i]))))
         {
             const double room = nextInter->nextSection(thatDir)->distanceToNext(
                 clSection[i], headVehicle->distance()) - headVehicle->bodyLength() / 2;

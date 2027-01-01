@@ -22,7 +22,7 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
              exit_limit=None, yellow_pair_ms=None, storage=None, walk_at=None,
              follow_ms=None, feeder=False, sleeping=None, blocked=False, skew=False,
              narrow=False, turn_gap=None, turn_start=(6.5, 5.4), diagnostics=None,
-             stops=None, turning_queue=None, occupied_feeder=False):
+             stops=None, turning_queue=None, occupied_feeder=False, stopped_through=False):
     """Default right turn vs through, or a truck clearing before another green."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp)
@@ -100,6 +100,8 @@ def simulate(phases, *, offset=400, turn=True, speed=50, span=150, gap=None, spl
             env["EMATES_TEST_TURN_GAP_M"] = str(turn_gap)
             env["EMATES_TEST_TURN_ROOM_M"] = str(turn_start[0])
             env["EMATES_TEST_TURN_SPEED_MPS"] = str(turn_start[1])
+            if stopped_through:
+                env["EMATES_TEST_STOPPED_THROUGH"] = "1"
         if sleeping is not None:
             env["EMATES_TEST_CONFLICT_SLEEP"] = str(sleeping)
         if feeder:
@@ -449,6 +451,26 @@ class JunctionEntry(unittest.TestCase):
                     self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
                 self.assertEqual(entry(turn) < entry(straight), first)
                 self.assertGreaterEqual(min(float(r["accel"]) for r in straight), -1.e-6)
+
+    def test_restart_against_committed_turn(self):
+        # 右折車の中心は入口まで1.057 m。100 ms刻みの最大制動で
+        # 3.5 m/sなら1.05 m、3.6 m/sなら1.12 m進む。
+        # With 1.057 m to the centre boundary, a turner can still stop
+        # from 3.5 m/s (1.05 m), but cannot from 3.6 m/s (1.12 m).
+        for speed, committed in ((3.5, False), (3.6, True), (3.98, True)):
+            with self.subTest(speed=speed):
+                paths = simulate([(0, GREEN, GREEN)], speed=80, offset=1500,
+                                 turn_gap=.37, turn_start=(-1.343, speed),
+                                 stopped_through=True)
+                turn, straight = paths[TURN_IN], paths[STRAIGHT_IN]
+                for trace in (turn, straight):
+                    self.assertIsNotNone(entry(trace))
+                    self.assertEqual(int(trace[-1]["limits"]), 0)
+                    self.assertEqual(int(trace[-1]["contacts"]), 0)
+                    self.assertGreaterEqual(min(float(r["accel"]) for r in trace), -5.000001)
+                self.assertEqual(entry(turn) < entry(straight), committed)
+                start = next(r for r in straight if int(r["ms"]) == 36100)
+                self.assertEqual(float(start["speed"]) == 0, committed)
 
     def test_turn_gap_before_one_length(self):
         # 遅い右折車が停止線を越えてから譲り、直進車を急停止させない。
